@@ -8531,6 +8531,7 @@ function getChar(key) {
     const src = [...stCards({ all: true }), ...stPersonas({ all: true })].find(x => x.key === key);
     return src ? blank(src) : null;
 }
+function createAppCharacter(name) { if (!globalThis.__ZK_APP__) throw new Error('仅限 App'); const c = blank({ key: 'free:' + M.uid(''), kind: 'free', name: String(name).trim().slice(0, 30) }); saveChar(c); return c; }
 function saveChar(c) {
     const d = getData();
     linkSameOutfits();
@@ -9150,7 +9151,7 @@ function studioCastRefs(picks) {
     return [...new Set((picks || []).map(p => p.char.charRef).filter(id => id && d.charRefGroups?.[id]))];
 }
 
-return { studioCastPrompt, frameOf, frameTrim, CHIBI_NEG, lookTags, wardrobeGroups, outfitHolders, takeOffOutfit, deleteOutfitGroup, studioCastRefs, namesOf, castIn, markerPrompt, avatarUrl, stCards, stPersonas, currentPersonaKey, getChar, saveChar, descOf, descOfFull, sideKicks, addSideKick, deleteChar, chatId, currentCast, removeFromCast, setCastOn, tagText, currentOutfit, fixedTags, canSplit, buildChatPrompt, previewCast, generateForMessage, insertImage, parsePairs, freeChars, saveCharacterPost, outfitFromPost, characterPayload, importZhihuijiCharacters, copyLook, wardrobe, findOutfit, giveOutfit, deleteOutfit };
+return { studioCastPrompt, frameOf, frameTrim, CHIBI_NEG, lookTags, wardrobeGroups, outfitHolders, takeOffOutfit, deleteOutfitGroup, studioCastRefs, namesOf, castIn, markerPrompt, avatarUrl, stCards, stPersonas, currentPersonaKey, getChar, saveChar, ...(globalThis.__ZK_APP__ ? { createAppCharacter } : {}), descOf, descOfFull, sideKicks, addSideKick, deleteChar, chatId, currentCast, removeFromCast, setCastOn, tagText, currentOutfit, fixedTags, canSplit, buildChatPrompt, previewCast, generateForMessage, insertImage, parsePairs, freeChars, saveCharacterPost, outfitFromPost, characterPayload, importZhihuijiCharacters, copyLook, wardrobe, findOutfit, giveOutfit, deleteOutfit };
 })();
 
 // ───── ui.js ─────
@@ -9865,7 +9866,7 @@ const ui = {
     studio: { loaded: false, pos: '', neg: '', lastExtra: '', prompt: '', promptEn: '', transErr: '', expand: true, scene: '', sceneOn: true, sceneEn: '', sceneSrc: '', sceneExpand: false, sceneBusy: false, busy: false, result: null, sent: null, open: {} },
     naiTest: null,
     setOpen: {},
-    castTab: 'char', castSearch: '', castTop: 'chars', wardFilter: 'all', wardSearch: '', outfit: null, charKey: '', charBusy: '', addText: { app: '', nsfw: '', out: '' },
+    castTab: globalThis.__ZK_APP__ ? 'free' : 'char', castSearch: '', castTop: 'chars', wardFilter: 'all', wardSearch: '', outfit: null, charKey: '', charBusy: '', addText: { app: '', nsfw: '', out: '' },
     showKey: false,
     lobby: { sort: 'new', tag: '', tag2: '', kind: '', q: '', items: [], total: 0, loading: false, error: '', tags: [], mine: false },
     batch: { text: '', rating: 'sfw', shot: 'all', skipExisting: true, state: null },
@@ -11981,7 +11982,7 @@ function viewCast(d) {
           <div class="pc-ticket-text"><b>${esc(src.name)}</b><span class="pc-state ${ok ? '' : 'todo'}">${ok ? '外貌已写' + (side ? ` · ${side} 个配角` : '') : '还没写外貌，点一下写'}</span></div></article>`;
     };
     return `${castTop()}
-    <section class="pc-card pc-pad pc-mt">
+    <section class="pc-card pc-pad pc-mt pc-app-chat-cast">
       <h2 class="pc-h2" style="margin:0">这次聊天</h2>
       <div class="pc-dim small">自动读取当前的角色卡和人设。开着的，聊天里生图时会带上。</div>
       ${users.length ? `<div class="pc-grouplbl">我（user）</div>${users.map(row).join('')}` : ''}
@@ -11995,6 +11996,7 @@ function viewCast(d) {
       ${ui.castPreview ? `<div class="pc-mt-s">${C.previewCast().map(p => `<div class="pc-label">${esc(p.name)}${p.story ? '（衣服由 AI 按剧情写）' : ''}</div><p class="pc-quote small mono">${esc(p.tags) || '（没有外貌）'}</p>`).join('') || '<div class="pc-dim small">没有开着的角色</div>'}
         <div class="pc-hint">这里是可调用的角色库。每张图只带该图角色标记指定的人，再结合画师串、场景动作和质量词。</div></div>` : ''}
     </section>
+    ${globalThis.__ZK_APP__ ? `<button class="pc-btn dark pc-mt" data-act="appaddchar">＋ 新建角色</button>` : ''}
     <div class="pc-seg three pc-mt">
       <button class="${ui.castTab === 'char' ? 'on' : ''}" data-act="casttab" data-tab="char">角色卡（char）· ${C.stCards().length}</button>
       <button class="${ui.castTab === 'user' ? 'on' : ''}" data-act="casttab" data-tab="user">人设（user）· ${C.stPersonas().length}</button>
@@ -12207,6 +12209,7 @@ async function charAction(act, el) {
     const c = C.getChar(ui.charKey);
     const d = getData();
     switch (act) {
+        case 'appaddchar': { if (!globalThis.__ZK_APP__) return false; const name = await promptText('新角色名字', ''); if (!name?.trim()) return true; const created = C.createAppCharacter(name); ui.charKey = created.key; ui.view = 'charedit'; render(); return true; }
         case 'openchar': ui.charTestRun = null; ui.charBgRun = null; ui.charTestResult = null; ui.charTestOrig = null; ui.charTestCut = null; if (['test', 'bg'].includes(ui.charBusy)) ui.charBusy = ''; ui.charKey = el.dataset.key; ui.view = 'charedit'; ui.charTestImg = ''; ui.outTestImg = ''; render(); root.querySelector('.pc-body')?.scrollTo(0, 0); return true;
         case 'casttab': ui.castTab = el.dataset.tab; render(); return true;
         case 'castpreview': ui.castPreview = !ui.castPreview; render(); return true;
