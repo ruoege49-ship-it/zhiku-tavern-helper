@@ -140,6 +140,8 @@ function parseComicPage(inner) {
             chars.push({ panel: p.id, id: c.id, positive, negative: String(c.negative || '').trim(), ...(data.manual && c.center ? { center: c.center } : {}) });
         }
     }
+    // 0.9.23：NovelAI 一张图最多分 6 个人，多出来的写进画面描述一起画（以前直接丢掉）
+    if (chars.length > 6) for (const c of chars.splice(6)) pieces.push(splitText(c.positive));
     const visual = pieces.map(p => p.visual.replace(/[,，]\s*$/, '')).filter(Boolean).join(', ');
     if (!visual) return { ok: false, reason: '这页没有画面描述' };
     const texts = pieces.map(p => p.text).filter(Boolean);
@@ -605,6 +607,7 @@ function adaptRequest(story, { pages = 0, panels = '', cast = '', before = '', c
     const user = (cast ? `<characters>\n${cast}\n</characters>\n\n` : '')
         + (before ? `<previous readonly="true">\n${before}\n</previous>\n\n` : '')
         + `<story>\n${story}\n</story>\n\n把 <story> 改编成${pages ? ` ${pages} 页` : '若干页（按剧情多少自己定，不设上限：短的 1–2 页，长的就多画几页，剧情每个转折都要有画面，不要压缩成几格）'}${color === 'mono' ? '黑白网点' : '彩色'}漫画，${panels ? `每页 ${panels} 格` : '每页 2–6 格'}。${color === 'mono' ? '黑白日漫的画法：@page 里写 manga, monochrome, screentone；多用集中线（focus lines）、速度线（speed lines）、大面积涂黑和留白、排线阴影表现情绪，每页至少一格大格或特写；拟声词用日式（ドキッ、ザァァ）写进 Text。' : ''}只画 <story> 里发生的事${pages ? `，${pages} 页要把整段剧情从头画到尾，平均分配` : ''}。`
+        + `\n人物：照剧情来，这一页剧情里在场、看得见的人都画进去，不在场的别硬加；整页所有格子里的 @character 加起来最多 6 个（NovelAI 一张图最多分 6 个人，同一个人出现在几格就算几个）。超出的（路人、背景里的人）不写 @character，直接写进那一格的 @panel 描述。`
         + `\n分格：${COMIC_LAYOUT_HINT[layout] || COMIC_LAYOUT_HINT.vary}`
         + (layout !== 'grid' ? `\n${COMIC_CRAFT}` : '')
         + (layout !== 'grid' && boards ? `${layout === 'art' ? '' : '\n合适的页面可以借用下面 <storyboards> 里的版式。'}\n<storyboards>\n${boards}\n</storyboards>` : '')
@@ -4095,6 +4098,26 @@ function dropBadCharacterTokens(text) {
     return out + src.slice(last).replace(/\$/g, '');
 }
 
+/** 0.9.23：Character 段里没写 $名字$，但提到了一个登记的（开着的）角色名字：当成 $名字$，外貌照角色页补 */
+function pcNameToken(value, roster) {
+    const v = String(value || '');
+    if (v.includes('$') || !Array.isArray(roster)) return v;
+    const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const hits = [];
+    for (const row of roster) {
+        if (!row?.on || !row.char) continue;
+        for (const n of imageCharacterNames(row.char)) {
+            const name = String(n || '').trim(), latin = /^[\x00-\x7f]+$/.test(name);
+            if (!name || name.includes('$') || (latin ? name.length < 3 : name.length < 2)) continue;
+            const re = latin ? new RegExp('(^|[^A-Za-z0-9_])' + reEsc(name) + '(?![A-Za-z0-9_])', 'i') : new RegExp(reEsc(name));
+            if (re.test(v)) { hits.push({ row, name, re }); break; }
+        }
+    }
+    if (new Set(hits.map(h => h.row)).size !== 1) return v;
+    const h = hits[0];
+    const rest = v.split(',').map(t => t.trim()).filter(t => t && !h.re.test(t)).join(', ');
+    return '$' + h.name + '-sfw-upperbody$' + (rest ? ', ' + rest : '');
+}
 function resolveImageCharacters(prompt, roster) {
     const normalize = s => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
     const clean = s => s.trim().replace(/^[,;\s]+|[,;\s]+$/g, '');
@@ -4147,7 +4170,7 @@ function resolveImageCharacters(prompt, roster) {
             const value = centerMatch ? block.value.slice(0, centerMatch.index) : block.value;
             const uc = blocks.filter(b => b.id === block.id && b.type === 'uc').map(b => b.value).join(', ');
             const start = picks.length;
-            const prefix = parsePart(value, uc, center);
+            const prefix = parsePart(pcNameToken(value, roster), uc, center);
             if (prefix && picks.length > start) picks[start].tags = [prefix, picks[start].tags].filter(Boolean).join(', ');
             else if (prefix) picks.push({ char: { appearance: [], outfits: [], negative: '' }, tags: prefix, uc, ...(center || {}) });
         }
@@ -4251,7 +4274,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.21（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.23（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4409,7 +4432,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.21';
+globalThis.__PC_VERSION = '0.9.23';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -4516,6 +4539,8 @@ function emptyData() {
         lobby: { server: 'https://soundbox.192-255-236-219.sslip.io:8443/zhiku', nickname: '', invite: '' },
         characters: {},   // key -> 角色（见 chars.js）
         chatCast: {},     // 聊天 id -> { 角色 key: 开/关 }
+        chatLook: {},     // 0.9.23：聊天 id -> { 角色 key: 按剧情记下的样子 { add:[{en,zh,k}], drop:[en], note, at } }
+        chatLookAt: {},   // 0.9.23：聊天 id -> 上次按剧情记样子时聊天有几楼
         vibeGroups: {},   // id -> { id, name, vibes: [{ id, path, thumb, strength, info, encoded:{model: base64} }] }
         vibeActive: null,
         charRefGroups: {}, // id -> { id, name, refs: [{ id, path, type: character|both|style, strength }] }
@@ -7517,11 +7542,12 @@ function stToEntries(p) {
     for (const o of ord) {
         const pr = prompts.find(x => x.identifier === o.identifier);
         if (!pr) continue;
-        if (pr.identifier === 'chatHistory') { out.push({ id: 'ctx', n: '上下文', r: 'user', on: true, ctx: true }); continue; }
+        if (pr.identifier === 'chatHistory') { out.push({ id: 'ctx', n: '上下文', r: 'user', on: true, ctx: true, st: true, newChat: String(p.new_chat_prompt || ''), squash: !!p.squash_system_messages }); continue; }
         if (ST_MARKERS[pr.identifier] || pr.marker) { out.push({ id: pr.identifier, n: ST_MARKERS[pr.identifier] || pr.name || pr.identifier, r: pr.role || 'system', on: false, mark: pr.identifier }); continue; }
-        out.push({ id: pr.identifier, n: pr.name || pr.identifier, r: pr.role || 'system', on: o.enabled !== false, t: String(pr.content || '') });
+        const inChat = Number(pr.injection_position) === 1;
+        out.push({ id: pr.identifier, n: pr.name || pr.identifier, r: pr.role || 'system', on: o.enabled !== false, t: String(pr.content || ''), ...(inChat ? { depth: Math.max(0, Number(pr.injection_depth) || 0), order: Number.isFinite(Number(pr.injection_order)) ? Number(pr.injection_order) : 100 } : {}) });
     }
-    if (!out.some(e => e.ctx)) out.push({ id: 'ctx', n: '上下文', r: 'user', on: true, ctx: true });
+    if (!out.some(e => e.ctx)) out.push({ id: 'ctx', n: '上下文', r: 'user', on: true, ctx: true, st: true, newChat: String(p?.new_chat_prompt || ''), squash: !!p?.squash_system_messages });
     return out;
 }
 let stPresetCache = null;
@@ -7551,6 +7577,57 @@ function markText(id) {
     const ctx = SillyTavern.getContext();
     return MARK_MACRO[id] && ctx.substituteParams ? ctx.substituteParams(MARK_MACRO[id]) : '';
 }
+/** 酒馆预设照酒馆的发法拼：深度注入、上下文里只有一条 user（智库的指令＋内容）、宏指向这次的内容 */
+function pcStPresetMessages(ents, core, sp) {
+    const ROLES = ['system', 'user', 'assistant'], role = r => ROLES.includes(r) ? r : 'system';
+    const task = core[0].content, body = core[1].content;
+    const bodyText = typeof body === 'string' ? body : (Array.isArray(body) ? body.filter(x => x?.type === 'text').map(x => x.text).join('\n') : '');
+    const input = [task, bodyText].filter(x => String(x || '').trim()).join('\n\n');
+    const msg = typeof body === 'string' ? input : [{ type: 'text', text: input }, ...(Array.isArray(body) ? body.filter(x => x?.type !== 'text') : [])];
+    const fill = t => sp(String(t || '').replace(/\{\{\s*(?:lastUserMessage|lastChatMessage|lastMessage)\s*\}\}/gi, () => input));
+    const ctxE = ents.find(e => e.ctx);
+    // 上下文：倒着排（最新在前），按深度把条目插进去，再倒回来——和酒馆一样
+    let hist = [{ role: 'user', content: msg }];
+    const inj = ents.filter(e => !e.ctx && e.on && Number.isFinite(e.depth));
+    if (inj.length) {
+        const rev = [...hist].reverse();
+        let added = 0;
+        const maxD = Math.max(...inj.map(e => e.depth));
+        for (let d = 0; d <= maxD; d++) {
+            const here = inj.filter(e => e.depth === d);
+            if (!here.length) continue;
+            const orders = [...new Set(here.map(e => e.order ?? 100))].sort((a, b) => b - a);
+            for (const o of orders) {
+                const group = here.filter(e => (e.order ?? 100) === o), msgs = [];
+                for (const r of ROLES) {
+                    const text = group.filter(e => role(e.r) === r).map(e => fill(e.t)).join('\n').trim();
+                    if (text) msgs.push({ role: r, content: text });
+                }
+                rev.splice(d + added, 0, ...msgs); added += msgs.length;
+            }
+        }
+        hist = rev.reverse();
+    }
+    const nc = fill(ctxE?.newChat || '').trim();
+    if (nc) hist.unshift({ role: 'system', content: nc, pcKeep: true });
+    let out = [];
+    for (const e of ents) {
+        if (e.ctx) { out.push(...hist); continue; }
+        if (!e.on || Number.isFinite(e.depth)) continue;
+        const text = e.mark ? markText(e.mark) : fill(e.t);
+        if (text.trim()) out.push({ role: role(e.r), content: text });
+    }
+    if (ctxE?.squash) {
+        const sq = [];
+        for (const m of out) {
+            const last = sq.at(-1);
+            if (m.role === 'system' && last?.role === 'system' && !m.pcKeep && !last.pcKeep && typeof last.content === 'string') last.content += '\n' + m.content;
+            else sq.push({ ...m });
+        }
+        out = sq;
+    }
+    return out.map(({ pcKeep, ...m }) => m);
+}
 /** 按选中的预设拼出要发的消息；智库的指令和内容放在「上下文」那一格 */
 async function aiMessages(fn, system, userContent) {
     const core = [{ role: 'system', content: fnSystem(fn, system) }, { role: 'user', content: userContent }];
@@ -7563,6 +7640,7 @@ async function aiMessages(fn, system, userContent) {
     } catch (e) { console.warn('[智库] 读酒馆预设失败，这次不套预设', e); }
     if (!ents?.length) return core;
     const ctx = SillyTavern.getContext(), sp = s => (ctx.substituteParams ? ctx.substituteParams(s) : s);
+    if (ents.some(e => e.ctx && e.st)) return pcStPresetMessages(ents, core, sp);
     const out = [];
     for (const e of ents) {
         if (e.ctx) { out.push(...core); continue; }
@@ -8700,6 +8778,98 @@ function setCastOn(key, on) {
     commit({ silent: true });
 }
 
+// ───────────── 0.9.23：按剧情记住样子 ─────────────
+const LOOK_NORM = t => String(t || '').trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
+/** 这次聊天里这个角色按剧情记下的样子 */
+function storyLook(c) {
+    try { const id = chatId(), l = id && c?.key ? getData().chatLook?.[id]?.[c.key] : null; return l && ((l.add || []).length || (l.drop || []).length) ? l : null; } catch { return null; }
+}
+/** 把记下的样子盖到外貌上：去掉 drop 里的，加上 add 里的。衣服固定的角色不加剧情里的衣服；这张图是裸的也不加衣服 */
+function applyStoryLook(c, text, { nude = false } = {}) {
+    const l = storyLook(c);
+    if (!l) return text;
+    const drop = new Set((l.drop || []).map(LOOK_NORM));
+    const kept = String(text || '').split(',').map(x => x.trim()).filter(x => x && !drop.has(LOOK_NORM(x)));
+    const have = new Set(kept.map(LOOK_NORM));
+    for (const t of l.add || []) {
+        const en = String(t?.en || '').trim();
+        if (!en || have.has(LOOK_NORM(en))) continue;
+        if (t.k === 'outfit' && (nude || c.outfitMode === 'fixed')) continue;
+        kept.push(en); have.add(LOOK_NORM(en));
+    }
+    return kept.join(', ');
+}
+/** 角色页上显示的一句话 */
+function storyLookText(c) {
+    const l = storyLook(c);
+    if (!l) return '';
+    return String(l.note || '').trim() || [...(l.add || []).map(t => t.zh || t.en), ...(l.drop || []).map(t => '不再 ' + t)].filter(Boolean).join('、');
+}
+function clearStoryLook(key) {
+    const d = getData(), id = chatId();
+    if (!id || !d.chatLook?.[id]) return;
+    if (key) delete d.chatLook[id][key]; else delete d.chatLook[id];
+    commit();
+}
+let lookBusy = null;
+/** 读最近的剧情，更新这次聊天里开着的角色现在的样子。一次请求管所有人 */
+async function updateStoryLook({ floors = 12 } = {}) {
+    if (lookBusy) return lookBusy;
+    lookBusy = (async () => {
+        const id = chatId();
+        if (!id) throw new Error('现在没有打开聊天');
+        const cast = currentCast().filter(x => x.on && x.group === 'char');
+        if (!cast.length) throw new Error('这次聊天里没有开着的角色');
+        const chat = ctx().chat || [];
+        const story = chat.slice(Math.max(0, chat.length - floors)).filter(m => !m.is_system).map(m => `${m.name}: ${imageStoryText(m.mes) || String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n').slice(-12000);
+        if (!story.trim()) throw new Error('这次聊天还没有剧情');
+        const d = getData(), mine = (d.chatLook ||= {})[id] ||= {};
+        const who = cast.map(x => {
+            const ch = x.char, old = mine[x.key];
+            return `- ${ch.name}${ch.aliases ? '（也叫 ' + ch.aliases + '）' : ''}\n  登记的外貌：${lookTags(ch) || '（没写）'}\n  衣服：${ch.outfitMode === 'fixed' ? '固定 ' + (tagText(currentOutfit(ch)?.tags) || '') : '跟剧情'}`
+                + (old ? `\n  之前记下的变化：加 ${(old.add || []).map(t => t.en).join(', ') || '无'}；去掉 ${(old.drop || []).join(', ') || '无'}` : '');
+        }).join('\n');
+        const system = '你在帮画图记住角色现在的样子。读下面的剧情，找出每个角色和「登记的外貌」比，现在有哪些会持续一段时间的变化：剪了 / 染了 / 扎起来的头发，妆容，换上的衣服鞋子和配饰，身上的伤、绷带、纹身，弄湿弄脏，怀孕、长高之类。'
+            + '只记剧情里写明了的，没写的别编；一时的表情、动作、姿势、脸红不算。之前记下的变化如果剧情里还成立就接着写上，已经变回去或者换掉了就别写。'
+            + '\n\n只输出 JSON：{"characters":[{"name":"角色名（照给的写）","add":[{"en":"英文 Danbooru 标签","zh":"中文","k":"outfit 或 look"}],"drop":["登记的外貌里现在不对的英文标签，原样抄"],"note":"一句中文说明现在的样子"}]}。'
+            + '衣服鞋子配饰的 k 写 outfit，其他写 look。每个给出的角色都要写；没有变化的写空数组。';
+        const user = `角色：\n${who}\n\n剧情（最近 ${floors} 楼）：\n${story}`;
+        const raw = await T.askLLM(system, user, { fn: 'look', maxTokens: 2000 });
+        const j = T.pickJson(raw);
+        const list = Array.isArray(j?.characters) ? j.characters : [];
+        if (!list.length) throw new Error('AI 没按格式回，这次没记下');
+        let n = 0;
+        for (const p of list) {
+            const nm = String(p?.name || '').trim();
+            const row = cast.find(x => x.char.name === nm) || cast.find(x => nm && (namesOf(x.char).some(a => nm.includes(a) || a.includes(nm))));
+            if (!row) continue;
+            const add = (Array.isArray(p.add) ? p.add : []).map(t => ({ en: String(t?.en || '').replace(/_/g, ' ').trim(), zh: String(t?.zh || '').trim(), k: t?.k === 'outfit' ? 'outfit' : 'look' })).filter(t => t.en && !T.hasChinese(t.en)).slice(0, 24);
+            const base = new Set(String(lookTags(row.char) || '').split(',').map(LOOK_NORM));
+            const drop = (Array.isArray(p.drop) ? p.drop : []).map(t => String(t || '').replace(/_/g, ' ').trim()).filter(t => base.has(LOOK_NORM(t))).slice(0, 12);
+            if (add.length || drop.length) mine[row.key] = { add, drop, note: String(p.note || '').trim().slice(0, 80), at: chat.length };
+            else delete mine[row.key];
+            n++;
+        }
+        (d.chatLookAt ||= {})[id] = chat.length;
+        commit();
+        return n;
+    })();
+    try { return await lookBusy; } finally { lookBusy = null; }
+}
+/** 开了「每 5 楼自动记」：AI 回完一楼后看看要不要记。第一次打开某个聊天只记个起点，不去读以前的 */
+async function autoStoryLook() {
+    const d = getData(), o = d.options || {};
+    if (!o.storyLookAuto) return;
+    const id = chatId(), len = (ctx().chat || []).length;
+    if (!id) return;
+    const at = d.chatLookAt?.[id];
+    if (at == null || at > len) { (d.chatLookAt ||= {})[id] = len; commit({ silent: true }); return; }
+    if (len - at < Math.max(1, Number(o.storyLookEvery) || 5)) return;
+    if (!currentCast().some(x => x.on && x.group === 'char')) return;
+    try { const n = await updateStoryLook(); if (n) globalThis.__zkLog?.('按剧情记样子', `记了 ${n} 个角色`); }
+    catch (e) { globalThis.__zkLog?.('按剧情记样子没成', String(e?.message || e)); }
+}
+
 // ───────────── 提示词 ─────────────
 
 const tagText = list => (list || []).map(t => t.en).filter(Boolean).join(', ');
@@ -8711,7 +8881,7 @@ function fixedTags(c, { nsfw = false, nude = false } = {}) {
     // NSFW 身体：只有这张图是 NSFW 时才加
     if (nsfw) parts.push(tagText(c.nsfwBody));
     if (c.outfitMode === 'fixed' && !nude) parts.push(tagText(currentOutfit(c)?.tags));
-    return parts.filter(Boolean).join(', ');
+    return applyStoryLook(c, parts.filter(Boolean).join(', '), { nude });
 }
 
 const GENDER = { '1boy': 'boy', '1girl': 'girl', '1other': 'other' };
@@ -9148,7 +9318,7 @@ function studioCastRefs(picks) {
     return [...new Set((picks || []).map(p => p.char.charRef).filter(id => id && d.charRefGroups?.[id]))];
 }
 
-return { studioCastPrompt, frameOf, frameTrim, CHIBI_NEG, lookTags, wardrobeGroups, outfitHolders, takeOffOutfit, deleteOutfitGroup, studioCastRefs, namesOf, castIn, markerPrompt, avatarUrl, stCards, stPersonas, currentPersonaKey, getChar, saveChar, descOf, descOfFull, sideKicks, addSideKick, deleteChar, chatId, currentCast, removeFromCast, setCastOn, tagText, currentOutfit, fixedTags, canSplit, buildChatPrompt, previewCast, generateForMessage, insertImage, parsePairs, freeChars, saveCharacterPost, outfitFromPost, characterPayload, importZhihuijiCharacters, copyLook, wardrobe, findOutfit, giveOutfit, deleteOutfit };
+return { studioCastPrompt, frameOf, frameTrim, CHIBI_NEG, lookTags, wardrobeGroups, outfitHolders, takeOffOutfit, deleteOutfitGroup, studioCastRefs, namesOf, castIn, markerPrompt, avatarUrl, stCards, stPersonas, currentPersonaKey, getChar, saveChar, descOf, descOfFull, sideKicks, addSideKick, deleteChar, chatId, currentCast, removeFromCast, setCastOn, tagText, currentOutfit, fixedTags, canSplit, buildChatPrompt, previewCast, generateForMessage, insertImage, parsePairs, freeChars, saveCharacterPost, outfitFromPost, characterPayload, importZhihuijiCharacters, copyLook, wardrobe, findOutfit, giveOutfit, deleteOutfit, storyLook, storyLookText, clearStoryLook, updateStoryLook, autoStoryLook };
 })();
 
 // ───── ui.js ─────
@@ -11964,7 +12134,7 @@ function viewCast(d) {
     const users = cast.filter(x => x.group === 'user'), chars = cast.filter(x => x.group === 'char');
     const row = x => `<div class="pc-who">
         <button class="pc-who-main" data-act="openchar" data-key="${esc(x.key)}">${av(x.char)}<span class="pc-grow"><b>${esc(x.char.name)}${x.char.kind === 'side' ? '<em class="pc-badge-s">卡里的配角</em>' : ''}</b>
-        <small>${x.char.appearance.length ? esc(C.tagText(x.char.appearance)) + ' · ' + (x.char.outfitMode === 'fixed' ? '衣服固定：' + esc(C.currentOutfit(x.char)?.name || '') : '衣服跟剧情') : '还没写外貌，点这里写'}</small></span></button>
+        <small>${x.char.appearance.length ? esc(C.tagText(x.char.appearance)) + ' · ' + (x.char.outfitMode === 'fixed' ? '衣服固定：' + esc(C.currentOutfit(x.char)?.name || '') : '衣服跟剧情') : '还没写外貌，点这里写'}</small>${(t => t ? `<small style="color:var(--pc-accent,#7a5)">现在：${esc(t)}</small>` : '')(C.storyLookText(x.char))}</span></button>
         ${sw2(x.on, `data-cast="${esc(x.key)}"`)}</div>`;
     const list = (ui.castTab === 'user' ? C.stPersonas() : ui.castTab === 'free' ? C.freeChars() : C.stCards()).filter(c => !ui.castSearch || c.name.toLowerCase().includes(ui.castSearch.toLowerCase()));
     const card = src => {
@@ -11988,7 +12158,9 @@ function viewCast(d) {
       <div class="pc-actions wrap">
         ${chars.length ? `<button class="pc-pill dashed tiny" data-act="addside">＋ 加配角</button>` : ''}
         <button class="pc-pill dashed tiny" data-act="castpreview">查看候选角色外貌</button>
+        ${chars.length ? `<button class="pc-pill dashed tiny" data-act="storylook">按剧情更新样子</button><button class="pc-pill tiny ${d.options.storyLookAuto ? 'on' : 'dashed'}" data-act="storylookauto">${d.options.storyLookAuto ? '✓ ' : ''}每 ${Math.max(1, Number(d.options.storyLookEvery) || 5)} 楼自动记</button>${chars.some(x => C.storyLook(x.char)) ? '<button class="pc-pill dashed tiny" data-act="storylookclear">清掉记下的样子</button>' : ''}` : ''}
       </div>
+      ${chars.length ? '<div class="pc-hint">「按剧情更新样子」读最近 12 楼，记下角色现在的发型、妆、衣服、伤这些变化（只记这个聊天），之后正文插图、漫画、聊天生图都按现在的样子画。自动记每次花一次 AI 请求；衣服固定的角色不会被换衣服。</div>' : ''}
       ${chars.length ? '<button class="pc-btn dark pc-mt-s" data-act="outdesign" style="width:100%">✦ 按剧情设计服装</button>' : ''}
       ${ui.castPreview ? `<div class="pc-mt-s">${C.previewCast().map(p => `<div class="pc-label">${esc(p.name)}${p.story ? '（衣服由 AI 按剧情写）' : ''}</div><p class="pc-quote small mono">${esc(p.tags) || '（没有外貌）'}</p>`).join('') || '<div class="pc-dim small">没有开着的角色</div>'}
         <div class="pc-hint">这里是可调用的角色库。每张图只带该图角色标记指定的人，再结合画师串、场景动作和质量词。</div></div>` : ''}
@@ -12208,6 +12380,15 @@ async function charAction(act, el) {
         case 'openchar': ui.charTestRun = null; ui.charBgRun = null; ui.charTestResult = null; ui.charTestOrig = null; ui.charTestCut = null; if (['test', 'bg'].includes(ui.charBusy)) ui.charBusy = ''; ui.charKey = el.dataset.key; ui.view = 'charedit'; ui.charTestImg = ''; ui.outTestImg = ''; render(); root.querySelector('.pc-body')?.scrollTo(0, 0); return true;
         case 'casttab': ui.castTab = el.dataset.tab; render(); return true;
         case 'castpreview': ui.castPreview = !ui.castPreview; render(); return true;
+        case 'storylook': {
+            if (el.disabled) return true;
+            el.disabled = true; el.textContent = 'AI 在读剧情…';
+            try { const n = await C.updateStoryLook(); toastr.success(`记好了（${n} 个角色）`, '角色', { timeOut: 2500 }); }
+            catch (e) { toastr.error(String(e?.message || e), '按剧情更新样子', { timeOut: 7000 }); }
+            render(); return true;
+        }
+        case 'storylookauto': d.options.storyLookAuto = !d.options.storyLookAuto; commit(); toastr.info(d.options.storyLookAuto ? `开了：AI 每回 ${Math.max(1, Number(d.options.storyLookEvery) || 5)} 楼就按剧情记一次样子（从现在开始算）` : '关了自动记样子', '角色', { timeOut: 3000 }); return true;
+        case 'storylookclear': C.clearStoryLook(); toastr.info('清掉了，按登记的外貌画', '角色', { timeOut: 2000 }); return true;
         case 'outdesign': openOutfitDesigner(); return true;
         case 'addside': {
             const cast = C.currentCast().filter(x => x.group === 'char');
@@ -17189,6 +17370,7 @@ async function start() {
         // 正文模型自己写标记（inline）时可能多写：只自动画前「每条回复最多几张」个，多的留着手动点
         setTimeout(() => { const o = getData().options, n = o.illustMode === 'inline' ? Math.max(1, Number(o.illustMax) || 1) : 0; void __mod_marker.process(Number(id), n ? { tokenIndices: [...Array(n).keys()] } : {}); }, 0);
         setTimeout(() => { void illustAfter(Number(id)).catch(e => console.warn('[智库] 自动插图', e)); }, 0);
+        setTimeout(() => { try { if (typeof __mod_chars !== 'undefined') void __mod_chars.autoStoryLook?.()?.catch?.(e => console.warn('[智库] 按剧情记样子', e)); } catch { /* 记不了就算了 */ } }, 1500);
     };
     for (const [ev, fn] of [[event_types.USER_MESSAGE_RENDERED, onUserRendered], [event_types.CHARACTER_MESSAGE_RENDERED, onCharMsg], [event_types.MORE_MESSAGES_LOADED, onRendered], [event_types.MESSAGE_UPDATED, onEdited]]) {
         if (!ev) continue;

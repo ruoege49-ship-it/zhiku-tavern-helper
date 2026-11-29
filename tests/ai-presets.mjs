@@ -11,8 +11,8 @@ const context={mainApi:'openai',chatCompletionSettings:preset,substituteParams:s
 const T=vm.runInNewContext(part('const __mod_translate =','const __mod_chars =')+'\n__mod_translate',{__mod_store:{getData:()=>data},__shim:{getRequestHeaders:()=>({})},SillyTavern:{getContext:()=>context},console,fetch:async(url,opts)=>{http.push({url,body:JSON.parse(opts.body)});if(url==='/api/settings/get')return {ok:true,json:async()=>({openai_setting_names:['Other'],openai_settings:[JSON.stringify({...preset,prompts:preset.prompts.map(p=>p.identifier==='a'?{...p,content:'other preset'}:p)})]})};return {ok:true,text:async()=>JSON.stringify({choices:[{message:{content:response}}]})}}});
 await T.askLLM('task','input',{fn:'comic',maxTokens:16000});
 assert.equal(http.length,0,'host text keeps provider configuration through generateRaw');
-assert.deepEqual(host[0].prompt.map(m=>m.role),['system','system','user','assistant']);
-assert.deepEqual(host[0].prompt.map(m=>m.content),['before Alice','task','input','prefill']);
+assert.deepEqual(host[0].prompt.map(m=>m.role),['system','user','assistant']); // 0.9.22：酒馆预设里智库的指令和内容合成一条 user 放在上下文
+assert.deepEqual(host[0].prompt.map(m=>m.content),['before Alice','task\n\ninput','prefill']);
 assert.equal(host[0].responseLength,16000);assert.equal(host[0].trimNames,false);
 data.aiPresets.fn.comic={extra:[{t:'wide shots',on:true},{t:'omit me',on:false}]};
 data.aiPresets.markOn.charDescription=true;

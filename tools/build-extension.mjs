@@ -116,6 +116,8 @@ import {applyPanelZhCompatibility} from './panel-zh-compat.mjs';
 import {applyTombstoneCompatibility} from './tombstone-compat.mjs';
 import {applyScrollGuardCompatibility} from './scroll-guard-compat.mjs';
 import {applyTicketParamsCompatibility} from './ticket-params-compat.mjs';
+import {applyPresetExactCompatibility} from './preset-exact-compat.mjs';
+import {applyStoryLookCompatibility} from './story-look-compat.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir='.';
@@ -5551,6 +5553,8 @@ s=applyPanelZhCompatibility(s); // 0.9.18：「自己改」写中文先转英文
 s=applyTombstoneCompatibility(s); // 0.9.19：删过又加回来的人设/角色不再被旧墓碑删掉
 s=applyScrollGuardCompatibility(s); // 0.9.20：改楼层后视线不跳到底；查点数先走 image.novelai.net
 s=applyTicketParamsCompatibility(s); // 0.9.21：每个画师串 / 画师能单独设出图参数
+s=applyPresetExactCompatibility(s); // 0.9.22：AI 功能套酒馆预设时照酒馆自己的发法来
+s=applyStoryLookCompatibility(s); // 0.9.23：按剧情记住样子；正文标记没写 $名字$ 也认人；漫画每页人物上限
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
