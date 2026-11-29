@@ -59,4 +59,5 @@ const page='@page\nrating:general, comic page, 7 panels\n'+Array.from({length:7}
 const r=Cm.parseComicPage(page);assert.ok(r.ok,r.reason);assert.equal(r.chars.length,6);assert.ok(r.visual.includes('person6'),'第 7 个写进画面描述');
 assert.ok(src.includes('人物：照剧情来，这一页剧情里在场、看得见的人都画进去'),'改编要求里写了人物照剧情来');
 assert.ok(!src.includes('comicMaxChars'),'不再有人物上限设置');
+assert.ok(src.includes("'自动记样子没成'"),'自动记失败有提示');
 console.log('story-look ok');

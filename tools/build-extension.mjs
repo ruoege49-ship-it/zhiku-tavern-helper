@@ -118,6 +118,9 @@ import {applyScrollGuardCompatibility} from './scroll-guard-compat.mjs';
 import {applyTicketParamsCompatibility} from './ticket-params-compat.mjs';
 import {applyPresetExactCompatibility} from './preset-exact-compat.mjs';
 import {applyStoryLookCompatibility} from './story-look-compat.mjs';
+import {applySelDialogCompatibility} from './sel-dialog-compat.mjs';
+import {applyLookHintCompatibility} from './look-hint-compat.mjs';
+import {applyIllustRetryCompatibility} from './illust-retry-compat.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir='.';
@@ -5555,6 +5558,9 @@ s=applyScrollGuardCompatibility(s); // 0.9.20：改楼层后视线不跳到底�
 s=applyTicketParamsCompatibility(s); // 0.9.21：每个画师串 / 画师能单独设出图参数
 s=applyPresetExactCompatibility(s); // 0.9.22：AI 功能套酒馆预设时照酒馆自己的发法来
 s=applyStoryLookCompatibility(s); // 0.9.23：按剧情记住样子；正文标记没写 $名字$ 也认人；漫画每页人物上限
+s=applySelDialogCompatibility(s); // 0.9.24：双击生图的弹窗改成和「修改提示词」一样的纸页样子
+s=applyLookHintCompatibility(s); // 0.9.24：自动记样子没成时提示去哪里重试
+s=applyIllustRetryCompatibility(s); // 0.9.24：正文插图失败了点楼层 🖼 重来
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

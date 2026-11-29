@@ -3706,10 +3706,10 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         c.setExtensionPrompt('zhiku_illust', req?.injection || '', 1, 0, false, 0);
         if (req) onRequest(req);
     }
-    async function after(id, selection = null) {
+    async function after(id, selection = null, pcOpt = {}) {
         const c = getContext(), cfg = settings(), msg = c.chat?.[id];
-        const manual=!!selection;
-        if (stopped || !cfg.start || !cfg.end || !msg || msg.is_system || (!manual && (getData().options.illustMode !== 'after' || msg.is_user || id !== c.chat.length - 1))) return;
+        const manual=!!selection, force=!!pcOpt?.force;
+        if (stopped || !cfg.start || !cfg.end || !msg || msg.is_system || (!manual && (msg.is_user || (!force && (getData().options.illustMode !== 'after' || id !== c.chat.length - 1))))) return;
         const source = String(msg.mes || '');
         if (manual && (msg!==selection.msg || source!==selection.source || msg.swipe_id!==selection.swipe || chatKey(c)!==selection.chatKey)) throw new Error('聊天或原文已变化，请重新选择文字');
         if (!source.trim() || (!manual && parseImageMarkers(source,cfg.start,cfg.end).length)) return;
@@ -3719,7 +3719,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         const req = request('after', story,selection?.text);
         if (selection?.replace) { try { const u = JSON.parse(req.user); u.previousImage = { note: selection.wish ? '用户想把这段正文的画面改成：' + selection.wish + '。按这个要求重新写这张图，没提到的地方保持合理' : '用户对这段正文上一次的画面不满意，请换一个不同的瞬间、构图、镜头或动作，不要照抄', ...(selection.previous || {}) }; u.imageLimit = 1; req.user = JSON.stringify(u); } catch {} }
         const signature = String(msg.swipe_id) + source + req.system + req.user;
-        if (!manual && seen.get(msg) === signature) return;
+        if (!manual && !force && seen.get(msg) === signature) return;
         if(!manual)seen.set(msg,signature);
         const forget=()=>{if(seen.get(msg)===signature)seen.delete(msg);};
         const chatId = chatKey(c), swipe = msg.swipe_id;
@@ -3728,7 +3728,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         onRequest(req);
         let response;
         try { response = pickJson(await askLLM(req.system, req.user, {maxTokens:Math.min(16384,1200+1600*max)})); }
-        catch(e) { if (current()) warn('自动插图没写出来：'+e.message);forget();return; }
+        catch(e) { if (current()) warn('自动插图没写出来：'+e.message+'\n重试：点这一楼的 🖼 按钮');forget();return; }
         if (!current()) { if(manual)warn('原文或聊天已变化，选段结果没有写入');return; }
         const items = Array.isArray(response?.images) ? response.images : [];
         const selected = [];
@@ -3754,7 +3754,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
                 selected.push({raw,anchor,plan});
             } catch(e) { warn('跳过一张无效画面：'+e.message); }
         }
-        if (!selected.length) { warn('没有可用的画面方案；请检查提示词输出格式或重新生成正文');forget();return; }
+        if (!selected.length) { warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）\n重试：点这一楼的 🖼 按钮');forget();return; }
         // Locate against the original story once. Preserve order for images sharing an anchor.
         const insertions = new Map();
         const framed=(()=>{try{return [...(globalThis.document?.querySelectorAll(`.mes[mesid="${Number(id)}"] .mes_text iframe`)||[])].some(f=>f.contentDocument?.body);}catch{return false;}})();
@@ -4026,7 +4026,8 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         let box;
         if(modal){
             // 用智库自己的弹窗：样子统一，也不会被主题的缩放 / 变形挤到屏幕外
-            box=modal('<h3 class="pc-h3">为这段生成图片？</h3><textarea class="pc-textarea" readonly aria-label="选中段落" style="height:140px"></textarea><div class="pc-hint">结合整篇正文，为这段生成一张图片，插在这段之后。</div><div class="pc-selection-status pc-dim small" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></div><div class="pc-actions"><button type="button" class="pc-btn" data-close>取消</button><button type="button" class="pc-btn dark" data-generate>生成图片</button></div>');
+            box=modal('<button type="button" class="pc-sel-close" data-close>收起</button><div class="pc-c-head">为这段生成图片</div><div class="pc-c-headsub">结合整篇正文画一张，插在这段后面</div><div class="pc-c-label">选中的这段</div><textarea class="pc-sel-text" readonly aria-label="选中段落"></textarea><div class="pc-selection-status" role="status"></div><div class="pc-c-actions"><button type="button" class="pc-c-btn" data-generate>生成图片</button></div>');
+            box.classList.add('pc-sel-c');
             box.setAttribute('aria-modal','true');box.setAttribute('aria-label','为这段生成图片？');
             // The shared modal can also close through its backdrop, outside this controller.
             const observer=new win.MutationObserver(()=>{if(!box.isConnected&&panel===handle)dismiss();});
@@ -4274,7 +4275,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.23（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.24（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4432,7 +4433,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.23';
+globalThis.__PC_VERSION = '0.9.24';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -8867,7 +8868,10 @@ async function autoStoryLook() {
     if (len - at < Math.max(1, Number(o.storyLookEvery) || 5)) return;
     if (!currentCast().some(x => x.on && x.group === 'char')) return;
     try { const n = await updateStoryLook(); if (n) globalThis.__zkLog?.('按剧情记样子', `记了 ${n} 个角色`); }
-    catch (e) { globalThis.__zkLog?.('按剧情记样子没成', String(e?.message || e)); }
+    catch (e) {
+        globalThis.__zkLog?.('按剧情记样子没成', String(e?.message || e));
+        try { toastr.warning(`${String(e?.message || e).slice(0, 120)}\n重试：智库 → 角色 →「这次聊天」→「按剧情更新样子」`, '自动记样子没成', { timeOut: 9000 }); } catch { /* 没有 toastr 就算了 */ }
+    }
 }
 
 // ───────────── 提示词 ─────────────
@@ -17057,13 +17061,27 @@ function addMesButtons() {
         box.prepend(o);
         const b = DOC.createElement('div');
         b.className = 'mes_button pc-mes-gen fa-solid fa-image interactable';
-        b.title = '智库：请在对应提示词旁点击生成';
+        b.title = '智库：生成这一楼的图（还没有图时让 AI 重新选画面）';
         b.tabIndex = 0;
         box.prepend(b);
     });
 }
 const genning = new Set();
-async function genFor(mesId) { await __mod_marker.process(mesId, { manual: true }); }
+async function genFor(mesId) {
+    // 这楼还没有生图标记（自动插图失败了、或者没开）：让 AI 重新读这楼选画面
+    try {
+        const msg = SillyTavern.getContext().chat?.[mesId], cfg = __mod_marker.settings();
+        const has = msg && cfg?.start && cfg?.end && parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
+        if (msg && !msg.is_user && !msg.is_system && !has && globalThis.__zkIllustRetry) {
+            if (genning.has(mesId)) return;
+            genning.add(mesId);
+            toastr.info('这楼还没有图，让 AI 重新读这楼选画面…', '智库 · 正文插图', { timeOut: 3000 });
+            try { await globalThis.__zkIllustRetry(mesId); } finally { genning.delete(mesId); }
+            return;
+        }
+    } catch (e) { toastr.error(String(e?.message || e), '智库 · 正文插图'); return; }
+    await __mod_marker.process(mesId, { manual: true });
+}
 
 function onChatClick(ev) {
     const o = ev.target.closest?.('.pc-mes-outfit');
@@ -17136,6 +17154,7 @@ async function start() {
     /* reference-marker-ui */ markerStyle.textContent += "/* Button styles adapted from st-chatu8/styles/send_data.css; original attribution retained in README. */\r\n.mes_text .pc-marker-slot .pc-marker-generate {\r\n    display: inline-block;\r\n    padding: 6px 12px;\r\n    background-color: var(--st-chatu8-accent-primary, #4a90d9);\r\n    color: var(--st-chatu8-text-highlight, white);\r\n    border: 1px solid var(--st-chatu8-border-color, transparent);\r\n    border-radius: 4px;\r\n    cursor: pointer;\r\n    font-size: 14px;\r\n    margin-left: 0;\r\n    font-family: inherit;\r\n    line-height: 1.4;\r\n    text-decoration: none;\r\n    box-sizing: border-box;\r\n    transition: all 0.3s ease;\r\n}\r\n\r\n.mes_text .pc-marker-slot .pc-marker-generate:hover {\r\n    background-color: var(--st-chatu8-accent-secondary, #357abd);\r\n}\r\n\r\n\r\n\r\n.mes_text .pc-marker-slot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:auto;padding:0;border:0;background:transparent;margin:8px 0}\r\n.mes_text .pc-marker-slot>details:not(.pc-result-collapse){flex:0 1 auto;min-width:0;max-width:100%}\r\n.mes_text .pc-marker-slot summary{font-size:13px;line-height:1.4}\r\n.mes_text .pc-marker-slot pre{font:13px/1.5 sans-serif;max-height:140px;overflow:auto;white-space:pre-wrap;scrollbar-width:none}\r\n.mes_text .pc-marker-slot pre::-webkit-scrollbar{display:none}\r\n.mes_text .pc-marker-slot .pc-result-collapse{flex-basis:100%;margin:8px 0;border-radius:8px;background:transparent;border:none}\r\n.mes_text .pc-result-collapse>summary{display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;user-select:none;background:linear-gradient(135deg,rgba(74,144,226,.15),rgba(74,144,226,.08));font-size:13px;color:#a8c8f0;border-radius:8px}\r\n.mes_text .pc-result-collapse>summary:before{content:'▸'}\r\n.mes_text .pc-result-collapse[open]>summary:before{content:'▾'}\r\n.mes_text .pc-result-image{display:block;max-width:100%;max-height:520px;object-fit:contain;cursor:zoom-in;touch-action:pan-y;margin-left:auto;margin-right:auto}\r\n.pc-image-preview{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40000;background:rgba(0,0,0,.95);display:flex;align-items:center;justify-content:center}\r\n.pc-image-dialog{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;width:min(96vw,850px);max-height:96vh;overflow:auto;background:#1a1a2e;color:#fff;padding:12px;border-radius:8px;scrollbar-width:none}\r\n.pc-image-dialog::-webkit-scrollbar{display:none}\r\n.pc-image-dialog img{flex-basis:100%;max-width:100%;max-height:75vh;object-fit:contain}\r\n.pc-image-dialog textarea{flex-basis:100%;width:100%;min-height:160px;font:14px/1.5 sans-serif;scrollbar-width:none}\r\n.pc-image-dialog button{position:static;padding:6px 12px;min-height:32px;width:auto;font-size:14px}\r\n";
     markerStyle.textContent += ".pc-marker-slot.pc-slot-c.pc-slot-c{display:block;width:auto;max-width:100%;margin:10px 0;padding:0;border:0;background:transparent;font-size:13px;line-height:1.5}.pc-slot-c .pc-c-hidden,.pc-slot-c [hidden]{display:none!important}.pc-slot-c .pc-c-frame{position:relative;width:fit-content;max-width:100%;margin:0 auto;border-radius:10px;overflow:hidden;line-height:0}.pc-slot-c .pc-c-frame .pc-result-image{display:block;margin:0;max-width:100%;max-height:520px;object-fit:contain;cursor:zoom-in}.pc-slot-c button.pc-c-more{position:absolute;top:8px;right:8px;width:auto;height:auto;min-height:0;margin:0;padding:0 10px 4px;border:0;border-radius:7px;background:rgba(0,0,0,.45);color:#fff;font:15px/1.4 sans-serif;letter-spacing:.12em;cursor:pointer;box-shadow:none;opacity:.9}.pc-slot-c button.pc-c-more.on{background:rgba(0,0,0,.7);opacity:1}.pc-slot-c .pc-c-dots{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:6px;line-height:0}.pc-slot-c button.pc-c-dot{width:7px;height:7px;min-height:0;margin:0;padding:0;border:0;border-radius:4px;background:rgba(255,255,255,.5);cursor:pointer;box-shadow:none}.pc-slot-c button.pc-c-dot.on{width:18px;background:#fff}.pc-slot-c .pc-c-status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:4px 14px;border-radius:7px;background:rgba(0,0,0,.6);color:#fff;font:13px/1.6 sans-serif;white-space:nowrap}.pc-slot-c .pc-c-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}.pc-slot-c .pc-c-title{opacity:.72}.pc-marker-slot.pc-slot-c .pc-c-row .pc-marker-generate{width:auto;min-height:0;margin:0;padding:5px 14px;border:0;border-radius:8px;background:var(--SmartThemeBlurTintColor,rgba(128,128,128,.16));color:inherit;font:inherit;font-size:13px;line-height:1.5;box-shadow:none}.pc-marker-slot.pc-slot-c .pc-c-row .pc-marker-generate:hover{background:rgba(128,128,128,.24)}.pc-slot-c .pc-c-row button.pc-c-more{position:static;background:rgba(128,128,128,.18);color:inherit}.pc-slot-c button.pc-c-folded{display:block;width:auto;min-height:0;margin:0 auto;padding:6px 14px;border:0;border-radius:8px;background:rgba(128,128,128,.13);color:inherit;font:inherit;font-size:13px;cursor:pointer;box-shadow:none}.pc-slot-c .pc-c-menu{max-width:min(100%,420px);margin:8px auto 0;padding:4px 0;border-radius:10px;background:var(--SmartThemeBlurTintColor,rgba(128,128,128,.12));overflow:hidden}.pc-slot-c button.pc-c-item{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;min-height:0;margin:0;padding:9px 14px;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-size:13.5px;text-align:left;cursor:pointer;box-shadow:none}.pc-slot-c button.pc-c-item:hover{background:rgba(128,128,128,.13)}.pc-slot-c button.pc-c-item:disabled{opacity:.45;cursor:default}.pc-slot-c button.pc-c-item small{font-size:12px;opacity:.6;text-align:right}.pc-slot-c button.pc-c-item.pc-c-del{color:#d9897e}.pc-image-dialog.pc-c-panel{justify-content:flex-start;align-items:stretch;width:min(96vw,560px)}.pc-c-panel .pc-c-head{flex-basis:100%;font-size:15px;margin-top:2px}.pc-c-panel .pc-c-note{flex-basis:100%;font-size:12px;opacity:.7;white-space:pre-wrap;overflow-wrap:anywhere}.pc-c-panel .pc-c-sub{flex-basis:100%;font-size:13px;margin-top:10px;opacity:.85}.pc-c-panel input.pc-c-wish{flex-basis:100%;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:0;font:14px/1.5 sans-serif}";
     markerStyle.textContent += ".pc-image-preview .pc-image-dialog.pc-c-panel{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;position:relative;width:min(94vw,520px);max-height:calc(100dvh - 32px);padding:20px 20px 18px;border-radius:16px;background:var(--pc-paper,#f4efe4);color:var(--pc-ink,#3a2a22);font-family:var(--pc-font,serif);box-shadow:0 18px 50px rgba(0,0,0,.35);box-sizing:border-box}.pc-c-panel .pc-c-head{font-family:var(--pc-font-name,var(--pc-font,serif));font-size:19px;font-weight:600;letter-spacing:.04em;line-height:1.3;padding-right:56px}.pc-c-panel .pc-c-headsub{margin-top:3px;font-size:13px;color:var(--pc-ink-soft,#6e5a4d)}.pc-c-panel .pc-c-note{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--pc-paper-2,#ebe4d2);font-size:13px;line-height:1.6;color:var(--pc-ink-soft,#6e5a4d);white-space:pre-wrap;overflow-wrap:anywhere;opacity:1}.pc-c-panel .pc-c-label{margin-top:18px;font-family:var(--pc-font-label,monospace);font-size:11px;letter-spacing:.22em;color:var(--pc-ink-soft,#6e5a4d)}.pc-c-panel .pc-c-hint{margin-top:3px;font-size:12.5px;color:var(--pc-ink-soft,#6e5a4d);opacity:.85}.pc-image-dialog.pc-c-panel textarea,.pc-image-dialog.pc-c-panel input.pc-c-wish{flex:none;width:100%;box-sizing:border-box;margin-top:8px;padding:10px 12px!important;border:0!important;border-radius:10px!important;outline:none!important;background:var(--pc-paper-2,#ebe4d2)!important;color:var(--pc-ink,#3a2a22)!important;box-shadow:none!important;scrollbar-width:none}.pc-image-dialog.pc-c-panel textarea{min-height:130px;max-height:40vh;resize:vertical;font:12.5px/1.6 var(--pc-font-label,monospace)}.pc-image-dialog.pc-c-panel textarea::-webkit-scrollbar{display:none}.pc-image-dialog.pc-c-panel input.pc-c-wish{font:14px/1.5 var(--pc-font,serif)}.pc-image-dialog.pc-c-panel textarea:focus,.pc-image-dialog.pc-c-panel input.pc-c-wish:focus{background:var(--pc-paper-user,#f1e8d3)!important}.pc-image-dialog.pc-c-panel input.pc-c-wish::placeholder,.pc-image-dialog.pc-c-panel textarea::placeholder{color:var(--pc-ink-soft,#6e5a4d)!important;opacity:.7}.pc-c-panel .pc-c-actions{display:flex;justify-content:flex-end;margin-top:10px}.pc-image-dialog.pc-c-panel button.pc-c-btn{width:auto;min-height:0;margin:0;padding:7px 20px;border-radius:999px;border:1px solid var(--pc-ink,#3a2a22);background:var(--pc-ink,#3a2a22);color:var(--pc-paper,#f4efe4);font:500 14px/1.4 var(--pc-font,serif);letter-spacing:.06em;cursor:pointer;box-shadow:none}.pc-image-dialog.pc-c-panel button.pc-c-btn.soft{background:transparent;color:var(--pc-ink,#3a2a22);border-color:var(--pc-dash,rgba(58,42,34,.55))}.pc-image-dialog.pc-c-panel button.pc-c-btn:disabled{opacity:.5;cursor:wait}.pc-image-dialog.pc-c-panel button.pc-c-close{position:absolute;top:16px;right:16px;width:auto;min-height:0;margin:0;padding:3px 10px;border:0;border-radius:999px;background:var(--pc-paper-2,#ebe4d2);color:var(--pc-ink-soft,#6e5a4d);font:13px/1.5 var(--pc-font,serif);cursor:pointer;box-shadow:none}";
+    markerStyle.textContent += ".pc-modal.pc-sel-c{position:relative;max-width:520px;padding:20px 20px 18px;border:0;border-radius:16px;background:var(--pc-paper,#f4efe4);color:var(--pc-ink,#3a2a22);font-family:var(--pc-font,serif);box-shadow:0 18px 50px rgba(0,0,0,.35)}.pc-sel-c .pc-c-head{font-family:var(--pc-font-name,var(--pc-font,serif));font-size:19px;font-weight:600;letter-spacing:.04em;line-height:1.3;padding-right:56px}.pc-sel-c .pc-c-headsub{margin-top:3px;font-size:13px;color:var(--pc-ink-soft,#6e5a4d)}.pc-sel-c .pc-c-label{margin-top:18px;font-family:var(--pc-font-label,monospace);font-size:11px;letter-spacing:.22em;color:var(--pc-ink-soft,#6e5a4d)}.pc-sel-c textarea.pc-sel-text{display:block;width:100%;box-sizing:border-box;min-height:110px;max-height:36vh;margin:8px 0 0;padding:10px 12px;border:0;border-radius:10px;outline:none;background:var(--pc-paper-2,#ebe4d2);color:var(--pc-ink,#3a2a22);font:14px/1.75 var(--pc-font,serif);resize:none;box-shadow:none;scrollbar-width:none}.pc-sel-c textarea.pc-sel-text::-webkit-scrollbar{display:none}.pc-sel-c .pc-selection-status{margin-top:10px;font-size:12.5px;line-height:1.6;color:var(--pc-ink-soft,#6e5a4d);white-space:pre-wrap;overflow-wrap:anywhere}.pc-sel-c .pc-selection-status:empty{display:none}.pc-sel-c .pc-c-actions{display:flex;justify-content:flex-end;margin-top:14px}.pc-sel-c button.pc-c-btn{width:auto;min-height:0;margin:0;padding:7px 22px;border-radius:999px;border:1px solid var(--pc-ink,#3a2a22);background:var(--pc-ink,#3a2a22);color:var(--pc-paper,#f4efe4);font:500 14px/1.4 var(--pc-font,serif);letter-spacing:.06em;cursor:pointer;box-shadow:none}.pc-sel-c button.pc-c-btn:disabled{opacity:.5;cursor:wait}.pc-sel-c button.pc-sel-close{position:absolute;top:16px;right:16px;width:auto;min-height:0;margin:0;padding:3px 10px;border:0;border-radius:999px;background:var(--pc-paper-2,#ebe4d2);color:var(--pc-ink-soft,#6e5a4d);font:13px/1.5 var(--pc-font,serif);cursor:pointer;box-shadow:none}";
     DOC.head.appendChild(markerStyle);cleanups.push(()=>markerStyle.remove());
     await loadData();
     if (getData().options.markerAuto === undefined) getData().options.markerAuto = true;
@@ -17301,6 +17320,8 @@ async function start() {
     }
     const syncIllust = type => illustrationPlanner.sync(type);
     const illustAfter = id => illustrationPlanner.after(id);
+    globalThis.__zkIllustRetry = id => illustrationPlanner.after(id, null, { force: true });
+    cleanups.push(() => { delete globalThis.__zkIllustRetry; });
     syncIllust();
     cleanups.push(onChange(syncIllust));
     if (event_types.GENERATION_STARTED) { eventSource.on(event_types.GENERATION_STARTED, syncIllust); cleanups.push(() => eventSource.removeListener?.(event_types.GENERATION_STARTED, syncIllust)); }
