@@ -1,4 +1,6 @@
 import {applyStudioFakeArtistCompatibility} from './studio-fake-artist-compat.mjs';
+import {applyAndroidAppCompatibility} from './android-app-compat.mjs';
+import {applyFullTransferCompatibility} from './full-transfer-compat.mjs';
 import {applyBatchArtistFixCompatibility} from './batch-artist-fix-compat.mjs';
 import {applyArtistMergeCompatibility} from './artist-merge-compat.mjs';
 import {applyBatchRefillCompatibility} from './batch-refill-compat.mjs';
@@ -5551,6 +5553,8 @@ s=applyPanelZhCompatibility(s); // 0.9.18：「自己改」写中文先转英文
 s=applyTombstoneCompatibility(s); // 0.9.19：删过又加回来的人设/角色不再被旧墓碑删掉
 s=applyScrollGuardCompatibility(s); // 0.9.20：改楼层后视线不跳到底；查点数先走 image.novelai.net
 s=applyTicketParamsCompatibility(s); // 0.9.21：每个画师串 / 画师能单独设出图参数
+s=applyAndroidAppCompatibility(s);
+s=applyFullTransferCompatibility(s);
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

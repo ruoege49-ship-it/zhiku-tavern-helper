@@ -1,0 +1,4 @@
+app/node_modules/
+app/www/runtime.js
+app/android/.gradle/
+app/android/local.properties

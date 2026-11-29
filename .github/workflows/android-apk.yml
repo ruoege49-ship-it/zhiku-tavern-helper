@@ -1,0 +1,47 @@
+name: Android APK
+on:
+  push:
+    branches: [app-android]
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+        working-directory: app
+      - run: npm run build:shim
+        working-directory: app
+      - run: node tools/build-app.mjs
+      - name: Configure optional signing key
+        env:
+          ZK_KEYSTORE_BASE64: ${{ secrets.ZK_KEYSTORE_BASE64 }}
+          ZK_KEYSTORE_PASS: ${{ secrets.ZK_KEYSTORE_PASS }}
+          ZK_KEY_ALIAS: ${{ secrets.ZK_KEY_ALIAS }}
+          ZK_KEY_PASS: ${{ secrets.ZK_KEY_PASS }}
+        run: |
+          if [ -n "$ZK_KEYSTORE_BASE64" ]; then
+            echo "$ZK_KEYSTORE_BASE64" | base64 -d > app/android/app/zhiku-secret.jks
+            echo "ZK_KEYSTORE_PATH=zhiku-secret.jks" >> "$GITHUB_ENV"
+          fi
+      - run: ./gradlew assembleRelease
+        working-directory: app/android
+        env:
+          ZK_KEYSTORE_PATH: ${{ env.ZK_KEYSTORE_PATH }}
+          ZK_KEYSTORE_PASS: ${{ secrets.ZK_KEYSTORE_PASS }}
+          ZK_KEY_ALIAS: ${{ secrets.ZK_KEY_ALIAS }}
+          ZK_KEY_PASS: ${{ secrets.ZK_KEY_PASS }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhiku-android-apk
+          path: app/android/app/build/outputs/apk/release/*.apk

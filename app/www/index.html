@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>智库</title>
+<style>html,body{margin:0;width:100%;min-height:100%;background:#f4efe4;color:#3a2a22}html,body,*{scrollbar-width:none}*::-webkit-scrollbar{display:none}#pc-root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);box-sizing:border-box}</style>
+</head><body><script type="module">
+import './host-shim.js';
+import { createRuntime } from './runtime.js';
+const runtime = createRuntime();
+try { await runtime.start(); globalThis.__zkOpen?.('studio'); }
+catch (error) { console.error('[智库 App] 启动失败', error); document.body.innerHTML = '<main style="padding:24px;font:16px/1.6 sans-serif"><h1>智库启动失败</h1><pre style="white-space:pre-wrap"></pre></main>'; document.querySelector('pre').textContent = error.stack || String(error); }
+</script></body></html>

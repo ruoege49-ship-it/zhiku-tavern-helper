@@ -5478,6 +5478,7 @@ async function deleteImageFile(path) {
 }
 
 function imgUrl(img) {
+    if (globalThis.__ZK_APP__ && img?.path) return '/' + String(img.path).replace(/^\/+/, '');
     if (!img) return '';
     return img.url || ('/' + String(img.path || '').replace(/^\/+/, ''));
 }
@@ -7609,6 +7610,7 @@ function zkClientBridge(w) {
     try { return /TauriTavern/i.test(DOC.title || ''); } catch { return false; }
 }
 function zkFetch(...args) {
+    if (globalThis.__ZK_APP__) return (zkPageWindow().fetch || fetch)(...args);
     if (zkFetchStopped) throw new Error('智库已关闭');
     const w = zkPageWindow(), local = zkLocalApi(args[0], w);
     const pageFetch = (...request) => typeof w.fetch === 'function' ? w.fetch(...request) : fetch(...request);
@@ -10013,7 +10015,7 @@ function renderView() {
     const body = root.querySelector('.pc-body');
     const scroll = body ? body.scrollTop : 0;
     ensureCfyCss();
-    const navHid = pcNavHidden(getData()), navs = PC_NAV_ALL.filter(([k]) => !navHid.includes(k));
+    const navHid = pcNavHidden(getData()), navs = PC_NAV_ALL.filter(([k]) => !navHid.includes(k) && (!globalThis.__ZK_APP__ || !['comic','excerpt','video'].includes(k)));
     const mainView = ['artist', 'group', 'batch'].includes(ui.view) ? 'book' : ['charedit', 'outfit', 'combine'].includes(ui.view) ? 'cast' : ui.view;
     root.innerHTML = `
     <div class="pc-shell">
@@ -13330,7 +13332,7 @@ async function loadLobby({ more = false } = {}) {
 /** 翻译 / AI 接口快速切换的一排 */
 function apiChips(small = false) {
     const cur = T.activeApiId();
-    return `<div class="pc-chips wrap">${[{ id: 'st', name: '酒馆当前的' }, ...T.apiProfiles()].map(p => `<button class="pc-pill ${small ? 'tiny' : ''} ${p.id === cur ? 'on' : 'dashed'}" data-act="apiuse" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}
+    return `<div class="pc-chips wrap">${(globalThis.__ZK_APP__ ? T.apiProfiles() : [{ id: 'st', name: '酒馆当前的' }, ...T.apiProfiles()]).map(p => `<button class="pc-pill ${small ? 'tiny' : ''} ${p.id === cur ? 'on' : 'dashed'}" data-act="apiuse" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}
       <button class="pc-pill ${small ? 'tiny' : ''} dashed" data-act="apinew">＋</button></div>`;
 }
 
@@ -13356,7 +13358,7 @@ function viewSettings(d) {
     const modeBtn = (v, t) => `<button class="${n.naiMode === v ? 'on' : ''}" data-act="naimode" data-mode="${v}">${t}</button>`;
     const naiStatus = ui.naiTest ? `${ui.naiTest.warn ? '!' : ui.naiTest.ok ? '✓' : '✗'} ${esc(ui.naiTest.text)}` : N.isReady() ? '已填好' : '<span class="pc-warn-text">还没填 key</span>';
     const nai = setFold('nai', 'NovelAI', naiStatus, `
-      <div class="pc-seg four" style="grid-template-columns:repeat(2,minmax(0,1fr));border-radius:22px;margin-top:6px">${modeBtn('key', '填我的 key')}${modeBtn('tavern', '用酒馆里的')}${modeBtn('site', '第三方站点')}${modeBtn('gpt', 'OpenAI 兼容')}</div>
+      <div class="pc-seg four" style="grid-template-columns:repeat(2,minmax(0,1fr));border-radius:22px;margin-top:6px">${modeBtn('key', '填我的 key')}${globalThis.__ZK_APP__ ? '' : modeBtn('tavern', '用酒馆里的')}${modeBtn('site', '第三方站点')}${modeBtn('gpt', 'OpenAI 兼容')}</div>
       ${n.naiMode === 'gpt' ? `
       <div class="pc-hint">没有 NovelAI 也能出图：走 OpenAI 格式的生图接口（gpt-image、dall-e，或者中转 / 公益站给的生图模型）。生图页、聊天生图、漫画都会走这里。标签会去掉质量词、画师名和权重，分角色合成一段发；不支持氛围、局部重绘，角色参考图只当参考，脸锁不住。</div>
       <label class="pc-field"><span>地址（要带 /v1 这类后缀）</span><input data-st="gptUrl" value="${esc(n.gptUrl || '')}" placeholder="https://api.xxx.com/v1"></label>
@@ -13474,12 +13476,12 @@ function viewSettings(d) {
 
     const data = setFold('data', '数据', '导出 · 导入' + (zSettings() ? ' · 从智绘姬搬' : ''), `
       <div class="pc-dim small" style="margin-top:0">生成的图存在哪（聊天标记、生图页、历史生图）</div>
-      <div class="pc-seg pc-mt-s">${[['local', '本地浏览器'], ['server', '酒馆服务器']].map(([v, t]) => `<button class="${(d.options.imageStore || 'local') === v ? 'on' : ''}" data-act="imgstore" data-mode="${v}">${t}</button>`).join('')}</div>
+      <div class="pc-seg pc-mt-s">${[['local', '本地浏览器'], ['server', globalThis.__ZK_APP__ ? 'App 文件' : '酒馆服务器']].map(([v, t]) => `<button class="${(d.options.imageStore || 'local') === v ? 'on' : ''}" data-act="imgstore" data-mode="${v}">${t}</button>`).join('')}</div>
       <div class="pc-hint">${(d.options.imageStore || 'local') === 'server' ? '存在酒馆的 user/images 里，换设备也能看到；共用服务器、人多的话会占很多空间。' : '存在这台设备的浏览器里，不占酒馆服务器。换设备、换浏览器或清除浏览器数据后就看不到了，需要的图记得下载。'}只影响以后生成的图。</div>
       <div class="pc-hint">画师库存在酒馆的 user/files/piaoce_data.json，例图在 user/images/piaoce/，换设备也在。</div>
       <div class="pc-actions wrap">
         ${zSettings() ? '<button class="pc-btn" data-act="importfixed">从智绘姬搬过来</button>' : ''}
-        <button class="pc-btn" data-act="exportdata">导出</button>
+        <button class="pc-btn" data-act="exportdata">导出</button><button class="pc-btn" data-act="exportall">导出全部（含原图）</button><label class="pc-btn">导入全部<input type="file" accept=".zip,application/zip" data-importall hidden></label>
         <button class="pc-btn" data-act="aipack">打包给 AI 看</button>
         <label class="pc-btn">导入<input type="file" accept=".json,application/json" data-importdata hidden></label>
         <label class="pc-btn">导入画师串包<input type="file" accept=".json,application/json" multiple data-importpack hidden></label>
@@ -13504,7 +13506,7 @@ function viewSettings(d) {
       <div class="pc-about-note">看图提取需要能识图的模型 · 原脚本 AFPL v9，署名保留</div>
       <div class="pc-about-note">漫画模式的页面协议和玩法来自「漫画台」预设 · 作者 小鸟游星野（Discord：__takanashi_hoshino__）</div>`);
 
-    return `<h2 class="pc-pagetitle">设置</h2>${nai}${ai}${chat}${setFold('illprompt', '正文转生图提示词', d.options.illustPrompt ? '自己改过' : '默认', illustEditor)}${tpl}${look}${entry}${share}${ban}${data}${comic}${about}<div style="height:24px"></div>`;
+    return `<h2 class="pc-pagetitle">设置</h2>${nai}${globalThis.__ZK_APP__ ? ai0 + dlFold : ai}${globalThis.__ZK_APP__ ? '' : chat}${globalThis.__ZK_APP__ ? '' : setFold('illprompt', '正文转生图提示词', d.options.illustPrompt ? '自己改过' : '默认', illustEditor)}${tpl}${look}${globalThis.__ZK_APP__ ? '' : entry}${share}${ban}${data}${globalThis.__ZK_APP__ ? '' : comic}${about}<div style="height:24px"></div>`;
 }
 
 /** 漫画页：漫画设置直接摊开，外加翻看漫画书 */
@@ -14159,7 +14161,7 @@ async function onClick(ev, outside = false) {
                 const name = await promptText('给这个 AI 接口起个名字（比如：DeepSeek、便宜的那个）', '');
                 if (!name) break;
                 const id = M.uid('api_');
-                T.apiProfiles().push({ id, name: name.slice(0, 20), url: '', key: '', model: '', bypass: false });
+                T.apiProfiles().push({ id, name: name.slice(0, 20), url: '', key: '', model: '', bypass: !!globalThis.__ZK_APP__ });
                 d.options.apiActive = id; ui.transModels = null; ui.setOpen.ai = true; commit();
                 break;
             }
@@ -14167,7 +14169,7 @@ async function onClick(ev, outside = false) {
                 const list = T.apiProfiles();
                 const p = list.find(x => x.id === T.activeApiId());
                 if (!p || !(await confirmBox(`删掉「${p.name}」？`))) break;
-                list.splice(list.indexOf(p), 1); d.options.apiActive = 'st'; commit();
+                list.splice(list.indexOf(p), 1); d.options.apiActive = globalThis.__ZK_APP__ ? (list[0]?.id || '') : 'st'; commit();
                 break;
             }
             case 'transmodels': {
@@ -14222,6 +14224,7 @@ async function onClick(ev, outside = false) {
                 break;
             }
             case 'exportdata': exportData(); break;
+            case 'exportall': void exportAll().catch(e => toastr.error('导出全部失败：' + e.message, '智库')); break;
             case 'aipack': try { await aiPackExport(getData()); } catch (e) { toastr.error(e.message, '打包给 AI'); } break;
             case 'zklog': {
                 const S = __mod_store, s = N.settings(), o = d.options;
@@ -14734,6 +14737,7 @@ async function processImage(blob, o) {
     return await new Promise((resolve, reject) => c.toBlob(b => b ? resolve(b) : reject(new Error('图片处理失败')), 'image/png'));
 }
 function saveBlob(blob, name) {
+    if (globalThis.__ZK_APP__) { globalThis.__zkAppSave(blob, name).catch(e => toastr.error(e.message || String(e), '智库')); return; }
     const url = URL.createObjectURL(blob), a = DOC.createElement('a');
     a.href = url; a.download = name; a.dataset.zkdl = '1';
     pcMount(a); a.click(); a.remove();
@@ -14755,6 +14759,7 @@ async function dlImage(href, name, o, wantShare) {
     try { const response = await fetch(href); if (!response.ok) throw new Error('读取图片失败（' + response.status + '）'); blob = await response.blob(); blob = await processImage(blob, o); }
     catch (e) { console.warn('[智库] 下载处理', e); toastr.error('图片处理失败：' + (e.message || e), '智库'); return; }
     const fname = (o.strip || o.on) ? name.replace(/\.(jpe?g|webp)$/i, '.png') : name;
+    if (globalThis.__ZK_APP__) { await globalThis.__zkAppSave(blob, fname, wantShare); return; }
     if (wantShare) {
         const file = new File([blob], fname, { type: blob.type || 'image/png' });
         if (navigator.canShare?.({ files: [file] })) {
@@ -15139,6 +15144,7 @@ async function onChangeEv(ev) {
         if (fs.length) await importPacks(fs).catch(e => toastr.error('导入失败：' + e.message, '智库'));
         return;
     }
+    if (el.matches('[data-importall]')) { const file = el.files[0]; el.value = ''; if (file) void importAll(file).catch(e => toastr.error('导入全部失败：' + e.message, '智库')); return; }
     if (el.matches('[data-importdata]')) {
         const f = el.files[0];
         if (!f) return;
@@ -16571,6 +16577,76 @@ async function aiPackExport(d) {
         toastr.success(`打包好了：${groups.length} 串、${artists.length} 位画师、${done - failed} 张例图${failed ? `，${failed} 张读不到跳过了` : ''}`, '打包给 AI');
     } finally { ui.aiPackBusy = false; }
 }
+async function exportAll() {
+    const data = JSON.parse(JSON.stringify(getData()));
+    const values = new Set();
+    const walk = value => {
+        if (typeof value === 'string' && /^(idb:|data:image\/|\/?user\/(?:files|images)\/)/.test(value)) values.add(value);
+        else if (Array.isArray(value)) value.forEach(walk);
+        else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+    };
+    walk(data);
+    const files = [], images = [];
+    for (const value of values) {
+        const url = value.startsWith('idb:') ? await pcLocal.url(value) : value.startsWith('user/') ? '/' + value : value;
+        if (!url) throw new Error('原图已丢失：' + value);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('原图读取失败：' + value);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const type = response.headers.get('content-type') || (url.match(/\.(png|jpe?g|webp)/i)?.[1] === 'jpg' ? 'image/jpeg' : 'image/png');
+        const ext = /webp/.test(type) ? 'webp' : /jpe?g/.test(type) ? 'jpg' : 'png';
+        const name = 'images/' + String(images.length + 1).padStart(5, '0') + '.' + ext;
+        images.push({ source: value, file: name, type });
+        files.push({ name, data: bytes });
+    }
+    files.unshift({ name: 'zhiku-full.json', data: new TextEncoder().encode(JSON.stringify({ app: 'zhiku-full', version: 1, exportedAt: new Date().toISOString(), data, images })) });
+    saveBlob(makeZip(files), '智库_全部数据_' + new Date().toISOString().slice(0, 10) + '.zip');
+    toastr.success('已打包画师库和 ' + images.length + ' 张原图', '智库');
+}
+function readFullZip(bytes) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let end = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    if (end < 0) throw new Error('ZIP 结尾不存在');
+    const count = dv.getUint16(end + 10, true), out = new Map();
+    let p = dv.getUint32(end + 16, true);
+    for (let i = 0; i < count; i++) {
+        if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('ZIP 目录损坏');
+        const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+        const nameLen = dv.getUint16(p + 28, true), extra = dv.getUint16(p + 30, true), comment = dv.getUint16(p + 32, true), local = dv.getUint32(p + 42, true);
+        const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen));
+        p += 46 + nameLen + extra + comment;
+        if (method !== 0 || !/^(zhiku-full\.json|images\/[0-9]{5}\.(png|jpg|webp))$/.test(name)) throw new Error('包内文件格式不对：' + name);
+        const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+        if (start + size > bytes.length) throw new Error('ZIP 文件不完整');
+        out.set(name, bytes.slice(start, start + size));
+    }
+    return out;
+}
+async function importAll(file) {
+    const archive = readFullZip(new Uint8Array(await file.arrayBuffer()));
+    const manifest = JSON.parse(new TextDecoder().decode(archive.get('zhiku-full.json') || new Uint8Array()));
+    if (manifest.app !== 'zhiku-full' || manifest.version !== 1 || !manifest.data || !Array.isArray(manifest.images)) throw new Error('不是智库完整数据包');
+    if (!(await confirmBox('导入全部会替换当前画师库和图片引用，继续吗？'))) return;
+    const mapping = new Map();
+    for (const image of manifest.images) {
+        const bytes = archive.get(image.file);
+        if (!bytes) throw new Error('缺少图片：' + image.file);
+        let binary = ''; for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        const body = { image: btoa(binary), format: image.file.split('.').pop() === 'jpg' ? 'jpeg' : image.file.split('.').pop(), ch_name: 'piaoce', filename: 'import_' + crypto.randomUUID() };
+        const response = await fetch('/api/images/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!response.ok) throw new Error('上传图片失败 HTTP ' + response.status);
+        mapping.set(image.source, '/' + String((await response.json()).path).replace(/^\/+/, ''));
+    }
+    const rewrite = value => {
+        if (typeof value === 'string') return mapping.get(value) || value;
+        if (Array.isArray(value)) return value.map(rewrite);
+        if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, val]) => [key, rewrite(val)]));
+        return value;
+    };
+    await replaceData(rewrite(manifest.data));
+    toastr.success('已导入画师库和 ' + mapping.size + ' 张原图', '智库');
+}
 function exportData() {
     const blob = new Blob([JSON.stringify({ app: 'piaoce', exportedAt: new Date().toISOString(), data: getData() }, null, 2)], { type: 'application/json' });
     const a = DOC.createElement('a');
@@ -16957,6 +17033,21 @@ async function start() {
     markerStyle.textContent += ".pc-image-preview .pc-image-dialog.pc-c-panel{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;position:relative;width:min(94vw,520px);max-height:calc(100dvh - 32px);padding:20px 20px 18px;border-radius:16px;background:var(--pc-paper,#f4efe4);color:var(--pc-ink,#3a2a22);font-family:var(--pc-font,serif);box-shadow:0 18px 50px rgba(0,0,0,.35);box-sizing:border-box}.pc-c-panel .pc-c-head{font-family:var(--pc-font-name,var(--pc-font,serif));font-size:19px;font-weight:600;letter-spacing:.04em;line-height:1.3;padding-right:56px}.pc-c-panel .pc-c-headsub{margin-top:3px;font-size:13px;color:var(--pc-ink-soft,#6e5a4d)}.pc-c-panel .pc-c-note{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--pc-paper-2,#ebe4d2);font-size:13px;line-height:1.6;color:var(--pc-ink-soft,#6e5a4d);white-space:pre-wrap;overflow-wrap:anywhere;opacity:1}.pc-c-panel .pc-c-label{margin-top:18px;font-family:var(--pc-font-label,monospace);font-size:11px;letter-spacing:.22em;color:var(--pc-ink-soft,#6e5a4d)}.pc-c-panel .pc-c-hint{margin-top:3px;font-size:12.5px;color:var(--pc-ink-soft,#6e5a4d);opacity:.85}.pc-image-dialog.pc-c-panel textarea,.pc-image-dialog.pc-c-panel input.pc-c-wish{flex:none;width:100%;box-sizing:border-box;margin-top:8px;padding:10px 12px!important;border:0!important;border-radius:10px!important;outline:none!important;background:var(--pc-paper-2,#ebe4d2)!important;color:var(--pc-ink,#3a2a22)!important;box-shadow:none!important;scrollbar-width:none}.pc-image-dialog.pc-c-panel textarea{min-height:130px;max-height:40vh;resize:vertical;font:12.5px/1.6 var(--pc-font-label,monospace)}.pc-image-dialog.pc-c-panel textarea::-webkit-scrollbar{display:none}.pc-image-dialog.pc-c-panel input.pc-c-wish{font:14px/1.5 var(--pc-font,serif)}.pc-image-dialog.pc-c-panel textarea:focus,.pc-image-dialog.pc-c-panel input.pc-c-wish:focus{background:var(--pc-paper-user,#f1e8d3)!important}.pc-image-dialog.pc-c-panel input.pc-c-wish::placeholder,.pc-image-dialog.pc-c-panel textarea::placeholder{color:var(--pc-ink-soft,#6e5a4d)!important;opacity:.7}.pc-c-panel .pc-c-actions{display:flex;justify-content:flex-end;margin-top:10px}.pc-image-dialog.pc-c-panel button.pc-c-btn{width:auto;min-height:0;margin:0;padding:7px 20px;border-radius:999px;border:1px solid var(--pc-ink,#3a2a22);background:var(--pc-ink,#3a2a22);color:var(--pc-paper,#f4efe4);font:500 14px/1.4 var(--pc-font,serif);letter-spacing:.06em;cursor:pointer;box-shadow:none}.pc-image-dialog.pc-c-panel button.pc-c-btn.soft{background:transparent;color:var(--pc-ink,#3a2a22);border-color:var(--pc-dash,rgba(58,42,34,.55))}.pc-image-dialog.pc-c-panel button.pc-c-btn:disabled{opacity:.5;cursor:wait}.pc-image-dialog.pc-c-panel button.pc-c-close{position:absolute;top:16px;right:16px;width:auto;min-height:0;margin:0;padding:3px 10px;border:0;border-radius:999px;background:var(--pc-paper-2,#ebe4d2);color:var(--pc-ink-soft,#6e5a4d);font:13px/1.5 var(--pc-font,serif);cursor:pointer;box-shadow:none}";
     DOC.head.appendChild(markerStyle);cleanups.push(()=>markerStyle.remove());
     await loadData();
+    if (globalThis.__ZK_APP__) {
+        const ai = getData().options;
+        __mod_translate.apiProfiles();
+        if (!ai.apiActive || ai.apiActive === 'st' || !__mod_translate.apiProfiles().some(p => p.id === ai.apiActive)) {
+            const first = __mod_translate.apiProfiles()[0];
+            if (!first) __mod_translate.apiProfiles().push({ id: 'api_app', name: '单独填 · 直连', url: '', key: '', model: '', bypass: true });
+            ai.apiActive = __mod_translate.apiProfiles()[0].id;
+            __mod_store.commit({ silent: true });
+        }
+        globalThis.__zkOpen = view => UI.openWindow(view || 'studio');
+        UI.openWindow('studio');
+        ownCleanup = () => { UI.closeWindow(); delete globalThis.__zkOpen; };
+        P.__piaoceCleanup = ownCleanup;
+        return;
+    }
     if (getData().options.markerAuto === undefined) getData().options.markerAuto = true;
     __mod_marker.syncRegex();
     setTimeout(() => __mod_marker.refresh(), 0);
