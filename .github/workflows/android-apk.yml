@@ -36,7 +36,7 @@ jobs:
             echo "$ZK_KEYSTORE_BASE64" | base64 -d > app/android/app/zhiku-secret.jks
             echo "ZK_KEYSTORE_PATH=zhiku-secret.jks" >> "$GITHUB_ENV"
           fi
-      - run: ./gradlew assembleRelease
+      - run: bash ./gradlew assembleRelease
         working-directory: app/android
         env:
           ZK_KEYSTORE_PATH: ${{ env.ZK_KEYSTORE_PATH }}
