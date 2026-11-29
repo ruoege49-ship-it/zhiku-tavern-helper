@@ -1,4 +1,5 @@
 import {applyStudioFakeArtistCompatibility} from './studio-fake-artist-compat.mjs';
+import {applyFullTransferCompatibility} from './full-transfer-compat.mjs';
 import {applyBatchArtistFixCompatibility} from './batch-artist-fix-compat.mjs';
 import {applyArtistMergeCompatibility} from './artist-merge-compat.mjs';
 import {applyBatchRefillCompatibility} from './batch-refill-compat.mjs';
@@ -5555,6 +5556,7 @@ s=applyScrollGuardCompatibility(s); // 0.9.20：改楼层后视线不跳到底�
 s=applyTicketParamsCompatibility(s); // 0.9.21：每个画师串 / 画师能单独设出图参数
 s=applyPresetExactCompatibility(s); // 0.9.22：AI 功能套酒馆预设时照酒馆自己的发法来
 s=applyStoryLookCompatibility(s); // 0.9.23：按剧情记住样子；正文标记没写 $名字$ 也认人；漫画每页人物上限
+s=applyFullTransferCompatibility(s);
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
