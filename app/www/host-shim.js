@@ -1351,8 +1351,9 @@ async function localRequest(url, init = {}) {
       return new Response(bytes, { status: 200, headers: { "Content-Type": mime(path) } });
     }
   } catch (error) {
-    console.warn("[\u667A\u5E93 App] \u672C\u5730\u6587\u4EF6\u8BF7\u6C42\u5931\u8D25", route, error);
-    return json({ error: error.message || String(error) }, /does not exist|not found/i.test(String(error)) ? 404 : 400);
+    const missing = /does not exist|not found/i.test(String(error));
+    if (!missing) console.warn("[\u667A\u5E93 App] \u672C\u5730\u6587\u4EF6\u8BF7\u6C42\u5931\u8D25", route, error);
+    return json({ error: error.message || String(error) }, missing ? 404 : 400);
   }
   return json({ error: "App \u7248\u6CA1\u6709\u9152\u9986" }, 404);
 }
@@ -1361,6 +1362,7 @@ globalThis.fetch = (input, init) => {
   const raw = typeof input === "string" ? input : input.url;
   const url = new URL(raw, location.href);
   if (url.origin === location.origin && (/^\/api\//.test(url.pathname) || /^\/user\/(files|images)\//.test(url.pathname))) return localRequest(url.href, init);
+  if (url.hostname === "image.novelai.net" && String(init?.method || input?.method || "GET").toUpperCase() === "POST" && typeof globalThis.CapacitorWebFetch === "function") return globalThis.CapacitorWebFetch(input, init);
   return nativeFetch(input, init);
 };
 globalThis.__zkAppFileUrl = async (path) => {

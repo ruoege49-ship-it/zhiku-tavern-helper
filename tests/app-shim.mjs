@@ -19,6 +19,7 @@ const box = {
   document: { documentElement: {}, querySelectorAll: () => [], getElementById: () => null },
   location: { href: 'https://localhost/index.html', origin: 'https://localhost' },
   fetch: async () => new Response('', { status: 200 }), Response, URL, Uint8Array, crypto: { randomUUID: () => 'test' },
+  CapacitorWebFetch: async () => new Response(new Uint8Array([0x50, 0x4b, 0xff]), { status: 200 }),
   atob, btoa, console, setTimeout, clearTimeout, FileReader: class {},
 };
 box.globalThis = box;
@@ -47,6 +48,8 @@ const path = (await image.json()).path;
 assert.equal(path, 'user/images/piaoce/sample.png');
 assert.deepEqual([...new Uint8Array(await (await box.fetch('/' + path)).arrayBuffer())], [1, 2, 3]);
 assert.equal((await box.fetch('/api/settings/get')).status, 404);
+const zip = await box.fetch('https://image.novelai.net/ai/generate-image', { method: 'POST' });
+assert.deepEqual([...new Uint8Array(await zip.arrayBuffer())], [0x50, 0x4b, 0xff]);
 await box.fetch('/api/images/delete', { method: 'POST', body: JSON.stringify({ path }) });
 assert.equal((await box.fetch('/' + path)).status, 404);
 await box.fetch('/api/files/delete', { method: 'POST', body: JSON.stringify({ path: 'user/files/piaoce_data.json' }) });

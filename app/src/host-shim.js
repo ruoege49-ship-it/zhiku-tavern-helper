@@ -54,8 +54,9 @@ async function localRequest(url, init = {}) {
       return new Response(bytes, { status: 200, headers: { 'Content-Type': mime(path) } });
     }
   } catch (error) {
-    console.warn('[智库 App] 本地文件请求失败', route, error);
-    return json({ error: error.message || String(error) }, /does not exist|not found/i.test(String(error)) ? 404 : 400);
+    const missing = /does not exist|not found/i.test(String(error));
+    if (!missing) console.warn('[智库 App] 本地文件请求失败', route, error);
+    return json({ error: error.message || String(error) }, missing ? 404 : 400);
   }
   return json({ error: 'App 版没有酒馆' }, 404);
 }
@@ -64,6 +65,7 @@ globalThis.fetch = (input, init) => {
   const raw = typeof input === 'string' ? input : input.url;
   const url = new URL(raw, location.href);
   if (url.origin === location.origin && (/^\/api\//.test(url.pathname) || /^\/user\/(files|images)\//.test(url.pathname))) return localRequest(url.href, init);
+  if (url.hostname === 'image.novelai.net' && String(init?.method || input?.method || 'GET').toUpperCase() === 'POST' && typeof globalThis.CapacitorWebFetch === 'function') return globalThis.CapacitorWebFetch(input, init);
   return nativeFetch(input, init);
 };
 globalThis.__zkAppFileUrl = async path => {
