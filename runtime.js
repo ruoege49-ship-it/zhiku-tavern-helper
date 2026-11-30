@@ -3555,7 +3555,7 @@ nsfw 画面里的人物一律按成年人描写，不写 loli、shota、child �
 
 【输出格式】
 mode=after：只输出 JSON：{"images":[画面对象]}，不输出分析过程。
-mode=inline：其余正文照常写；逐图完成同样的选镜头、分级和人物分析，再在对应段落后，用输入 markers.start 和 markers.end 包住英文标签，不输出 JSON。格式为 Scene Composition: 分级、人数、场景、构图、互动标签; Character 1 Prompt: $角色名字-sfw-upperbody$, 该人物的姿势、动作、表情、视线、衣着、站位标签|centers:0.3,0.5; Character 2 Prompt: ...。登记角色用候选名字，未登记角色直接写英文外貌标签，不用角色标记；空镜仅有 Scene Composition。不得把人物标签合并到场景段。nsfw 画面必须以 Scene Composition: nsfw, 开头。sfw 也同样写完整姿势和构图。
+mode=inline：其余正文照常写；逐图完成同样的选镜头、分级和人物分析，再在对应段落后，用输入 markers.start 和 markers.end 包住英文标签，不输出 JSON。格式为 Scene Composition: 分级、人数、场景、构图、互动标签; Character 1 Prompt: $角色名字-sfw-upperbody$, 该人物的姿势、动作、表情、视线、衣着、站位标签|centers:0.3,0.5; Character 2 Prompt: ...。登记角色用候选名字；未登记角色不用角色标记：现有作品里的角色（同人）先写 danbooru 英文角色标签，姓在前、名在后（博丽灵梦写 hakurei reimu），再写英文外貌标签，原创角色直接写英文外貌标签；空镜仅有 Scene Composition。不得把人物标签合并到场景段。nsfw 画面必须以 Scene Composition: nsfw, 开头。sfw 也同样写完整姿势和构图。
 每个画面对象必须包含：
 source：从本次正文原样摘录的定位句（不少于 4 个字符）。
 title：简短图片标题。
@@ -3597,7 +3597,7 @@ function illustrationRequest({ options, mode, roster, markers, story = '', selec
         outfitMode: char.outfitMode,
         outfit: char.outfitMode === 'fixed' ? ((char.outfits || []).find(o => o.id === char.outfitId) || char.outfits?.[0])?.tags?.map(t => t.en).filter(Boolean).join(', ') || '' : '',
     }));
-    const data = { mode, imageLimit: selectedPassage ? 1 : illustrationCount(options.illustMax ?? 1), markers, candidates, ...(mode === 'after' ? { story, ...(selectedPassage ? { selectedPassage } : {}) } : {}) };
+    const data = { mode, imageLimit: selectedPassage ? 1 : illustrationCount(options.illustMax ?? 1), markers, candidates, ...(mode === 'after' ? { story, ...(selectedPassage ? { selectedPassage } : {}), canonRule: PC_CANON_LINE } : {}) };
     const system = prompt ?? illustrationPrompt(options);
     const user = JSON.stringify(data, null, 2);
     return { mode, system, user, injection: system + '\n\n【本次输入】\n' + user };
@@ -3623,6 +3623,27 @@ function pcLooseAnchor(story, anchor) {
     return null;
 }
 
+/** 0.9.25：自动插图失败：提示能点了重试，楼里也放一个重试小按钮（只在页面上，不写进聊天） */
+function pcIllustFail(id, message, warn) {
+    const retry = () => { try { globalThis.document?.querySelectorAll(`.mes[mesid="${Number(id)}"] .pc-illust-retry`).forEach(x => x.remove()); } catch {} return globalThis.__zkIllustRetry?.(id); };
+    try {
+        if (!globalThis.toastr || !globalThis.__zkIllustRetry) throw 0;
+        globalThis.toastr.warning(message + '\n点这条提示重试，或者点这一楼下面的「重试」', '智库 · 自动插图', { timeOut: 20000, extendedTimeOut: 8000, closeButton: true, onclick: () => { void retry(); } });
+    } catch { warn(message + '\n重试：点这一楼的 🖼 按钮'); }
+    try {
+        const mes = globalThis.document?.querySelector(`#chat .mes[mesid="${Number(id)}"]`), text = mes?.querySelector('.mes_text');
+        if (!text || mes.querySelector('.pc-illust-retry') || !globalThis.__zkIllustRetry) return;
+        const b = globalThis.document.createElement('button');
+        b.type = 'button'; b.className = 'pc-illust-retry';
+        b.textContent = '插图没生成 · 重试';
+        b.style.cssText = 'display:inline-block;margin:8px 0 2px;padding:4px 14px;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;opacity:.75;font:inherit;font-size:.85em;cursor:pointer';
+        b.addEventListener('click', ev => { ev.stopPropagation(); b.textContent = 'AI 在重新选画面…'; b.disabled = true; Promise.resolve(retry()).catch(e => globalThis.toastr?.error?.(String(e?.message || e), '智库 · 自动插图')); });
+        text.after(b);
+    } catch { /* 放不了按钮就算了，提示里也能重试 */ }
+}
+/** 看起来是英文的 danbooru 角色标签（同人角色名） */
+const PC_CANON_LINE = 'characters 里没登记（candidates 里没有）的人物多写一个字段 canon：如果是现有动画、漫画、游戏、小说里的角色（同人），写 danbooru 上这个角色的标签，英文小写、空格代替下划线；名字顺序照 danbooru：姓在前、名在后（博丽灵梦 → hakurei reimu，雾雨魔理沙 → kirisame marisa），写成英文也是姓在前，不要按英文习惯把名和姓调过来，可以带作品标签，比如 \"hatsune miku, vocaloid\"、\"saber (fate), fate/stay night\"；原创角色或者拿不准就留空。';
+function pcCanonLike(name) { const n = String(name || '').trim(); return n.length >= 3 && /^[a-z0-9][a-z0-9 _()'.:\-\/!&]*$/i.test(n) && /[a-z]/i.test(n); }
 function compileIllustrationPlan(plan, roster, story) {
     const required = key => {
         if (typeof plan?.[key] !== 'string' || !plan[key].trim()) throw new Error(`画面方案缺少 ${key}`);
@@ -3663,7 +3684,8 @@ function compileIllustrationPlan(plan, roster, story) {
         // 站位缺了或写错就用默认的，不为这个卡住出图
         const raw = Object.fromEntries(Object.entries(person.position && typeof person.position === 'object' ? person.position : {}).map(([k, v]) => [k, k === 'depth' ? String(v ?? '').trim().toLowerCase() : (typeof v === 'string' && v.trim() !== '' && Number.isFinite(+v) ? +v : v)])), ok = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
         const pos = { x: ok(raw.x) ? raw.x : (picks.length + 1) / (plan.characters.length + 1), y: ok(raw.y) ? raw.y : 0.5, depth: ['foreground','midground','background'].includes(raw.depth) ? raw.depth : '' };
-        const tags = [person.registered ? '' : person.appearance, person.pose, person.action, person.expression, person.gaze,
+        const pcCanon = person.registered ? '' : (clean(person.canon).replace(/_/g, ' ') || (pcCanonLike(person.name) ? person.name.replace(/_/g, ' ') : ''));
+        const tags = [pcCanon, person.registered ? '' : person.appearance, person.pose, person.action, person.expression, person.gaze,
             char.outfitMode === 'fixed' ? '' : person.outfit, pos.x<0.4?'on left':pos.x>0.6?'on right':'centered', pos.depth, person.tags].map(clean).filter(Boolean).join(', ');
         picks.push({ char, tags, x:pos.x, y:pos.y });
     }
@@ -3728,7 +3750,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         onRequest(req);
         let response;
         try { response = pickJson(await askLLM(req.system, req.user, {maxTokens:Math.min(16384,1200+1600*max)})); }
-        catch(e) { if (current()) warn('自动插图没写出来：'+e.message+'\n重试：点这一楼的 🖼 按钮');forget();return; }
+        catch(e) { if (current()) { if (manual) warn('自动插图没写出来：'+e.message); else pcIllustFail(id, '自动插图没写出来：'+e.message, warn); } forget();return; }
         if (!current()) { if(manual)warn('原文或聊天已变化，选段结果没有写入');return; }
         const items = Array.isArray(response?.images) ? response.images : [];
         const selected = [];
@@ -3754,7 +3776,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
                 selected.push({raw,anchor,plan});
             } catch(e) { warn('跳过一张无效画面：'+e.message); }
         }
-        if (!selected.length) { warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）\n重试：点这一楼的 🖼 按钮');forget();return; }
+        if (!selected.length) { if (manual) warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）'); else pcIllustFail(id, '没有可用的画面方案（AI 可能拒绝了或没按格式写）', warn); forget();return; }
         // Locate against the original story once. Preserve order for images sharing an anchor.
         const insertions = new Map();
         const framed=(()=>{try{return [...(globalThis.document?.querySelectorAll(`.mes[mesid="${Number(id)}"] .mes_text iframe`)||[])].some(f=>f.contentDocument?.body);}catch{return false;}})();
@@ -4144,7 +4166,7 @@ function resolveImageCharacters(prompt, roster) {
             const token = parseCharacterToken(tokens[i][1]);
             nsfw ||= token.nsfw;
             const char = matchCharacter(token.name);
-            const tags = [token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');
+            const tags = [char.unregistered && pcCanonLike(token.name) ? token.name.replace(/_/g, ' ') : '', token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');
             const existing = picks.find(p => p.char === char || (char.unregistered && p.char.unregistered && p.char.name === char.name));
             if (existing) {
                 existing.tags = [existing.tags, tags].filter(Boolean).join(', ');
@@ -4195,8 +4217,8 @@ function imageStoryText(source) {
 }
 
 function imageCastInstruction(names) {
-    if (!names.length) return '未登记的角色直接写完整英文外貌标签。';
-    return `可调用的候选角色：${names.join('、')}。每张图只选择这一瞬间实际入画的人，在该图标签内逐人写 $角色名字-sfw-upperbody$（名字必须来自候选名单）。插件会补充标记角色的外貌、固定衣服和参考图，其后的英文标签描述该角色动作。候选名单不是全员入画要求；未入画的人不要写标记。空镜不写角色标记。`;
+    if (!names.length) return '未登记的角色直接写完整英文外貌标签；现有作品里的角色（同人）先写 danbooru 英文角色标签，姓在前、名在后（博丽灵梦写 hakurei reimu）。';
+    return `可调用的候选角色：${names.join('、')}。每张图只选择这一瞬间实际入画的人，在该图标签内逐人写 $角色名字-sfw-upperbody$（名字必须来自候选名单）。插件会补充标记角色的外貌、固定衣服和参考图，其后的英文标签描述该角色动作。候选名单不是全员入画要求；未入画的人不要写标记。空镜不写角色标记。名单里没有的同人角色不写标记，先写 danbooru 英文角色标签（姓在前、名在后，博丽灵梦写 hakurei reimu），再写英文外貌标签。`;
 }
 
 function cleanImageTags(value) {
@@ -4275,7 +4297,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.24（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.25（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4433,7 +4455,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.24';
+globalThis.__PC_VERSION = '0.9.25';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -7926,7 +7948,7 @@ const PAIRS = `每个标签写成 {"en": "英文 Danbooru 标签", "zh": "简短
 /** 认同人角色：是现有作品里的角色就给 danbooru 角色标签，不是给 '' */
 async function identifyCanon(name, aliases, description) {
     const sys = `你判断一个角色是不是现有动画、漫画、游戏、小说、虚拟主播里的角色（同人角色）。
-是的话，canon 写 danbooru 上这个角色的标签，英文小写、空格代替下划线，后面可以再带作品标签，比如 "hatsune miku, vocaloid"、"saber (fate), fate/stay night"、"raiden shogun, genshin impact"。
+是的话，canon 写 danbooru 上这个角色的标签，英文小写、空格代替下划线；名字顺序照 danbooru：姓在前、名在后（博丽灵梦 → hakurei reimu，雾雨魔理沙 → kirisame marisa），写成英文也是姓在前，不要按英文习惯把名和姓调过来，后面可以再带作品标签，比如 "hatsune miku, vocaloid"、"saber (fate), fate/stay night"、"raiden shogun, genshin impact"。
 原创角色、只是同名、或者拿不准，都写 ""，不要编。
 只输出 JSON：{"canon": "", "why": "一句话说依据"}`;
     const j = await askShrinking(sys, limit => `角色名：${name}${aliases ? `\n别名：${aliases}` : ''}\n设定：\n${String(description || '（没有设定，只看名字）').slice(0, limit)}`, { maxTokens: 2000, fn: 'look' });
@@ -7936,7 +7958,7 @@ async function extractAppearance(name, description) {
     const sys = `你从角色设定里挑出画图用的外貌标签。只挑不会变的外貌：性别人数（1boy / 1girl）、年龄感、发型发色、眼睛、脸部特征、身材、肤色、明显的痣疤纹身等。衣服另外放。
 ${PAIRS}
 NSFW 身体单独放进 nsfw：只给明确是成年人的角色写（未成年、年龄不明、非人类幼体一律留空 []）。写脱了衣服才看得到的身体特征：乳头 / 乳晕颜色和大小、阴毛、私处、男性的阴茎等；设定写了就照写，没写的按这个人的身材和气质补 2～4 个常见的。不要写动作和姿势。
-如果这个角色是现有动画、漫画、游戏、小说里的角色（同人），canon 写 danbooru 上的角色标签，英文小写、空格代替下划线，可以再带作品标签，比如 "hatsune miku, vocaloid"、"saber (fate), fate/stay night"；原创角色或拿不准就写 ""。
+如果这个角色是现有动画、漫画、游戏、小说里的角色（同人），canon 写 danbooru 上的角色标签，英文小写、空格代替下划线；名字顺序照 danbooru：姓在前、名在后（博丽灵梦 → hakurei reimu，雾雨魔理沙 → kirisame marisa），写成英文也是姓在前，不要按英文习惯把名和姓调过来，可以再带作品标签，比如 "hatsune miku, vocaloid"、"saber (fate), fate/stay night"；原创角色或拿不准就写 ""。
 只输出 JSON：{"appearance": [...], "outfit": [...], "nsfw": [...], "canon": ""}。外貌和衣服设定里没写的不要编。`;
     const j = await askShrinking(sys, limit => `角色名：${name}\n设定（可能有好几个人，只挑「${name}」的）：\n${String(description || '').slice(0, limit)}`, { maxTokens: 8000, fn: 'look' });
     const norm = arr => (Array.isArray(arr) ? arr : []).map(x => typeof x === 'string' ? { en: x, zh: '' } : { en: String(x.en || '').trim(), zh: String(x.zh || '').trim() }).filter(x => x.en && !hasChinese(x.en));
@@ -8033,7 +8055,7 @@ async function extractCastFromChat(cardName, chatText) {
 外貌只挑不会变的：性别人数（1boy / 1girl）、年龄感、发型发色、眼睛、脸部特征、身材、肤色、明显的痣疤纹身、角尾巴翅膀等。最近一次写到的衣服另外放。正文没写到的不要编；同一个人前后写法不同时以较新的为准。
 ${PAIRS}
 NSFW 身体单独放进 nsfw：只给明确是成年人的角色写（未成年、年龄不明、非人类幼体一律留空 []）。写脱了衣服才看得到的身体特征：乳头 / 乳晕颜色和大小、阴毛、私处、男性的阴茎等；设定写了就照写，没写的按这个人的身材和气质补 2～4 个常见的。不要写动作和姿势。
-每个人如果是现有动画、漫画、游戏、小说里的角色（同人），canon 写 danbooru 上的角色标签，英文小写、空格代替下划线，可以带作品标签，比如 "hatsune miku, vocaloid"；原创角色或拿不准写 ""。
+每个人如果是现有动画、漫画、游戏、小说里的角色（同人），canon 写 danbooru 上的角色标签，英文小写、空格代替下划线；名字顺序照 danbooru：姓在前、名在后（博丽灵梦 → hakurei reimu，雾雨魔理沙 → kirisame marisa），写成英文也是姓在前，不要按英文习惯把名和姓调过来，可以带作品标签，比如 "hatsune miku, vocaloid"；原创角色或拿不准写 ""。
 只输出 JSON：{"people": [{"name": "正文里的名字", "aliases": ["昵称、称呼、别的叫法"], "appearance": [...], "outfit": [...], "nsfw": [...], "canon": ""}]}`;
     const j = await askCastSafe(sys, cardName, '聊天正文（从旧到新）', chatText, true);
     const norm = arr => (Array.isArray(arr) ? arr : []).map(x => typeof x === 'string' ? { en: x, zh: '' } : { en: String(x?.en || '').trim(), zh: String(x?.zh || '').trim() }).filter(x => x.en && !hasChinese(x.en));
@@ -8049,7 +8071,7 @@ async function extractCast(cardName, description) {
 外貌只挑不会变的：性别人数（1boy / 1girl）、年龄感、发型发色、眼睛、脸部特征、身材、肤色、明显的痣疤纹身等。衣服另外放。设定里没写的不要编。
 ${PAIRS}
 NSFW 身体单独放进 nsfw：只给明确是成年人的角色写（未成年、年龄不明、非人类幼体一律留空 []）。写脱了衣服才看得到的身体特征：乳头 / 乳晕颜色和大小、阴毛、私处、男性的阴茎等；设定写了就照写，没写的按这个人的身材和气质补 2～4 个常见的。不要写动作和姿势。
-每个人如果是现有动画、漫画、游戏、小说里的角色（同人），canon 写 danbooru 上的角色标签，英文小写、空格代替下划线，可以带作品标签，比如 "hatsune miku, vocaloid"；原创角色或拿不准写 ""。
+每个人如果是现有动画、漫画、游戏、小说里的角色（同人），canon 写 danbooru 上的角色标签，英文小写、空格代替下划线；名字顺序照 danbooru：姓在前、名在后（博丽灵梦 → hakurei reimu，雾雨魔理沙 → kirisame marisa），写成英文也是姓在前，不要按英文习惯把名和姓调过来，可以带作品标签，比如 "hatsune miku, vocaloid"；原创角色或拿不准写 ""。
 只输出 JSON：{"people": [{"name": "设定里的名字", "aliases": ["昵称、简称、别的叫法"], "appearance": [...], "outfit": [...], "nsfw": [...], "canon": ""}]}`;
     const j = await askCastSafe(sys, cardName, '设定', description, false);
     const norm = arr => (Array.isArray(arr) ? arr : []).map(x => typeof x === 'string' ? { en: x, zh: '' } : { en: String(x?.en || '').trim(), zh: String(x?.zh || '').trim() }).filter(x => x.en && !hasChinese(x.en));
@@ -17169,7 +17191,9 @@ async function start() {
         // 色卡「黑蓝深海」：#101828 #001F3F #1E3A5F #34568B，亮蓝取色卡里那颗浅色圆
         sea: { name: '黑蓝深海', mist: '#101828', dot: 'rgba(143,176,220,.06)', paper: '#0b2140', paper2: '#1e3a5f', user: '#132c4c', sunk: '#34568b', ink: '#e4ecf7', soft: '#8ea5c4', gold: '#8fb0dc', strong: '#8fb0dc', onStrong: '#0a1424', line: 'rgba(143,176,220,.2)', danger: '#f0938c', warn: '#f6b2ab', paperRgb: '11, 33, 64', inkRgb: '228, 236, 247' },
     };
-    const themeVars = t => `--pc-mist:${t.mist};--pc-ink:${t.ink};--pc-ink-soft:${t.soft};--pc-paper:${t.paper};--pc-paper-2:${t.paper2};--pc-paper-user:${t.user};--pc-gold:${t.gold};--pc-wax:${t.gold};--pc-danger:${t.danger};--pc-dash:${t.line};--pc-shadow:0 4px 14px rgba(0,0,0,.35);--pcn-dot:${t.dot};--pcn-sunk:${t.sunk};--pcn-strong:${t.strong};--pcn-on-strong:${t.onStrong};--pcn-line:${t.line};--pcn-warn:${t.warn};--pcn-paper-rgb:${t.paperRgb};--pcn-ink-rgb:${t.inkRgb};`;
+    /** 两个 #rrggbb 按比例混：k 是 a 占多少 */
+    const pcMix = (a, b, k) => { const p = h => String(h).replace('#', '').match(/../g).map(x => parseInt(x, 16)); try { const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v * k + y[i] * (1 - k)).toString(16).padStart(2, '0')).join(''); } catch { return b; } };
+    const themeVars = t => `--pcn-warn-bg:${pcMix(t.gold, t.paper, .16)};--pcn-ban-bg:${pcMix(t.danger, t.paper, .16)};--pc-mist:${t.mist};--pc-ink:${t.ink};--pc-ink-soft:${t.soft};--pc-paper:${t.paper};--pc-paper-2:${t.paper2};--pc-paper-user:${t.user};--pc-gold:${t.gold};--pc-wax:${t.gold};--pc-danger:${t.danger};--pc-dash:${t.line};--pc-shadow:0 4px 14px rgba(0,0,0,.35);--pcn-dot:${t.dot};--pcn-sunk:${t.sunk};--pcn-strong:${t.strong};--pcn-on-strong:${t.onStrong};--pcn-line:${t.line};--pcn-warn:${t.warn};--pcn-paper-rgb:${t.paperRgb};--pcn-ink-rgb:${t.inkRgb};`;
     /** 浅色主题里的写法 → 夜间变量。浏览器读回来是 rgb() 写法，十六进制和 rgb() 都认 */
     const nightColor = (value, prop) => {
         const bg = /background|shadow|outline/.test(prop), border = /^border/.test(prop);
@@ -17179,6 +17203,8 @@ async function start() {
             .replace(/#cdbfa8|rgb\(205, 191, 168\)/gi, 'var(--pcn-sunk)')
             .replace(/#fbf8f0|rgb\(251, 248, 240\)/gi, bg ? 'var(--pc-paper)' : 'var(--pcn-on-strong)')
             .replace(/#7a3a32|rgb\(122, 58, 50\)/gi, 'var(--pcn-warn)')
+            .replace(/#f6e3cf|rgb\(246, 227, 207\)/gi, 'var(--pcn-warn-bg)')
+            .replace(/#f3dcd6|rgb\(243, 220, 214\)/gi, 'var(--pcn-ban-bg)')
             .replace(/rgba\(\s*24[34],\s*23[89],\s*22[68],/g, 'rgba(var(--pcn-paper-rgb),')
             .replace(/rgba\(\s*58,\s*42,\s*34,/g, 'rgba(var(--pcn-ink-rgb),')
             .replace(/rgba\(\s*255,\s*255,\s*255,\s*0?\.85\)/g, 'rgba(var(--pcn-paper-rgb), .85)');
