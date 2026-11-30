@@ -122,6 +122,9 @@ import {applyStoryLookCompatibility} from './story-look-compat.mjs';
 import {applySelDialogCompatibility} from './sel-dialog-compat.mjs';
 import {applyLookHintCompatibility} from './look-hint-compat.mjs';
 import {applyIllustRetryCompatibility} from './illust-retry-compat.mjs';
+import {applyNightWarnCompatibility} from './night-warn-compat.mjs';
+import {applyCanonRetryCompatibility} from './canon-retry-compat.mjs';
+import {applyNameOrderCompatibility} from './name-order-compat.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir='.';
@@ -5562,7 +5565,10 @@ s=applyStoryLookCompatibility(s); // 0.9.23：按剧情记住样子；正文标�
 s=applySelDialogCompatibility(s); // 0.9.24：双击生图的弹窗改成和「修改提示词」一样的纸页样子
 s=applyLookHintCompatibility(s); // 0.9.24：自动记样子没成时提示去哪里重试
 s=applyIllustRetryCompatibility(s); // 0.9.24：正文插图失败了点楼层 🖼 重来
-s=applyFullTransferCompatibility(s); // 0.9.25：画师库与原图完整导出导入
+s=applyNightWarnCompatibility(s); // 0.9.25：夜间模式提示卡看不见字
+s=applyCanonRetryCompatibility(s); // 0.9.25：自动插图失败楼里出重试按钮；同人角色没登记也带角色标签
+s=applyNameOrderCompatibility(s); // 0.9.25：同人角色标签姓在前、名在后
+s=applyFullTransferCompatibility(s); // 0.9.26：画师库与原图完整导出导入
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
