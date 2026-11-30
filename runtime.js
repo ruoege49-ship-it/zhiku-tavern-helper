@@ -3623,23 +3623,44 @@ function pcLooseAnchor(story, anchor) {
     return null;
 }
 
-/** 0.9.25：自动插图失败：提示能点了重试，楼里也放一个重试小按钮（只在页面上，不写进聊天） */
+/** 0.9.26：楼里放「插图没生成 · 重试」（点了清掉记号、重新让 AI 选画面） */
+function pcPutRetryChip(mes, id) {
+    const text = mes?.querySelector('.mes_text');
+    if (!text || mes.querySelector('.pc-illust-retry') || !globalThis.__zkIllustRetry) return;
+    const b = globalThis.document.createElement('button');
+    b.type = 'button'; b.className = 'pc-illust-retry';
+    b.textContent = '插图没生成 · 重试';
+    b.style.cssText = 'display:inline-block;margin:8px 0 2px;padding:4px 14px;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;opacity:.75;font:inherit;font-size:.85em;cursor:pointer';
+    b.addEventListener('click', ev => {
+        ev.stopPropagation();
+        b.textContent = 'AI 在重新选画面…'; b.disabled = true;
+        try { const msg = SillyTavern.getContext().chat?.[id]; if (msg?.extra) delete msg.extra.zhikuIllustFail; } catch {}
+        Promise.resolve(globalThis.__zkIllustRetry(id)).catch(e => globalThis.toastr?.error?.(String(e?.message || e), '智库 · 自动插图')).finally(() => { try { b.remove(); } catch {} });
+    });
+    text.after(b);
+}
+/** 0.9.26：每次楼层渲染完，把记了失败、还没有图的楼放回重试按钮；有图了就拿掉 */
+function pcRetryChips() {
+    const c = SillyTavern.getContext(), chat = c.chat || [], cfg = __mod_marker.settings();
+    if (!globalThis.__zkIllustRetry || !cfg?.start || !cfg?.end) return;
+    globalThis.document.querySelectorAll('#chat .mes').forEach(mes => {
+        const id = Number(mes.getAttribute('mesid')), msg = chat[id], chip = mes.querySelector('.pc-illust-retry');
+        const want = !!msg?.extra?.zhikuIllustFail && !msg.is_user && !msg.is_system && !parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
+        if (!want) { if (chip && !chip.disabled) chip.remove(); return; }
+        pcPutRetryChip(mes, id);
+    });
+}
+/** 0.9.25：自动插图失败：提示能点了重试；0.9.26：在消息上记一笔，楼里的重试按钮刷新后也还在 */
 function pcIllustFail(id, message, warn) {
-    const retry = () => { try { globalThis.document?.querySelectorAll(`.mes[mesid="${Number(id)}"] .pc-illust-retry`).forEach(x => x.remove()); } catch {} return globalThis.__zkIllustRetry?.(id); };
+    try {
+        const c = SillyTavern.getContext(), msg = c.chat?.[id];
+        if (msg && !msg.is_user) { (msg.extra ||= {}).zhikuIllustFail = Date.now(); void Promise.resolve((c.saveChatConditional || c.saveChat)?.call(c)).catch(() => {}); }
+    } catch { /* 记不下就只在这次页面上放按钮 */ }
     try {
         if (!globalThis.toastr || !globalThis.__zkIllustRetry) throw 0;
-        globalThis.toastr.warning(message + '\n点这条提示重试，或者点这一楼下面的「重试」', '智库 · 自动插图', { timeOut: 20000, extendedTimeOut: 8000, closeButton: true, onclick: () => { void retry(); } });
+        globalThis.toastr.warning(message + '\n点这条提示重试，或者点这一楼下面的「插图没生成 · 重试」', '智库 · 自动插图', { timeOut: 20000, extendedTimeOut: 8000, closeButton: true, onclick: () => { try { globalThis.document?.querySelectorAll(`.mes[mesid="${Number(id)}"] .pc-illust-retry`).forEach(x => x.remove()); const m = SillyTavern.getContext().chat?.[id]; if (m?.extra) delete m.extra.zhikuIllustFail; } catch {} void globalThis.__zkIllustRetry?.(id); } });
     } catch { warn(message + '\n重试：点这一楼的 🖼 按钮'); }
-    try {
-        const mes = globalThis.document?.querySelector(`#chat .mes[mesid="${Number(id)}"]`), text = mes?.querySelector('.mes_text');
-        if (!text || mes.querySelector('.pc-illust-retry') || !globalThis.__zkIllustRetry) return;
-        const b = globalThis.document.createElement('button');
-        b.type = 'button'; b.className = 'pc-illust-retry';
-        b.textContent = '插图没生成 · 重试';
-        b.style.cssText = 'display:inline-block;margin:8px 0 2px;padding:4px 14px;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;opacity:.75;font:inherit;font-size:.85em;cursor:pointer';
-        b.addEventListener('click', ev => { ev.stopPropagation(); b.textContent = 'AI 在重新选画面…'; b.disabled = true; Promise.resolve(retry()).catch(e => globalThis.toastr?.error?.(String(e?.message || e), '智库 · 自动插图')); });
-        text.after(b);
-    } catch { /* 放不了按钮就算了，提示里也能重试 */ }
+    try { pcPutRetryChip(globalThis.document?.querySelector(`#chat .mes[mesid="${Number(id)}"]`), id); } catch { /* 放不了按钮就算了，提示里也能重试 */ }
 }
 /** 看起来是英文的 danbooru 角色标签（同人角色名） */
 const PC_CANON_LINE = 'characters 里没登记（candidates 里没有）的人物多写一个字段 canon：如果是现有动画、漫画、游戏、小说里的角色（同人），写 danbooru 上这个角色的标签，英文小写、空格代替下划线；名字顺序照 danbooru：姓在前、名在后（博丽灵梦 → hakurei reimu，雾雨魔理沙 → kirisame marisa），写成英文也是姓在前，不要按英文习惯把名和姓调过来，可以带作品标签，比如 \"hatsune miku, vocaloid\"、\"saber (fate), fate/stay night\"；原创角色或者拿不准就留空。';
@@ -4297,7 +4318,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.26（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.27（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4455,7 +4476,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.26';
+globalThis.__PC_VERSION = '0.9.27';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -17140,6 +17161,7 @@ function injectCss() {
 // 聊天里每一楼加一个「生图」小按钮
 function addMesButtons() {
     __mod_marker.decorateAll();
+    try { pcRetryChips(); } catch { /* 放不了重试按钮不影响别的 */ }
     DOC.querySelectorAll('#chat .mes').forEach(mes => {
         const box = mes.querySelector('.extraMesButtons') || mes.querySelector('.mes_buttons');
         if (!box || box.querySelector('.pc-mes-gen')) return;

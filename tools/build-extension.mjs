@@ -125,6 +125,7 @@ import {applyIllustRetryCompatibility} from './illust-retry-compat.mjs';
 import {applyNightWarnCompatibility} from './night-warn-compat.mjs';
 import {applyCanonRetryCompatibility} from './canon-retry-compat.mjs';
 import {applyNameOrderCompatibility} from './name-order-compat.mjs';
+import {applyRetryChipCompatibility} from './retry-chip-compat.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir='.';
@@ -5568,7 +5569,8 @@ s=applyIllustRetryCompatibility(s); // 0.9.24：正文插图失败了点楼层 �
 s=applyNightWarnCompatibility(s); // 0.9.25：夜间模式提示卡看不见字
 s=applyCanonRetryCompatibility(s); // 0.9.25：自动插图失败楼里出重试按钮；同人角色没登记也带角色标签
 s=applyNameOrderCompatibility(s); // 0.9.25：同人角色标签姓在前、名在后
-s=applyFullTransferCompatibility(s); // 0.9.26：画师库与原图完整导出导入
+s=applyRetryChipCompatibility(s); // 0.9.26：插图失败的重试按钮刷新后也还在
+s=applyFullTransferCompatibility(s); // 0.9.27：画师库与原图完整导出导入
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
