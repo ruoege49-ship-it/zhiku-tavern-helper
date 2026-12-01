@@ -4318,7 +4318,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.26（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.27（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4476,7 +4476,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.26';
+globalThis.__PC_VERSION = '0.9.27';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -12181,7 +12181,7 @@ function viewCast(d) {
     const users = cast.filter(x => x.group === 'user'), chars = cast.filter(x => x.group === 'char');
     const row = x => `<div class="pc-who">
         <button class="pc-who-main" data-act="openchar" data-key="${esc(x.key)}">${av(x.char)}<span class="pc-grow"><b>${esc(x.char.name)}${x.char.kind === 'side' ? '<em class="pc-badge-s">卡里的配角</em>' : ''}</b>
-        <small>${x.char.appearance.length ? esc(C.tagText(x.char.appearance)) + ' · ' + (x.char.outfitMode === 'fixed' ? '衣服固定：' + esc(C.currentOutfit(x.char)?.name || '') : '衣服跟剧情') : '还没写外貌，点这里写'}</small>${(t => t ? `<small style="color:var(--pc-accent,#7a5)">现在：${esc(t)}</small>` : '')(C.storyLookText(x.char))}</span></button>
+        <small>${x.char.appearance.length ? esc(C.tagText(x.char.appearance)) + ' · ' + (x.char.outfitMode === 'fixed' ? '衣服固定：' + esc(C.currentOutfit(x.char)?.name || '') : '衣服跟剧情') : '还没写外貌，点这里写'}</small></span></button>
         ${sw2(x.on, `data-cast="${esc(x.key)}"`)}</div>`;
     const list = (ui.castTab === 'user' ? C.stPersonas() : ui.castTab === 'free' ? C.freeChars() : C.stCards()).filter(c => !ui.castSearch || c.name.toLowerCase().includes(ui.castSearch.toLowerCase()));
     const card = src => {
@@ -12205,13 +12205,21 @@ function viewCast(d) {
       <div class="pc-actions wrap">
         ${chars.length ? `<button class="pc-pill dashed tiny" data-act="addside">＋ 加配角</button>` : ''}
         <button class="pc-pill dashed tiny" data-act="castpreview">查看候选角色外貌</button>
-        ${chars.length ? `<button class="pc-pill dashed tiny" data-act="storylook">按剧情更新样子</button><button class="pc-pill tiny ${d.options.storyLookAuto ? 'on' : 'dashed'}" data-act="storylookauto">${d.options.storyLookAuto ? '✓ ' : ''}每 ${Math.max(1, Number(d.options.storyLookEvery) || 5)} 楼自动记</button>${chars.some(x => C.storyLook(x.char)) ? '<button class="pc-pill dashed tiny" data-act="storylookclear">清掉记下的样子</button>' : ''}` : ''}
       </div>
-      ${chars.length ? '<div class="pc-hint">「按剧情更新样子」读最近 12 楼，记下角色现在的发型、妆、衣服、伤这些变化（只记这个聊天），之后正文插图、漫画、聊天生图都按现在的样子画。自动记每次花一次 AI 请求；衣服固定的角色不会被换衣服。</div>' : ''}
       ${chars.length ? '<button class="pc-btn dark pc-mt-s" data-act="outdesign" style="width:100%">✦ 按剧情设计服装</button>' : ''}
       ${ui.castPreview ? `<div class="pc-mt-s">${C.previewCast().map(p => `<div class="pc-label">${esc(p.name)}${p.story ? '（衣服由 AI 按剧情写）' : ''}</div><p class="pc-quote small mono">${esc(p.tags) || '（没有外貌）'}</p>`).join('') || '<div class="pc-dim small">没有开着的角色</div>'}
         <div class="pc-hint">这里是可调用的角色库。每张图只带该图角色标记指定的人，再结合画师串、场景动作和质量词。</div></div>` : ''}
     </section>
+    ${chars.length ? (() => {
+        const on = chars.filter(x => x.on), every = Math.max(1, Number(d.options.storyLookEvery) || 5);
+        return `<section class="pc-card pc-pad pc-mt">
+      <h2 class="pc-h2" style="margin:0">角色现在的样子</h2>
+      <label class="pc-switch pc-mt-s"><input type="checkbox" data-storylookauto ${d.options.storyLookAuto ? 'checked' : ''}><span></span>按剧情自动记<small>开着时 AI 每回 ${every} 楼，把所有角色现在的发型、衣服、妆、伤一起记一次，插图、漫画、聊天生图都照现在的样子画。只记这个聊天；衣服固定的角色不会被换衣服。</small></label>
+      ${on.map(x => `<div class="pc-row-between pc-mt-s" style="gap:10px;align-items:flex-start"><b style="white-space:nowrap">${esc(x.char.name)}</b><span class="small ${C.storyLook(x.char) ? '' : 'pc-dim'}" style="text-align:right">${esc(C.storyLookText(x.char) || '还没记，按登记的外貌画')}</span></div>`).join('') || '<div class="pc-dim small pc-mt-s">上面没有开着的角色</div>'}
+      <button class="pc-btn dark pc-mt-s" data-act="storylook" style="width:100%" ${on.length ? '' : 'disabled'}>现在就记一次</button>
+      <div class="pc-row-between pc-mt-s"><span class="pc-dim small">AI 读最近 12 楼，所有角色一起记；每次花一次 AI 请求</span>${on.some(x => C.storyLook(x.char)) ? '<button class="pc-pill dashed tiny" data-act="storylookclear">清掉记下的</button>' : ''}</div>
+    </section>`;
+    })() : ''}
     <div class="pc-seg three pc-mt">
       <button class="${ui.castTab === 'char' ? 'on' : ''}" data-act="casttab" data-tab="char">角色卡（char）· ${C.stCards().length}</button>
       <button class="${ui.castTab === 'user' ? 'on' : ''}" data-act="casttab" data-tab="user">人设（user）· ${C.stPersonas().length}</button>
@@ -12385,7 +12393,7 @@ function viewCharEdit(d) {
         return `<div class="pc-chips wrap"><button class="pc-pill ${!g ? 'on' : 'dashed'}" data-act="charrefpick" data-id="">不用</button>${Object.values(d.charRefGroups || {}).map(x => `<button class="pc-pill ${g && g.id === x.id ? 'on' : 'dashed'}" data-act="charrefpick" data-id="${x.id}" data-lp="crgroup">${esc(x.name)}</button>`).join('')}
         <label class="pc-pill dashed">＋ 新的一组<input type="file" accept="image/*" data-charrefup hidden></label></div>
         ${g ? `<div class="pc-row-between pc-mt-s"><span class="pc-dim small">「${esc(g.name)}」· ${g.refs.length} 张</span><label class="pc-pill dashed tiny">＋ 加图<input type="file" accept="image/*" multiple data-cradd="${g.id}" hidden></label></div>
-        ${g.refs.map((r, i) => `<div class="pc-vrow"><div class="pc-vthumb"><img src="${esc('/' + r.path)}" alt=""></div>
+        ${g.refs.map((r, i) => `<div class="pc-vrow"><div class="pc-vthumb"><img src="${esc('/' + String(r.path || '').replace(/^\/+/, ''))}" alt=""></div>
           <div class="pc-grow"><div class="pc-row-between"><select class="pc-mini-select" data-crtype="${g.id}:${i}">${TYPES.map(([v, t]) => `<option value="${v}" ${v === (r.type || 'character') ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="pc-x" data-act="crdel" data-g="${g.id}" data-i="${i}" aria-label="删掉">×</button></div>
           <label class="pc-slider"><span>像不像</span><input type="range" min="0" max="1" step="0.01" value="${Number(r.strength ?? 0.6)}" data-crstr="${g.id}:${i}"><b>${Number(r.strength ?? 0.6).toFixed(2)}</b></label></div></div>`).join('') || '<div class="pc-dim small pc-mt-s">这组还没有图，点「＋ 加图」。最好是单人、看得清脸和衣服。</div>'}
         <div class="pc-hint">「像不像」越大越像参考图，太大会不听提示词，一般 0.5 到 0.8。长按组名可以改名或删除。</div>` : ''}`;
@@ -12983,7 +12991,7 @@ function viewCharRef(d) {
     const show = d.charRefGroups?.[ui.crShow] || cur || groups[0];
     const TYPES = [['character', '只参考长相'], ['both', '长相和画风'], ['style', '只参考画风']];
     const card = g => `<article class="pc-ticket ${g.id === d.charRefActive ? 'active' : ''}" data-act="crshow" data-id="${g.id}" data-lp="crgroup">
-        <div class="pc-ticket-img">${g.refs[0] ? `<img src="${esc('/' + g.refs[0].path)}" alt="" loading="lazy">` : '<span>还没有图</span>'}</div>
+        <div class="pc-ticket-img">${g.refs[0] ? `<img src="${esc('/' + String(g.refs[0].path || '').replace(/^\/+/, ''))}" alt="" loading="lazy">` : '<span>还没有图</span>'}</div>
         <button class="pc-use ${g.id === d.charRefActive ? 'on' : ''}" data-act="cruse" data-id="${g.id}" aria-label="用这组">${g.id === d.charRefActive ? SYM.check : SYM.swap}</button>
         <div class="pc-ticket-text"><b>${esc(g.name)}</b><small>${g.refs.length} 张</small></div></article>`;
     return `${vibeTabs()}
@@ -13003,7 +13011,7 @@ function viewCharRef(d) {
       <div class="pc-row-between"><b>${esc(show.name)} · ${show.refs.length} 张</b>
         <label class="pc-pill dashed tiny">＋ 加图<input type="file" accept="image/*" data-cradd="${show.id}" hidden></label></div>
       ${show.refs.map((r, i) => `<div class="pc-vrow">
-        <div class="pc-vthumb"><img src="${esc('/' + r.path)}" alt=""></div>
+        <div class="pc-vthumb"><img src="${esc('/' + String(r.path || '').replace(/^\/+/, ''))}" alt=""></div>
         <div class="pc-grow"><div class="pc-row-between"><select class="pc-mini-select" data-crtype="${show.id}:${i}">${TYPES.map(([v, t]) => `<option value="${v}" ${v === (r.type || 'character') ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="pc-x" data-act="crdel" data-g="${show.id}" data-i="${i}" aria-label="删掉">×</button></div>
           <label class="pc-slider"><span>像不像</span><input type="range" min="0" max="1" step="0.01" value="${Number(r.strength ?? 0.6)}" data-crstr="${show.id}:${i}"><b>${Number(r.strength ?? 0.6).toFixed(2)}</b></label></div></div>`).join('') || '<div class="pc-dim small pc-mt-s">点「＋ 加图」放一张角色图，最好是单人、看得清脸和衣服。</div>'}
       <div class="pc-hint">「像不像」越大越像参考图，太大会不听提示词。一般 0.5 到 0.8。</div>
@@ -13016,7 +13024,7 @@ function viewVibe(d) {
     const groups = Object.values(d.vibeGroups || {});
     const cur = d.vibeGroups?.[d.vibeActive];
     const show = d.vibeGroups?.[ui.vibeShow] || cur || groups[0];
-    const mosaic = g => `<div class="pc-mosaic4">${[0, 1, 2, 3].map(i => { const v = g.vibes[i]; const u = v && (v.path ? '/' + v.path : v.thumb); return `<i>${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : ''}</i>`; }).join('')}</div>`;
+    const mosaic = g => `<div class="pc-mosaic4">${[0, 1, 2, 3].map(i => { const v = g.vibes[i]; const u = v && String(v.path ? '/' + v.path : v.thumb || '').replace(/^\/{2,}/, '/'); return `<i>${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : ''}</i>`; }).join('')}</div>`;
     const card = g => `<article class="pc-ticket ${g.id === d.vibeActive ? 'active' : ''}" data-act="vibeshow" data-id="${g.id}" data-lp="vibe">
         ${mosaic(g)}<button class="pc-use ${g.id === d.vibeActive ? 'on' : ''}" data-act="vibeuse" data-id="${g.id}" aria-label="用这组">${g.id === d.vibeActive ? SYM.check : SYM.swap}</button>
         <div class="pc-ticket-text"><b>${esc(g.name)}</b><small>${g.vibes.length} 张</small></div></article>`;
@@ -13039,7 +13047,7 @@ function viewVibe(d) {
         <label class="pc-pill dashed tiny">＋ 加图<input type="file" accept="image/*,.naiv4vibe,.json" multiple data-vibeadd="${show.id}" hidden></label></div>
       <div class="pc-chips wrap pc-mt-s"><button class="pc-pill dashed tiny" data-act="viberename" data-id="${show.id}">改名</button><button class="pc-pill dashed tiny danger" data-act="vibegdel" data-id="${show.id}">删除这一组</button></div>
       ${show.vibes.map((v, i) => `<div class="pc-vrow">
-        <div class="pc-vthumb">${v.path || v.thumb ? `<img src="${esc(v.path ? '/' + v.path : v.thumb)}" alt="">` : ''}</div>
+        <div class="pc-vthumb">${v.path || v.thumb ? `<img src="${esc(String(v.path ? '/' + v.path : v.thumb || '').replace(/^\/{2,}/, '/'))}" alt="">` : ''}</div>
         <div class="pc-grow"><div class="pc-row-between"><small class="pc-dim">${esc(v.name || '参考图 ' + (i + 1))}<br><span style="font-size:10px">${(() => { const ks = Object.keys(v.encodings || {}).filter(k => v.encodings[k]); const nm = { 'v4-5full': '4.5 Full', 'v4-5curated': '4.5 Curated', v4full: '4 Full', v4curated: '4 Curated' }; return ks.length ? '已编码：' + ks.map(k => esc(nm[k] || k)).join('、') : (v.path ? '还没编码（第一次用时扣约 2 点 Anlas）' : '官网文件，没有原图'); })()}</span></small><button class="pc-x" data-act="vibedel" data-g="${show.id}" data-i="${i}" aria-label="删掉">×</button></div>
           <label class="pc-slider"><span>强度</span><input type="range" min="0" max="1" step="0.01" value="${Number(v.strength ?? 0.6)}" data-vibestr="${show.id}:${i}"><b>${Number(v.strength ?? 0.6).toFixed(2)}</b></label></div></div>`).join('') || '<div class="pc-dim small pc-mt-s">点「＋ 加图」放几张参考图。也可以放 NovelAI 官网导出的 .naiv4vibe 文件。</div>'}
       <div class="pc-hint">强度一般 0.3 到 0.6。太大会盖过提示词。首次为当前模型编码会收取编码费；复用已保存的编码不再收取编码费。</div>
@@ -13183,7 +13191,7 @@ async function addVibeFiles(gid, files) {
                 const v = N.parseVibeFile(JSON.parse(await f.text()));
                 let path = '';
                 if (v.image) { const du = v.image.startsWith('data:') ? v.image : 'data:image/png;base64,' + v.image; path = (await uploadImage(await shrinkDataUrl(du, 512), `vibe_${M.uid('')}`)).path; }
-                g.vibes.push({ id: M.uid('vb_'), name: v.name || f.name.replace(/\.\w+$/, ''), path: '', thumb: path ? '/' + path : '', strength: v.strength, info: v.info, encodings: v.encodings });
+                g.vibes.push({ id: M.uid('vb_'), name: v.name || f.name.replace(/\.\w+$/, ''), path: '', thumb: path ? '/' + String(path).replace(/^\/+/, '') : '', strength: v.strength, info: v.info, encodings: v.encodings });
             } else {
                 const du = await shrinkDataUrl(await fileToDataUrl(f), 1024, 0.92);
                 const { path } = await uploadImage(du, `vibe_${M.uid('')}`);
@@ -13666,7 +13674,8 @@ function viewSettings(d) {
       <div class="pc-row-between pc-mt-s"><b>正文自动插图</b><span class="pc-dim small">点击正文段落即可确认生图</span></div>
       <div class="pc-seg three">${[['off', '关'], ['inline', '跟正文一起写'], ['after', '写完再请求']].map(([v, t]) => `<button class="${(d.options.illustMode || 'off') === v ? 'on' : ''}" data-act="illmode" data-mode="${v}">${t}</button>`).join('')}</div>
       <div class="pc-hint">${d.options.illustMode === 'inline' ? '每次发消息时告诉聊天 AI：在有画面感的地方顺手写一行生图标记。不多花请求，但要模型听话；破限或预设管得很死的话可能不写。' : d.options.illustMode === 'after' ? '回复写完后，用「AI」设置里选的 API 另外请求一次，先整理瞬间、人物姿势和镜头构图，再转成标签插回正文。多一次请求，但不改聊天 AI 的输出，跟智绘姬的「自动 LLM 请求生图」一样。' : '打开后不用自己写标记，回复里会自动出现生图标记，再按上面的开关自动出图。'}</div>
-      ${d.options.illustMode && d.options.illustMode !== 'off' ? `<label class="pc-field"><span>每条回复画几张（一定画满）</span><input type="number" min="1" step="1" inputmode="numeric" data-illmax value="${esc(d.options.illustMax ?? 1)}"></label>` : ''}`);
+      ${d.options.illustMode && d.options.illustMode !== 'off' ? `<label class="pc-field"><span>每条回复画几张（一定画满）</span><input type="number" min="1" step="1" inputmode="numeric" data-illmax value="${esc(d.options.illustMax ?? 1)}"></label>` : ''}
+      <label class="pc-switch pc-mt-s"><input type="checkbox" data-storylookauto ${d.options.storyLookAuto ? 'checked' : ''}><span></span>按剧情记住角色样子<small>AI 每回 ${Math.max(1, Number(d.options.storyLookEvery) || 5)} 楼，把所有角色现在的发型、衣服、妆、伤一起记一次，插图、漫画照现在的样子画。每次多花一次 AI 请求；记下的在 角色 页能看、能清掉。</small></label>`);
 
     const illustEditor = renderIllustrationEditor(d.options, ui.illustPromptDraft, !!illustrationLastRequest, esc);
     const nightMode = d.options.nightMode || 'day';
@@ -15146,6 +15155,14 @@ async function onChangeEv(ev) {
     }
     if (el.dataset.sceneOn !== undefined) { ui.studio.sceneOn = el.checked; saveStudio(); render(); return; }
     if (el.dataset.bindCheck === 'studio.sceneExpand') { ui.studio.sceneExpand = el.checked; saveStudio(); }
+    if (el.dataset.storylookauto !== undefined) {
+        d.options.storyLookAuto = el.checked; commit();
+        if (el.checked) {
+            toastr.info('开了：先按最近的剧情记一次，之后 AI 每回 ' + Math.max(1, Number(d.options.storyLookEvery) || 5) + ' 楼自动记', '角色现在的样子', { timeOut: 3500 });
+            C.updateStoryLook().then(n => { toastr.success(`记好了（${n} 个角色）`, '角色现在的样子', { timeOut: 2500 }); render(); }).catch(e => toastr.warning(String(e?.message || e), '角色现在的样子', { timeOut: 6000 }));
+        } else toastr.info('关了，不再自动记；已经记下的还在用', '角色现在的样子', { timeOut: 2500 });
+        return;
+    }
     if (el.dataset.bindGroup || el.dataset.bindArtist || el.dataset.tparam) { commit(); return; }
     if (el.dataset.cast) { C.setCastOn(el.dataset.cast, el.checked); render(); return; }
     if (el.dataset.crtype) { const [g, i] = el.dataset.crtype.split(':'); d.charRefGroups[g].refs[Number(i)].type = el.value; commit({ silent: true }); return; }
@@ -17163,6 +17180,19 @@ function addMenuButton() {
     item.addEventListener('click', () => UI.openWindow());
     menu.appendChild(item);
     cleanups.push(() => item.remove());
+    DOC.getElementById('pc-menu-look')?.remove();
+    const look = DOC.createElement('div');
+    look.id = 'pc-menu-look';
+    look.className = 'list-group-item flex-container flexGap5 interactable';
+    look.tabIndex = 0;
+    look.innerHTML = '<i class="fa-solid fa-user-pen fa-fw" aria-hidden="true"></i><span>智库 · 按剧情更新角色样子</span>';
+    look.addEventListener('click', async () => {
+        toastr.info('AI 在读最近 12 楼…', '角色现在的样子', { timeOut: 2500 });
+        try { const n = await __mod_chars.updateStoryLook(); toastr.success(`记好了（${n} 个角色），智库 → 角色里能看到`, '角色现在的样子', { timeOut: 3500 }); }
+        catch (e) { toastr.error(String(e?.message || e), '角色现在的样子', { timeOut: 7000 }); }
+    });
+    item.after(look);
+    cleanups.push(() => look.remove());
 }
 
 async function start() {
