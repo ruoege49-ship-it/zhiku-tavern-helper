@@ -63,7 +63,7 @@ async function localRequest(url, init = {}) {
 const nativeFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = (input, init) => {
   const raw = typeof input === 'string' ? input : input.url;
-  const url = new URL(raw, location.href);
+  const url = new URL(/^\/{2,}user\/(files|images)\//.test(raw) ? raw.replace(/^\/+/, '/') : raw, location.href);
   if (url.origin === location.origin && (/^\/api\//.test(url.pathname) || /^\/user\/(files|images)\//.test(url.pathname))) return localRequest(url.href, init);
   if (url.hostname === 'image.novelai.net' && String(init?.method || input?.method || 'GET').toUpperCase() === 'POST' && typeof globalThis.CapacitorWebFetch === 'function') return globalThis.CapacitorWebFetch(input, init);
   return nativeFetch(input, init);
@@ -74,11 +74,13 @@ globalThis.__zkAppFileUrl = async path => {
 };
 const imageCache = new Map();
 const mapImages = () => {
-  for (const img of document.querySelectorAll('img[src^="/user/"]')) {
-    const path = img.getAttribute('src').replace(/^\//, '');
+  for (const img of document.querySelectorAll('img[src]')) {
+    const raw = img.getAttribute('src') || '';
+    if (!/^\/+user\/(files|images)\//.test(raw)) continue;
+    const path = raw.replace(/^\/+/, '');
     if (!/^user\/(files|images)\//.test(path)) continue;
     if (!imageCache.has(path)) imageCache.set(path, globalThis.__zkAppFileUrl(path));
-    imageCache.get(path).then(url => { if (img.isConnected && img.getAttribute('src') === '/' + path) img.src = url; }).catch(error => console.warn('[智库 App] 图片读取失败', path, error));
+    imageCache.get(path).then(url => { if (img.isConnected && (img.getAttribute('src') || '').replace(/^\/+/, '') === path) img.src = url; }).catch(error => console.warn('[智库 App] 图片读取失败', path, error));
   }
 };
 new MutationObserver(mapImages).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });

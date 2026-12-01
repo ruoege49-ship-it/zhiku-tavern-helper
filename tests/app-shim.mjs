@@ -5,6 +5,8 @@ import vm from 'node:vm';
 let source = fs.readFileSync(new URL('../app/src/host-shim.js', import.meta.url), 'utf8');
 source = source.replace(/^import .*;\r?\n/gm, '').replace(/^export \{[^}]+\};?\s*$/m, '');
 const files = new Map(), settings = new Map();
+let imageObserver;
+const imageElement = { source: '//user/images/piaoce/sample.png', isConnected: true, getAttribute(name) { return name === 'src' ? this.source : null; }, set src(value) { this.source = value; } };
 const Filesystem = {
   async writeFile({ path, data }) { files.set(path, data); },
   async readFile({ path }) { if (!files.has(path)) throw new Error('File does not exist'); return { data: files.get(path) }; },
@@ -15,8 +17,8 @@ const box = {
   Filesystem, Directory: { Data: 'DATA', Cache: 'CACHE' }, Encoding: {},
   Capacitor: { convertFileSrc: x => x }, Share: { share: async () => {} }, App: { addListener: () => {} },
   localStorage: { getItem: k => settings.get(k), setItem: (k, v) => settings.set(k, v) },
-  MutationObserver: class { observe() {} },
-  document: { documentElement: {}, querySelectorAll: () => [], getElementById: () => null },
+  MutationObserver: class { constructor(callback) { imageObserver = callback; } observe() {} },
+  document: { documentElement: {}, querySelectorAll: () => [imageElement], getElementById: () => null },
   location: { href: 'https://localhost/index.html', origin: 'https://localhost' },
   fetch: async () => new Response('', { status: 200 }), Response, URL, Uint8Array, crypto: { randomUUID: () => 'test' },
   CapacitorWebFetch: async () => new Response(new Uint8Array([0x50, 0x4b, 0xff]), { status: 200 }),
@@ -47,6 +49,10 @@ const image = await box.fetch('/api/images/upload', { method: 'POST', body: JSON
 const path = (await image.json()).path;
 assert.equal(path, 'user/images/piaoce/sample.png');
 assert.deepEqual([...new Uint8Array(await (await box.fetch('/' + path)).arrayBuffer())], [1, 2, 3]);
+assert.deepEqual([...new Uint8Array(await (await box.fetch('//' + path)).arrayBuffer())], [1, 2, 3]);
+imageObserver();
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.equal(imageElement.source, 'file://user/images/piaoce/sample.png');
 assert.equal((await box.fetch('/api/settings/get')).status, 404);
 const zip = await box.fetch('https://image.novelai.net/ai/generate-image', { method: 'POST' });
 assert.deepEqual([...new Uint8Array(await zip.arrayBuffer())], [0x50, 0x4b, 0xff]);
