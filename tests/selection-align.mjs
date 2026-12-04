@@ -24,6 +24,6 @@ loc=X.locateSelectedText(html,'她熟练地跪着，舔着。');assert.ok(loc);a
 assert.equal(X.locateSelectedText(raw,'这一段在原文里根本不存在的文字内容'),null);
 assert.equal(X.locateSelectedText('<think>她极其熟练地跪着，舔舐着</think><content>别的正文内容在这里。</content>','她熟练地跪着，舔着'),null);
 // 运行时里双击带图段落、对不上时提示都接上了
-assert.match(rt,/notify\('这段在聊天原文里对不上/);
+assert.match(rt,/'这段在聊天原文里对不上（可能被显示正则或别的插件改得太多），换一段试试'/);
 assert.doesNotMatch(rt,/if\(!host\.contains\(paragraph\)\|\|paragraph\.querySelector\(excluded\)\)return;/);
 console.log('selection-align ok');
