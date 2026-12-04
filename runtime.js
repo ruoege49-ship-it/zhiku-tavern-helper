@@ -6023,6 +6023,21 @@ function buildParameters({ positive, negative, width, height, seed, chars = [], 
         p.director_reference_secondary_strength_values = director.map(r => isV5 ? 0 : Math.round((1 - r.strength) * 1000) / 1000);
         refs = null;
     }
+    // 0.9.28：只出不花 Anlas 的图
+    if (globalThis.__ZK_APP__ && String(s.naiFreeOnly) !== 'false' && s.naiMode !== 'site') {
+        const cut = [];
+        if (p.steps > 28) { cut.push(`步数 ${p.steps}→28`); p.steps = 28; }
+        if (p.width * p.height > 1024 * 1024) {
+            const f = Math.sqrt(1024 * 1024 / (p.width * p.height)), ow = p.width, oh = p.height;
+            p.width = Math.max(64, Math.floor(p.width * f / 64) * 64); p.height = Math.max(64, Math.floor(p.height * f / 64) * 64);
+            if ('skip_cfg_above_sigma' in p && p.skip_cfg_above_sigma != null) p.skip_cfg_above_sigma = skipSigma(p.width, p.height, model);
+            cut.push(`尺寸 ${ow}×${oh}→${p.width}×${p.height}`);
+        }
+        p.n_samples = 1;
+        if (p.director_reference_images_cached?.length && !globalThis.__zkRefCostTold) { globalThis.__zkRefCostTold = 1; try { toastr.info(`角色参考是你自己开的，照发；NovelAI 每张图多扣 ${5 * p.director_reference_images_cached.length} 点 Anlas，Anlas 用完会出不了图。想完全不花就把角色参考关掉。`, '智库 · 不花 Anlas', { timeOut: 8000 }); } catch {} }
+        if (refs?.images?.length > 4) { refs = { ...refs, images: refs.images.slice(0, 4), strengths: refs.strengths?.slice(0, 4), infos: refs.infos?.slice(0, 4) }; cut.push('氛围只带前 4 张（第 5 张起每张多扣 2 点）'); }
+        if (cut.length) { const key = cut.join('；'); if (globalThis.__zkFreeToast !== key) { globalThis.__zkFreeToast = key; try { toastr.info(`为了不花 Anlas，这次：${key}。想用满就去「设置 → 生图参数」关掉「只出不花 Anlas 的图」。`, '智库 · 不花 Anlas', { timeOut: 7000 }); } catch {} } }
+    }
     if (refs?.images?.length) {
         if (isV3) {
             p.reference_image_multiple = refs.images;
@@ -6608,7 +6623,8 @@ function explain(status, text, viaTavern = false) {
     try { const j = JSON.parse(text); msg = j.message || j.error?.message || (typeof j.error === 'string' ? j.error : JSON.stringify(j.error)) || text; } catch { /* 不是 JSON */ }
     msg = String(msg || '').slice(0, 200);
     if (status === 401) return viaTavern ? '酒馆里的 NovelAI key 不对或没填（酒馆的「API 连接」→ NovelAI）' : 'NovelAI key 不对，到「设置」里重新填';
-    if (status === 402) return 'NovelAI 点数不够，或者订阅不支持这个尺寸/步数';
+    if (globalThis.__ZK_APP__ && /recaptcha|trial generation/i.test(msg)) return '这张图要扣 Anlas，你的 Anlas 用完了（NovelAI 把它当成试用、要人机验证，所以报这个）。Opus 只有这样才不扣：一次一张、28 步以内、1024×1024 以内、不带垫图和角色参考、氛围不超过 4 张；用 V5 超了每周额度也会扣。打开「设置 → 生图参数」里的「只出不花 Anlas 的图」，或者先换成 4.5。';
+    if (status === 402) return globalThis.__ZK_APP__ ? 'NovelAI 点数不够，或者订阅不支持这个尺寸/步数（打开「只出不花 Anlas 的图」会自动压回免费范围）' : 'NovelAI 点数不够，或者订阅不支持这个尺寸/步数';
     if (status === 429) return 'NovelAI 说太快了，同一个账号一次只能生成一张，等上一张出来再试';
     if (status === 400) return '参数不对：' + msg;
     if (status >= 500) return 'NovelAI 服务器返回错误（' + status + '）' + (msg && !/^<|<html/i.test(msg) ? '：' + msg : '') + (viaTavern ? '。酒馆转发也可能将限流显示为这个状态' : '');
@@ -10662,6 +10678,7 @@ function paramFields(s, { withSize = false } = {}) {
         <label class="pc-field span2"><span>噪声表</span><select data-st="Schedule">${N.SCHEDULES.map(([v, t]) => `<option value="${v}" ${v === s.Schedule ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="pc-field span2"><span>CFG 修正</span><input type="number" step="0.01" data-st="cfg_rescale" value="${esc(s.cfg_rescale)}"></label>
       </div>
+      ${globalThis.__ZK_APP__ ? `<label class="pc-switch"><input type="checkbox" data-st-check="naiFreeOnly" ${String(s.naiFreeOnly) !== 'false' ? 'checked' : ''}><span></span>只出不花 Anlas 的图（Opus）<small>发出去前自动压回免费范围：28 步以内、1024×1024 以内、一次一张、氛围最多 4 张。角色参考（每张多扣 5 点）、垫图、局部重绘是你自己开的，照发、会扣点。V5 超了每周额度也会扣，换 4.5 就不会。</small></label>` : ''}
       <label class="pc-switch"><input type="checkbox" data-st-check="nai3Variety" ${String(s.nai3Variety) === 'true' ? 'checked' : ''}><span></span>多样性加强（Variety+）<small>画面更多变化，偶尔会乱</small></label>
       ${/nai-diffusion-4-5/.test(s.novelaimode || '') ? `<label class="pc-switch"><input type="checkbox" data-st-check="v45Braces" ${String(s.v45Braces) !== 'false' ? 'checked' : ''}><span></span>V4.5 权重太多时自动换成括号写法<small>「N::」超过 8 个会满屏纹理，出图前换成 {} 写法，存下来的串不改</small></label>` : ''}`;
 }
