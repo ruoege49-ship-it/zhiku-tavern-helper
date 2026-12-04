@@ -1164,7 +1164,7 @@ function createVideoController(deps) {
         const out = [];
         for (let i = chat.length - 1; i >= 0 && out.length < n; i--) {
             const m = chat[i];
-            if (!m || m.is_system) continue;
+            if (!m || (m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) continue;
             const t = storyText(m.mes);
             if (t) out.unshift((m.is_user ? (m.name || '我') + '：' : '') + t);
         }
@@ -1970,7 +1970,7 @@ function createExcerptController(deps) {
     const loadImg = src => new Promise((ok, bad) => { const im = new win.Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = bad; im.src = src; });
 
     // ── 楼层 ──
-    function floorText(i) { const m = getContext()?.chat?.[i]; return m && !m.is_system ? excerptText(m.mes, rules()) : ''; }
+    function floorText(i) { const m = getContext()?.chat?.[i]; return m && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) ? excerptText(m.mes, rules()) : ''; }
     function floorImage(i) {
         const m = getContext()?.chat?.[i]; if (!m) return '';
         return m.extra?.image || String(m.mes || '').match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i)?.[1] || '';
@@ -1981,9 +1981,9 @@ function createExcerptController(deps) {
         const s = String(q || '').trim().replace(/^#/, '');
         const r = s.match(/^(\d+)\s*[-~～到至]\s*#?(\d+)$/), one = s.match(/^\d+$/);
         const ids = r ? Array.from({ length: Math.abs(+r[2] - +r[1]) + 1 }, (_, k) => Math.min(+r[1], +r[2]) + k) : one ? [+s] : null;
-        if (ids) { for (const i of ids.reverse()) if (chat[i] && !chat[i].is_system) out.push(i); return out.slice(0, 60); }
+        if (ids) { for (const i of ids.reverse()) if (chat[i] && !(chat[i].is_system&&chat[i].xb_summary_hidden!==true&&chat[i].extra?.xb_summary_hidden!==true)) out.push(i); return out.slice(0, 60); }
         for (let i = chat.length - 1; i >= 0 && out.length < (s ? 40 : 12); i--) {
-            const m = chat[i]; if (!m || m.is_system) continue;
+            const m = chat[i]; if (!m || (m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) continue;
             if (!s || floorText(i).includes(s) || String(m.name || '').includes(s)) out.push(i);
         }
         return out;
@@ -2076,7 +2076,7 @@ function createExcerptController(deps) {
         const ids = e.custom ? (e.customFloor != null ? [e.customFloor] : []) : [...e.floors].sort((a, b) => a - b);
         const first = ids.length ? ids[0] : chat.length;
         const before = [];
-        for (let i = first - 1; i >= 0 && before.length < 2; i--) { const m = chat[i]; if (m && !m.is_system) { const t = excerptText(m.mes, rules()).slice(-1500); if (t) before.unshift(`${m.name || ''}：${t}`); } }
+        for (let i = first - 1; i >= 0 && before.length < 2; i--) { const m = chat[i]; if (m && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) { const t = excerptText(m.mes, rules()).slice(-1500); if (t) before.unshift(`${m.name || ''}：${t}`); } }
         const card = c?.characters?.[c.characterId], desc = String(card?.description || card?.data?.description || '').replace(/\{\{[^}]*\}\}/g, '').slice(0, 1500);
         return [desc ? `【角色卡设定（只用来认人和外貌）】\n${desc}` : '', before.length ? `【前情】\n${before.join('\n\n')}` : '', `【摘的这段】\n${String(text).trim()}`].filter(Boolean).join('\n\n');
     }
@@ -2456,7 +2456,7 @@ function createComicController(deps) {
     async function process(id, { manual = false } = {}) {
         if (stopped || (!manual && (!enabled() || opts().comicAuto === false))) return;
         const msg = getContext().chat?.[id];
-        if (!msg || msg.is_user || msg.is_system) return;
+        if (!msg || msg.is_user || (msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
         const blocks = comicBlocks(srcOf(msg));
         if (!blocks.length) {
             // 正文没有分镜：自动让 AI 改编（只管最新一楼，每楼只试一次，免得翻旧聊天时一楼楼改）
@@ -2802,7 +2802,7 @@ function createComicController(deps) {
         const snap = pageSnapshot(id);
         if (!snap) return;
         const { c, msg, source } = snap;
-        if (msg.is_system) return;
+        if ((msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
         if (msg.is_user) { notify('只能把角色的回复画成漫画'); return; }
         if (comicBlocks(msg.mes).length || (source && !redo)) { await process(id, { manual: true }); return; }
         if (isAdapting(id)) return;
@@ -2812,7 +2812,7 @@ function createComicController(deps) {
         const task = { text: 'AI 正在把这一楼改编成漫画分镜…（用的是智库设置里的 AI）', current: snap.current };
         adapting.set(id, task); render(id);
         try {
-            const prevMsg = (c.chat || []).slice(0, id).reverse().find(m => m && !m.is_system && m.extra?.zhikuComicSrc);
+            const prevMsg = (c.chat || []).slice(0, id).reverse().find(m => m && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && m.extra?.zhikuComicSrc);
             const before = prevMsg ? comicBlocks(srcOf(prevMsg)).slice(-1).map(b => b.inner).join('') : '';
             const total = pages || Number(opts().comicPages) || 0, BATCH = 8;
             const common = { panels: opts().comicPanels || '', cast: deps.castText?.() || '', color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '', layout: opts().comicLayout || 'vary', boards: comicBoardsText(getData(), { full: opts().comicLayout === 'art' }) };
@@ -2897,7 +2897,7 @@ function createComicController(deps) {
     function pageItems() {
         const out = [];
         (getContext().chat || []).forEach((msg, id) => {
-            if (!msg || msg.is_user || msg.is_system) return;
+            if (!msg || msg.is_user || (msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
             for (const b of comicBlocks(srcOf(msg))) {
                 const v = curVer(rec(msg, b.key));
                 if (!v) continue;
@@ -3386,7 +3386,7 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
             const chatNow = getContext().chat || [];
             const rows = [];
             chatNow.forEach((m, id) => {
-                if (!m || m.is_user || m.is_system) return;
+                if (!m || m.is_user || (m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) return;
                 const f = first.get(id);
                 if (f) { rows.push(`<button data-goto="${f.n}"><img data-cb="${esc(f.url)}" alt=""><span>第 ${id} 楼 · ${esc(f.name)}<small>${f.total} 页 · 点一下翻到这里</small></span></button>`); return; }
                 const text = storyText(m.mes);
@@ -3479,7 +3479,7 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
         if (on && !['quiet', 'impersonate'].includes(type)) {
             let chat = (c.chat || []).slice();
             if (['swipe', 'regenerate'].includes(type) && chat.length && !chat.at(-1)?.is_user) chat = chat.slice(0, -1);
-            const prev = chat.reverse().find(m => m && !m.is_user && !m.is_system && comicBlocks(srcOf(m)).length);
+            const prev = chat.reverse().find(m => m && !m.is_user && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && comicBlocks(srcOf(m)).length);
             const before = prev ? comicBlocks(srcOf(prev)).slice(-1).map(b => b.inner).join('') : '';
             text = comicInlineInjection({ pages: Number(opts().comicPages) || 0, panels: opts().comicPanels || '', cast: deps.castText?.() || '', before, color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '' });
         }
@@ -3645,7 +3645,7 @@ function pcRetryChips() {
     if (!globalThis.__zkIllustRetry || !cfg?.start || !cfg?.end) return;
     globalThis.document.querySelectorAll('#chat .mes').forEach(mes => {
         const id = Number(mes.getAttribute('mesid')), msg = chat[id], chip = mes.querySelector('.pc-illust-retry');
-        const want = !!msg?.extra?.zhikuIllustFail && !msg.is_user && !msg.is_system && !parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
+        const want = !!msg?.extra?.zhikuIllustFail && !msg.is_user && !(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && !parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
         if (!want) { if (chip && !chip.disabled) chip.remove(); return; }
         pcPutRetryChip(mes, id);
     });
@@ -3752,7 +3752,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
     async function after(id, selection = null, pcOpt = {}) {
         const c = getContext(), cfg = settings(), msg = c.chat?.[id];
         const manual=!!selection, force=!!pcOpt?.force;
-        if (stopped || !cfg.start || !cfg.end || !msg || msg.is_system || (!manual && (msg.is_user || (!force && (getData().options.illustMode !== 'after' || id !== c.chat.length - 1))))) return;
+        if (stopped || !cfg.start || !cfg.end || !msg || (msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) || (!manual && (msg.is_user || (!force && (getData().options.illustMode !== 'after' || id !== c.chat.length - 1))))) return;
         const source = String(msg.mes || '');
         if (manual && (msg!==selection.msg || source!==selection.source || msg.swipe_id!==selection.swipe || chatKey(c)!==selection.chatKey)) throw new Error('聊天或原文已变化，请重新选择文字');
         if (!source.trim() || (!manual && parseImageMarkers(source,cfg.start,cfg.end).length)) return;
@@ -3887,7 +3887,7 @@ function createIllustrationEditor({ getOptions, getDraft, setDraft, commit, rend
         if (name === 'illprompt-last') { const request=lastRequest();if(request)showRequest(request,'最近组装的插图请求');return; }
         if (name === 'illprompt-preview') {
             const options=getOptions(),mode=options.illustMode==='inline'?'inline':'after',cfg=settings();
-            const latest=[...(context().chat||[])].reverse().find(m=>!m.is_user&&!m.is_system);
+            const latest=[...(context().chat||[])].reverse().find(m=>!m.is_user&&!(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true));
             showRequest(illustrationRequest({options,mode,roster:roster(),markers:{start:cfg.start,end:cfg.end},story:imageStoryText(latest?.mes),prompt:getDraft()??illustrationPrompt(options)}),'当前编辑内容的请求预览');
         }
     };
@@ -4013,12 +4013,13 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         const a=element(range.startContainer),b=element(range.endContainer),host=hostOf(a);
         if(!host||host!==hostOf(b)||a.closest(excluded)||b.closest(excluded)){button.hidden=true;snapshot=null;return false;}
         const floor=host.closest('.mes[mesid]')||host.ownerDocument?.defaultView?.frameElement?.closest('.mes[mesid]'),id=Number(floor?.getAttribute('mesid')),c=getContext(),msg=c.chat?.[id];
-        if(!floor||text.length<4||!Number.isInteger(id)||!msg||msg.is_system){button.hidden=true;snapshot=null;return false;}
+        remember.why='';
+        if(!floor||text.length<4||!Number.isInteger(id)||!msg||(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)){remember.why=!floor||!Number.isInteger(id)?'floor':!msg?'nomsg':(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)?'system':'short';button.hidden=true;snapshot=null;return false;}
         const prefix=range.cloneRange();prefix.selectNodeContents(host);prefix.setEnd(range.startContainer,range.startOffset);
         const before=selectionTextMap(prefix.toString()).normalized,needle=selectionTextMap(text).normalized;
         let occurrence=needle?before.split(needle).length-1:0;
         const source=String(msg.mes||''),cfg=settings(),location=locateSelectedText(source,text,{...cfg,occurrence});
-        if(!location){button.hidden=true;snapshot=null;return false;}
+        if(!location){remember.why='nomatch';button.hidden=true;snapshot=null;return false;}
         if(!selectionTextMap(source).normalized.includes(needle)){
             // 屏幕上的字被显示正则改过：用聊天原文里对应的这一段
             const raw=source.slice(location.from,location.to).replace(/<[^>]+>/g,'').trim();
@@ -4054,7 +4055,7 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         let text=range.toString().trim();
         if(paragraph.querySelector(excluded)){const copy=paragraph.cloneNode(true);copy.querySelectorAll('.pc-marker-slot,.custom-pc-marker-slot,.pc-image-actions,button,input,textarea,select,img,video,audio,details,script,style').forEach(n=>n.remove());text=copy.textContent.trim();}
         if(remember(range,text))openDialog();
-        else if(selectionTextMap(text).normalized.length>=4)notify('这段在聊天原文里对不上（可能被显示正则改得太多），换一段试试');
+        else if(selectionTextMap(text).normalized.length>=4)notify({floor:'没认出这段在哪一楼（可能是别的插件画的界面），换一段试试',nomsg:'这一楼在聊天记录里找不到了，刷新一下再试',system:'这一楼是系统消息，不能生图',short:'这段太短了，换一段长一点的'}[remember.why]||'这段在聊天原文里对不上（可能被显示正则或别的插件改得太多），换一段试试');
     }
     const schedule=e=>{const t=e?.target,w=(t?.nodeType===9?t:t?.ownerDocument)?.defaultView||win;clearTimeout(timer);timer=setTimeout(()=>capture(w),120);};
     const preserve=e=>{if(e.type==='mousedown'||e.pointerType==='mouse')e.preventDefault();};
@@ -4318,7 +4319,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.28（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.29（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4476,7 +4477,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.28';
+globalThis.__PC_VERSION = '0.9.29';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -6091,6 +6092,21 @@ function buildParameters({ positive, negative, width, height, seed, chars = [], 
         p.director_reference_secondary_strength_values = director.map(r => isV5 ? 0 : Math.round((1 - r.strength) * 1000) / 1000);
         refs = null;
     }
+    // 0.9.28：只出不花 Anlas 的图
+    if (String(s.naiFreeOnly) !== 'false' && s.naiMode !== 'site') {
+        const cut = [];
+        if (p.steps > 28) { cut.push(`步数 ${p.steps}→28`); p.steps = 28; }
+        if (p.width * p.height > 1024 * 1024) {
+            const f = Math.sqrt(1024 * 1024 / (p.width * p.height)), ow = p.width, oh = p.height;
+            p.width = Math.max(64, Math.floor(p.width * f / 64) * 64); p.height = Math.max(64, Math.floor(p.height * f / 64) * 64);
+            if ('skip_cfg_above_sigma' in p && p.skip_cfg_above_sigma != null) p.skip_cfg_above_sigma = skipSigma(p.width, p.height, model);
+            cut.push(`尺寸 ${ow}×${oh}→${p.width}×${p.height}`);
+        }
+        p.n_samples = 1;
+        if (p.director_reference_images_cached?.length && !globalThis.__zkRefCostTold) { globalThis.__zkRefCostTold = 1; try { toastr.info(`角色参考是你自己开的，照发；NovelAI 每张图多扣 ${5 * p.director_reference_images_cached.length} 点 Anlas，Anlas 用完会出不了图。想完全不花就把角色参考关掉。`, '智库 · 不花 Anlas', { timeOut: 8000 }); } catch {} }
+        if (refs?.images?.length > 4) { refs = { ...refs, images: refs.images.slice(0, 4), strengths: refs.strengths?.slice(0, 4), infos: refs.infos?.slice(0, 4) }; cut.push('氛围只带前 4 张（第 5 张起每张多扣 2 点）'); }
+        if (cut.length) { const key = cut.join('；'); if (globalThis.__zkFreeToast !== key) { globalThis.__zkFreeToast = key; try { toastr.info(`为了不花 Anlas，这次：${key}。想用满就去「设置 → 生图参数」关掉「只出不花 Anlas 的图」。`, '智库 · 不花 Anlas', { timeOut: 7000 }); } catch {} } }
+    }
     if (refs?.images?.length) {
         if (isV3) {
             p.reference_image_multiple = refs.images;
@@ -6676,7 +6692,9 @@ function explain(status, text, viaTavern = false) {
     try { const j = JSON.parse(text); msg = j.message || j.error?.message || (typeof j.error === 'string' ? j.error : JSON.stringify(j.error)) || text; } catch { /* 不是 JSON */ }
     msg = String(msg || '').slice(0, 200);
     if (status === 401) return viaTavern ? '酒馆里的 NovelAI key 不对或没填（酒馆的「API 连接」→ NovelAI）' : 'NovelAI key 不对，到「设置」里重新填';
-    if (status === 402) return 'NovelAI 点数不够，或者订阅不支持这个尺寸/步数';
+    if (/recaptcha|trial generation/i.test(msg) && pcAnlas?.raw && (Number(pcAnlas.raw.tier) === 0 || pcAnlas.raw.active === false)) return '这个 key 对应的 NovelAI 账号现在没有订阅（或者订阅过期了），NovelAI 把它当成试用，试用要在官网过人机验证，插件用不了。检查一下：key 是不是从订阅了的那个账号生成的（官网「账号设置」→「Get Persistent API Token」），订阅有没有到期。';
+    if (/recaptcha|trial generation/i.test(msg)) return (Number(pcAnlas?.raw?.tier) >= 3 ? '账号是 Opus，但' : '') + '这张图要扣 Anlas，你的 Anlas 用完了（NovelAI 把它当成试用、要人机验证，所以报这个）。Opus 只有这样才不扣：一次一张、28 步以内、1024×1024 以内、不带垫图和角色参考、氛围不超过 4 张；用 V5 超了每周额度也会扣。打开「设置 → 生图参数」里的「只出不花 Anlas 的图」，或者先换成 4.5。';
+    if (status === 402) return 'NovelAI 点数不够，或者订阅不支持这个尺寸/步数（打开「只出不花 Anlas 的图」会自动压回免费范围）';
     if (status === 429) return 'NovelAI 说太快了，同一个账号一次只能生成一张，等上一张出来再试';
     if (status === 400) return '参数不对：' + msg;
     if (status >= 500) return 'NovelAI 服务器返回错误（' + status + '）' + (msg && !/^<|<html/i.test(msg) ? '：' + msg : '') + (viaTavern ? '。酒馆转发也可能将限流显示为这个状态' : '');
@@ -6932,7 +6950,8 @@ function anlasText(j) {
     const t = j?.trainingStepsLeft || j?.subscription?.trainingStepsLeft;
     if (!t) return '';
     const n = (t.fixedTrainingStepsLeft || 0) + (t.purchasedTrainingSteps || 0);
-    return ` · 剩 ${n.toLocaleString()} 点`;
+    const tier = { 0: '没订阅', 1: 'Tablet', 2: 'Scroll', 3: 'Opus' }[Number(j?.tier)];
+    return `${tier ? ' · ' + tier + (j?.active === false ? '（已过期）' : '') : ''} · 剩 ${n.toLocaleString()} 点`;
 }
 
 // ───────────── 从智绘姬搬设置 ─────────────
@@ -8865,7 +8884,7 @@ async function updateStoryLook({ floors = 12 } = {}) {
         const cast = currentCast().filter(x => x.on && x.group === 'char');
         if (!cast.length) throw new Error('这次聊天里没有开着的角色');
         const chat = ctx().chat || [];
-        const story = chat.slice(Math.max(0, chat.length - floors)).filter(m => !m.is_system).map(m => `${m.name}: ${imageStoryText(m.mes) || String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n').slice(-12000);
+        const story = chat.slice(Math.max(0, chat.length - floors)).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${imageStoryText(m.mes) || String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n').slice(-12000);
         if (!story.trim()) throw new Error('这次聊天还没有剧情');
         const d = getData(), mine = (d.chatLook ||= {})[id] ||= {};
         const who = cast.map(x => {
@@ -9065,7 +9084,7 @@ function previewCast() {
 function chatText(upTo, n = 6) {
     const chat = ctx().chat || [];
     const from = Math.max(0, upTo - n + 1);
-    return chat.slice(from, upTo + 1).filter(m => !m.is_system).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
+    return chat.slice(from, upTo + 1).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
 }
 
 /** 给第 mesId 楼生一张图，插到这一楼后面。返回 dataUrl */
@@ -9797,7 +9816,7 @@ function createMarkerController({context,getData,generate,upload,notify,document
     const chatKey=c=>String(c.getCurrentChatId?.() ?? c.chatId ?? '')+'|'+String(c.characterId ?? '')+'|'+String(c.groupId ?? '');
     async function process(id,{manual=false,tokenIndex=null,tokenIndices=null,promptOverride=null}={}) {
         const c=context(),msg=c.chat?.[id],cfg=settings();
-        if(stopped||!msg||msg.is_system||(!manual&&(!cfg.auto||msg.is_user)))return 0;
+        if(stopped||!msg||(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)||(!manual&&(!cfg.auto||msg.is_user)))return 0;
         const source=String(msg.mes||''),swipe=msg.swipe_id,chat=chatKey(c),all=parseImageMarkers(source,cfg.start,cfg.end);
         if(manual&&tokenIndex===null&&!Array.isArray(tokenIndices)&&all.length>1){notify('请点击具体提示词旁的生成按钮，一次只生成所选图片','info');decorate(id);return 0;}
         const selected=Array.isArray(tokenIndices)?all.filter((_,i)=>tokenIndices.includes(i)):tokenIndex===null?all:all.filter((_,i)=>i===tokenIndex);
@@ -10876,6 +10895,7 @@ function paramFields(s, { withSize = false } = {}) {
         <label class="pc-field span2"><span>噪声表</span><select data-st="Schedule">${N.SCHEDULES.map(([v, t]) => `<option value="${v}" ${v === s.Schedule ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="pc-field span2"><span>CFG 修正</span><input type="number" step="0.01" data-st="cfg_rescale" value="${esc(s.cfg_rescale)}"></label>
       </div>
+      <label class="pc-switch"><input type="checkbox" data-st-check="naiFreeOnly" ${String(s.naiFreeOnly) !== 'false' ? 'checked' : ''}><span></span>只出不花 Anlas 的图（Opus）<small>发出去前自动压回免费范围：28 步以内、1024×1024 以内、一次一张、氛围最多 4 张。角色参考（每张多扣 5 点）、垫图、局部重绘是你自己开的，照发、会扣点。V5 超了每周额度也会扣，换 4.5 就不会。</small></label>
       <label class="pc-switch"><input type="checkbox" data-st-check="nai3Variety" ${String(s.nai3Variety) === 'true' ? 'checked' : ''}><span></span>多样性加强（Variety+）<small>画面更多变化，偶尔会乱</small></label>
       ${/nai-diffusion-4-5/.test(s.novelaimode || '') ? `<label class="pc-switch"><input type="checkbox" data-st-check="v45Braces" ${String(s.v45Braces) !== 'false' ? 'checked' : ''}><span></span>V4.5 权重太多时自动换成括号写法<small>「N::」超过 8 个会满屏纹理，出图前换成 {} 写法，存下来的串不改</small></label>` : ''}`;
 }
@@ -11878,7 +11898,7 @@ function openOutfitDesigner({ mesId = null } = {}) {
                 busy = true; err = ''; draw();
                 const chat = SillyTavern.getContext().chat || [];
                 const upTo = mesId != null ? mesId : chat.length - 1;
-                const text = chat.slice(Math.max(0, upTo - 7), upTo + 1).filter(m => !m.is_system).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
+                const text = chat.slice(Math.max(0, upTo - 7), upTo + 1).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
                 const chars = cast.filter(x => picked.has(x.key)).map(x => ({ name: x.char.name, appearance: C.tagText(x.char.appearance) }));
                 try { results = await T.designOutfitsFromChat(text, chars, demand.trim()); if (!results.length) err = 'AI 没给出能用的衣服，换个说法再试'; }
                 catch (e) { err = e.message; }
@@ -12600,7 +12620,7 @@ async function charAction(act, el) {
                 let people;
                 if (fromChat) {
                     const ctx = SillyTavern.getContext();
-                    const msgs = (ctx.chat || []).filter(m => !m.is_system && m.mes).slice(-40);
+                    const msgs = (ctx.chat || []).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && m.mes).slice(-40);
                     const text = msgs.map(m => { const body = imageStoryText(m.mes); return body ? '【' + (m.name || (m.is_user ? '用户' : main.name)) + '】' + body : ''; }).filter(Boolean).join('\n\n');
                     if (!text.trim()) { toastr.warning('这个聊天还没有正文', '角色'); return true; }
                     people = await T.extractCastFromChat(main.name, text);
@@ -12741,7 +12761,7 @@ async function charAction(act, el) {
             ui.charBusy = 'storyout'; render();
             try {
                 const chat = SillyTavern.getContext().chat || [];
-                const text = chat.slice(-8).filter(m => !m.is_system).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
+                const text = chat.slice(-8).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
                 if (!text.trim()) throw new Error('现在的聊天里没有内容');
                 const r = await T.outfitFromStory(c.name, text);
                 if (!r.tags.length) throw new Error('剧情里没写到他穿什么');
@@ -15659,7 +15679,9 @@ function pcAnlasHtml() {
     if (a.anlas == null) return a.blocked ? '<span class="pc-dim">点数查不到：浏览器直连不了 api.novelai.net，不影响出图</span>' : `<span class="pc-dim">查不到点数：${esc(a.error)}</span>`;
     const used = a.prev != null && a.prev > a.anlas ? ` <span class="pc-dim">（刚才 −${(a.prev - a.anlas).toLocaleString()}）</span>` : '';
     const q = (a.quota || []).slice(0, 3).map(([k, v]) => `${esc(k.split('.').slice(-2).join('.'))} ${Number(v).toLocaleString()}`).join(' · ');
-    return `剩 <b>${a.anlas.toLocaleString()}</b> 点 Anlas${used}${q ? ` · <span class="pc-dim">${q}</span>` : ''}`;
+    const tier = a.raw ? { 0: '没订阅', 1: 'Tablet', 2: 'Scroll', 3: 'Opus' }[Number(a.raw.tier)] : '';
+    const tierTxt = tier ? (Number(a.raw.tier) === 0 || a.raw.active === false ? `<b style="color:var(--pc-danger,#9a3b2f)">${tier === '没订阅' ? '这个 key 的账号没订阅' : tier + ' 已过期'}</b> · ` : `${tier} · `) : '';
+    return `${tierTxt}剩 <b>${a.anlas.toLocaleString()}</b> 点 Anlas${used}${q ? ` · <span class="pc-dim">${q}</span>` : ''}`;
 }
 let pcAnlasHooked = false;
 function pcAnlasHook() {
@@ -17205,7 +17227,7 @@ async function genFor(mesId) {
     try {
         const msg = SillyTavern.getContext().chat?.[mesId], cfg = __mod_marker.settings();
         const has = msg && cfg?.start && cfg?.end && parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
-        if (msg && !msg.is_user && !msg.is_system && !has && globalThis.__zkIllustRetry) {
+        if (msg && !msg.is_user && !(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && !has && globalThis.__zkIllustRetry) {
             if (genning.has(mesId)) return;
             genning.add(mesId);
             toastr.info('这楼还没有图，让 AI 重新读这楼选画面…', '智库 · 正文插图', { timeOut: 3000 });

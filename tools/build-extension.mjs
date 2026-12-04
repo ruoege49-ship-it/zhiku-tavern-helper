@@ -127,6 +127,8 @@ import {applyCanonRetryCompatibility} from './canon-retry-compat.mjs';
 import {applyNameOrderCompatibility} from './name-order-compat.mjs';
 import {applyRetryChipCompatibility} from './retry-chip-compat.mjs';
 import {applyLookCardCompatibility} from './look-card-compat.mjs';
+import {applyFreeOnlyCompatibility} from './free-only-compat.mjs';
+import {applyLwbCompatibility} from './lwb-compat.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir='.';
@@ -5572,7 +5574,9 @@ s=applyCanonRetryCompatibility(s); // 0.9.25：自动插图失败楼里出重试
 s=applyNameOrderCompatibility(s); // 0.9.25：同人角色标签姓在前、名在后
 s=applyRetryChipCompatibility(s); // 0.9.26：插图失败的重试按钮刷新后也还在
 s=applyLookCardCompatibility(s); // 0.9.27：「角色现在的样子」单独一张卡 + 魔棒菜单；角色参考小图裂开
-s=applyFullTransferCompatibility(s); // 0.9.28：画师库与原图完整导出导入
+s=applyFreeOnlyCompatibility(s); // 0.9.28：只出不花 Anlas 的图（默认开）
+s=applyLwbCompatibility(s); // 0.9.28：小白X 摘要藏起来的楼照常算正文；双击失败分原因；看订阅档
+s=applyFullTransferCompatibility(s); // 0.9.29：画师库与原图完整导出导入
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
