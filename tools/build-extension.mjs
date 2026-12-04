@@ -1,4 +1,5 @@
 import {applyStudioFakeArtistCompatibility} from './studio-fake-artist-compat.mjs';
+import {applyFullTransferCompatibility} from './full-transfer-compat.mjs';
 import {applyBatchArtistFixCompatibility} from './batch-artist-fix-compat.mjs';
 import {applyArtistMergeCompatibility} from './artist-merge-compat.mjs';
 import {applyBatchRefillCompatibility} from './batch-refill-compat.mjs';
@@ -5575,6 +5576,7 @@ s=applyRetryChipCompatibility(s); // 0.9.26：插图失败的重试按钮刷新�
 s=applyLookCardCompatibility(s); // 0.9.27：「角色现在的样子」单独一张卡 + 魔棒菜单；角色参考小图裂开
 s=applyFreeOnlyCompatibility(s); // 0.9.28：只出不花 Anlas 的图（默认开）
 s=applyLwbCompatibility(s); // 0.9.28：小白X 摘要藏起来的楼照常算正文；双击失败分原因；看订阅档
+s=applyFullTransferCompatibility(s); // 0.9.29：画师库与原图完整导出导入
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
