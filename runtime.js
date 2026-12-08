@@ -3751,18 +3751,21 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
     }
     async function after(id, selection = null, pcOpt = {}) {
         const c = getContext(), cfg = settings(), msg = c.chat?.[id];
-        const manual=!!selection, force=!!pcOpt?.force;
+        const manual=!!selection, force=!!pcOpt?.force, more=!manual&&!!pcOpt?.more;
         if (stopped || !cfg.start || !cfg.end || !msg || (msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) || (!manual && (msg.is_user || (!force && (getData().options.illustMode !== 'after' || id !== c.chat.length - 1))))) return;
         const source = String(msg.mes || '');
         if (manual && (msg!==selection.msg || source!==selection.source || msg.swipe_id!==selection.swipe || chatKey(c)!==selection.chatKey)) throw new Error('聊天或原文已变化，请重新选择文字');
-        if (!source.trim() || (!manual && parseImageMarkers(source,cfg.start,cfg.end).length)) return;
+        if (!source.trim() || (!manual && !more && parseImageMarkers(source,cfg.start,cfg.end).length)) return;
         let story = manual?selectedImageStory(source,cfg):imageStoryText(source);
+        const pcHave = more ? parseImageMarkers(source,cfg.start,cfg.end) : [];
+        if (more && story) { for (const t of [...parseImageMarkers(story,cfg.start,cfg.end)].reverse()) story = story.slice(0,t.index)+story.slice(t.index+t.raw.length); story = story.replace(/\n{3,}/g,'\n\n').trim(); }
         if (manual && story && !selectionTextMap(story).normalized.includes(selectionTextMap(selection.text).normalized)) story += '\n\n' + selection.text;
         if (!story) return;
         const req = request('after', story,selection?.text);
         if (selection?.replace) { try { const u = JSON.parse(req.user); u.previousImage = { note: selection.wish ? '用户想把这段正文的画面改成：' + selection.wish + '。按这个要求重新写这张图，没提到的地方保持合理' : '用户对这段正文上一次的画面不满意，请换一个不同的瞬间、构图、镜头或动作，不要照抄', ...(selection.previous || {}) }; u.imageLimit = 1; req.user = JSON.stringify(u); } catch {} }
+        if (more) { try { const u = JSON.parse(req.user); u.imageLimit = Math.max(1, Math.min(6, Number(pcOpt.count) || 1)); u.existingImages = { note: '这一楼已经有下面这些图了。新写的必须是正文里别的瞬间、别的位置，不要和这些重复', images: pcHave.map(t => String(t.prompt || '').slice(0, 400)) }; req.user = JSON.stringify(u); } catch {} }
         const signature = String(msg.swipe_id) + source + req.system + req.user;
-        if (!manual && !force && seen.get(msg) === signature) return;
+        if (!manual && !force && !more && seen.get(msg) === signature) return;
         if(!manual)seen.set(msg,signature);
         const forget=()=>{if(seen.get(msg)===signature)seen.delete(msg);};
         const chatId = chatKey(c), swipe = msg.swipe_id;
@@ -3801,7 +3804,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         // Locate against the original story once. Preserve order for images sharing an anchor.
         const insertions = new Map();
         const framed=(()=>{try{return [...(globalThis.document?.querySelectorAll(`.mes[mesid="${Number(id)}"] .mes_text iframe`)||[])].some(f=>f.contentDocument?.body);}catch{return false;}})();
-        for(const shot of selected){const at=manual?(selection.frame?selection.insertAt:safeImageInsertionPoint(source,selection.insertAt)):(framed?(locateSelectedText(source,shot.anchor,cfg)?.insertAt??imageInsertionPoint(source,shot.anchor)):imageInsertionPoint(source,shot.anchor));if(!Number.isInteger(at)||at<0||at>source.length)throw new Error('选段插入位置无效');insertions.set(at,[...(insertions.get(at)||[]),shot]);}
+        const pcInMark=at=>{if(!more)return at;const t=pcHave.find(t=>at>t.index&&at<t.index+t.raw.length);return t?t.index+t.raw.length:at;};for(const shot of selected){const at=pcInMark(manual?(selection.frame?selection.insertAt:safeImageInsertionPoint(source,selection.insertAt)):(framed?(locateSelectedText(source,shot.anchor,cfg)?.insertAt??imageInsertionPoint(source,shot.anchor)):imageInsertionPoint(source,shot.anchor)));if(!Number.isInteger(at)||at<0||at>source.length)throw new Error('选段插入位置无效');insertions.set(at,[...(insertions.get(at)||[]),shot]);}
         let next='',cursor=0;const positions=new Set(),shifts=[];
         if(selection?.replace){
             // 换个画面：新标记放在旧标记原来的位置
@@ -3815,8 +3818,8 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         if(!current())return;
         const swipes=Array.isArray(msg.swipes)&&Number.isInteger(swipe)?msg.swipes:null,oldSwipe=swipes?.[swipe];
         const hadExtra=!!msg.extra;msg.extra||={};const oldPlans=msg.extra.zhikuIllustrations,oldImages=msg.extra.zhikuImages;
-        if(manual&&oldImages)msg.extra.zhikuImages=shiftImageRecords(oldImages,parseImageMarkers(source,cfg.start,cfg.end),swipe,shifts);
-        msg.extra.zhikuIllustrations=[...(manual&&Array.isArray(oldPlans)?oldPlans.filter(p=>!selection?.replace||p.raw!==selection.replace.raw):[]),...selected.filter(s=>s.plan).map(s=>({raw:s.raw,plan:s.plan}))];
+        if((manual||more)&&oldImages)msg.extra.zhikuImages=shiftImageRecords(oldImages,parseImageMarkers(source,cfg.start,cfg.end),swipe,shifts);
+        msg.extra.zhikuIllustrations=[...((manual||more)&&Array.isArray(oldPlans)?oldPlans.filter(p=>!selection?.replace||p.raw!==selection.replace.raw):[]),...selected.filter(s=>s.plan).map(s=>({raw:s.raw,plan:s.plan}))];
         msg.mes=next;if(swipes)swipes[swipe]=next;
         try{await getContext().saveChat();}
         catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;forget();warn('自动插图存不进聊天：'+e.message);return;}
@@ -3827,7 +3830,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         (pcGuardScroll(), now).updateMessageBlock?.(id,msg);try{const ev=now.eventTypes||now.event_types;if(ev?.MESSAGE_UPDATED)await now.eventSource?.emit?.(ev.MESSAGE_UPDATED,id);}catch{}
         const latest=getContext();
         if(stopped||chatKey(latest)!==chatId||latest.chat?.[id]!==msg||msg.swipe_id!==swipe||msg.mes!==next)return;
-        await afterSave(id,{manual,tokenIndices});
+        await afterSave(id,{manual:manual||more,tokenIndices});
         return selected.length;
     }
     async function selected(selection) {
@@ -4319,7 +4322,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.28（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.29（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4477,7 +4480,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.28';
+globalThis.__PC_VERSION = '0.9.29';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -8654,7 +8657,16 @@ function currentPersonaKey() {
     const pu = c.powerUserSettings || {};
     const locked = c.chatMetadata?.persona;
     if (locked && pu.personas?.[locked]) return 'user:' + locked;
-    const hit = Object.entries(pu.personas || {}).find(([, n]) => n === c.name1);
+    // 酒馆当前选中的人设（打开锁到这张卡的聊天时酒馆会自动切过去）
+    try { const sel = globalThis.document?.querySelector('#user_avatar_block .avatar-container.selected')?.getAttribute('data-avatar-id'); if (sel && pu.personas?.[sel]) return 'user:' + sel; } catch { /* 没有人设列表就往下找 */ }
+    const same = Object.entries(pu.personas || {}).filter(([, n]) => n === c.name1);
+    if (same.length > 1) {
+        const card = c.groupId || c.characters?.[Number(c.characterId)]?.avatar;
+        const tied = card && same.find(([id]) => pu.persona_descriptions?.[id]?.connections?.some(x => x?.id === card));
+        if (tied) return 'user:' + tied[0];
+        if (pu.default_persona && same.some(([id]) => id === pu.default_persona)) return 'user:' + pu.default_persona;
+    }
+    const hit = same[0];
     return hit ? 'user:' + hit[0] : '';
 }
 
@@ -9814,10 +9826,11 @@ function createMarkerController({context,getData,generate,upload,notify,document
         decorateAll();
     }
     const chatKey=c=>String(c.getCurrentChatId?.() ?? c.chatId ?? '')+'|'+String(c.characterId ?? '')+'|'+String(c.groupId ?? '');
-    async function process(id,{manual=false,tokenIndex=null,tokenIndices=null,promptOverride=null}={}) {
+    async function process(id,{manual=false,tokenIndex=null,tokenIndices=null,promptOverride=null,floor=false}={}) {
         const c=context(),msg=c.chat?.[id],cfg=settings();
         if(stopped||!msg||(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)||(!manual&&(!cfg.auto||msg.is_user)))return 0;
         const source=String(msg.mes||''),swipe=msg.swipe_id,chat=chatKey(c),all=parseImageMarkers(source,cfg.start,cfg.end);
+        if(floor&&manual&&tokenIndex===null&&!Array.isArray(tokenIndices)&&all.length){const miss=all.map((t,i)=>findRecord(msg,t)||pending.get(msg)?.has(recordKey(msg,t))?-1:i).filter(i=>i>=0);if(!miss.length)return -1;tokenIndices=miss;if(all.length>1)notify(miss.length===all.length?`这楼 ${miss.length} 张一起生成`:`这楼还有 ${miss.length} 张没出图，一起生成`,'info');}
         if(manual&&tokenIndex===null&&!Array.isArray(tokenIndices)&&all.length>1){notify('请点击具体提示词旁的生成按钮，一次只生成所选图片','info');decorate(id);return 0;}
         const selected=Array.isArray(tokenIndices)?all.filter((_,i)=>tokenIndices.includes(i)):tokenIndex===null?all:all.filter((_,i)=>i===tokenIndex);
         if(!selected.length){if(manual)notify('没有完整生图标记','info');return 0;}
@@ -17144,7 +17157,7 @@ function addMesButtons() {
         box.prepend(o);
         const b = DOC.createElement('div');
         b.className = 'mes_button pc-mes-gen fa-solid fa-image interactable';
-        b.title = '智库：生成这一楼的图（还没有图时让 AI 重新选画面）';
+        b.title = '智库：整楼生图（没出的图一起生成；还没有图时让 AI 选画面；都有了可以再加几张）';
         b.tabIndex = 0;
         box.prepend(b);
     });
@@ -17163,7 +17176,34 @@ async function genFor(mesId) {
             return;
         }
     } catch (e) { toastr.error(String(e?.message || e), '智库 · 正文插图'); return; }
-    await __mod_marker.process(mesId, { manual: true });
+    const done = await __mod_marker.process(mesId, { manual: true, floor: true });
+    if (done === -1) pcAskMore(mesId);
+}
+/** 0.9.29：这楼的图都有了——问要不要让 AI 再选几张新画面 */
+function pcAskMore(mesId) {
+    if (!globalThis.__zkIllustMore) { toastr.info('这楼的图都生成好了', '智库 · 正文插图'); return; }
+    const msg = SillyTavern.getContext().chat?.[mesId], cfg = __mod_marker.settings();
+    const have = parseImageMarkers(String(msg?.mes || ''), cfg.start, cfg.end).length;
+    let n = Math.max(1, Math.min(4, Number(getData().options?.illustMax) || 1));
+    const box = UI.modal(`<button type="button" class="pc-sel-close" data-close>收起</button><div class="pc-c-head">这楼的 ${have} 张图都有了</div><div class="pc-c-headsub">让 AI 再读一遍这楼，挑别的瞬间加几张</div><div class="pc-c-label">再加几张</div><div class="pc-more-n" role="group" aria-label="再加几张">${[1,2,3,4].map(k => `<button type="button" data-n="${k}">${k}</button>`).join('')}</div><div class="pc-c-actions"><button type="button" class="pc-c-btn" data-go>加图</button></div>`);
+    box.classList.add('pc-sel-c');
+    const sync = () => { box.querySelectorAll('[data-n]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.n) === n))); box.querySelector('[data-go]').textContent = `加 ${n} 张`; };
+    sync();
+    box.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { n = Number(b.dataset.n); sync(); }));
+    box.querySelector('[data-close]').addEventListener('click', () => box.closeModal());
+    box.querySelector('[data-go]').addEventListener('click', async () => {
+        box.closeModal();
+        if (genning.has(mesId)) return;
+        genning.add(mesId);
+        toastr.info(`AI 在这楼再选 ${n} 张画面…`, '智库 · 正文插图', { timeOut: 3000 });
+        try { await globalThis.__zkIllustMore(mesId, n); } catch (e) { toastr.error(String(e?.message || e), '智库 · 正文插图'); } finally { genning.delete(mesId); }
+    });
+}
+/** 0.9.29：最后一条 AI 回复（魔棒菜单「整楼生图」用） */
+function pcLastAiFloor() {
+    const chat = SillyTavern.getContext().chat || [];
+    for (let i = chat.length - 1; i >= 0; i--) { const m = chat[i]; if (m && !m.is_user && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) return i; }
+    return -1;
 }
 
 function onChatClick(ev) {
@@ -17215,6 +17255,15 @@ function addMenuButton() {
     });
     item.after(look);
     cleanups.push(() => look.remove());
+    DOC.getElementById('pc-menu-floor')?.remove();
+    const floor = DOC.createElement('div');
+    floor.id = 'pc-menu-floor';
+    floor.className = 'list-group-item flex-container flexGap5 interactable';
+    floor.tabIndex = 0;
+    floor.innerHTML = '<i class="fa-solid fa-images fa-fw" aria-hidden="true"></i><span>智库 · 最后一楼整楼生图</span>';
+    floor.addEventListener('click', () => { const id = pcLastAiFloor(); if (id < 0) { toastr.info('还没有 AI 的回复', '智库 · 正文插图'); return; } void genFor(id); });
+    item.after(floor);
+    cleanups.push(() => floor.remove());
 }
 
 async function start() {
@@ -17251,6 +17300,7 @@ async function start() {
     markerStyle.textContent += ".pc-marker-slot.pc-slot-c.pc-slot-c{display:block;width:auto;max-width:100%;margin:10px 0;padding:0;border:0;background:transparent;font-size:13px;line-height:1.5}.pc-slot-c .pc-c-hidden,.pc-slot-c [hidden]{display:none!important}.pc-slot-c .pc-c-frame{position:relative;width:fit-content;max-width:100%;margin:0 auto;border-radius:10px;overflow:hidden;line-height:0}.pc-slot-c .pc-c-frame .pc-result-image{display:block;margin:0;max-width:100%;max-height:520px;object-fit:contain;cursor:zoom-in}.pc-slot-c button.pc-c-more{position:absolute;top:8px;right:8px;width:auto;height:auto;min-height:0;margin:0;padding:0 10px 4px;border:0;border-radius:7px;background:rgba(0,0,0,.45);color:#fff;font:15px/1.4 sans-serif;letter-spacing:.12em;cursor:pointer;box-shadow:none;opacity:.9}.pc-slot-c button.pc-c-more.on{background:rgba(0,0,0,.7);opacity:1}.pc-slot-c .pc-c-dots{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:6px;line-height:0}.pc-slot-c button.pc-c-dot{width:7px;height:7px;min-height:0;margin:0;padding:0;border:0;border-radius:4px;background:rgba(255,255,255,.5);cursor:pointer;box-shadow:none}.pc-slot-c button.pc-c-dot.on{width:18px;background:#fff}.pc-slot-c .pc-c-status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:4px 14px;border-radius:7px;background:rgba(0,0,0,.6);color:#fff;font:13px/1.6 sans-serif;white-space:nowrap}.pc-slot-c .pc-c-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}.pc-slot-c .pc-c-title{opacity:.72}.pc-marker-slot.pc-slot-c .pc-c-row .pc-marker-generate{width:auto;min-height:0;margin:0;padding:5px 14px;border:0;border-radius:8px;background:var(--SmartThemeBlurTintColor,rgba(128,128,128,.16));color:inherit;font:inherit;font-size:13px;line-height:1.5;box-shadow:none}.pc-marker-slot.pc-slot-c .pc-c-row .pc-marker-generate:hover{background:rgba(128,128,128,.24)}.pc-slot-c .pc-c-row button.pc-c-more{position:static;background:rgba(128,128,128,.18);color:inherit}.pc-slot-c button.pc-c-folded{display:block;width:auto;min-height:0;margin:0 auto;padding:6px 14px;border:0;border-radius:8px;background:rgba(128,128,128,.13);color:inherit;font:inherit;font-size:13px;cursor:pointer;box-shadow:none}.pc-slot-c .pc-c-menu{max-width:min(100%,420px);margin:8px auto 0;padding:4px 0;border-radius:10px;background:var(--SmartThemeBlurTintColor,rgba(128,128,128,.12));overflow:hidden}.pc-slot-c button.pc-c-item{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;min-height:0;margin:0;padding:9px 14px;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-size:13.5px;text-align:left;cursor:pointer;box-shadow:none}.pc-slot-c button.pc-c-item:hover{background:rgba(128,128,128,.13)}.pc-slot-c button.pc-c-item:disabled{opacity:.45;cursor:default}.pc-slot-c button.pc-c-item small{font-size:12px;opacity:.6;text-align:right}.pc-slot-c button.pc-c-item.pc-c-del{color:#d9897e}.pc-image-dialog.pc-c-panel{justify-content:flex-start;align-items:stretch;width:min(96vw,560px)}.pc-c-panel .pc-c-head{flex-basis:100%;font-size:15px;margin-top:2px}.pc-c-panel .pc-c-note{flex-basis:100%;font-size:12px;opacity:.7;white-space:pre-wrap;overflow-wrap:anywhere}.pc-c-panel .pc-c-sub{flex-basis:100%;font-size:13px;margin-top:10px;opacity:.85}.pc-c-panel input.pc-c-wish{flex-basis:100%;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:0;font:14px/1.5 sans-serif}";
     markerStyle.textContent += ".pc-image-preview .pc-image-dialog.pc-c-panel{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;position:relative;width:min(94vw,520px);max-height:calc(100dvh - 32px);padding:20px 20px 18px;border-radius:16px;background:var(--pc-paper,#f4efe4);color:var(--pc-ink,#3a2a22);font-family:var(--pc-font,serif);box-shadow:0 18px 50px rgba(0,0,0,.35);box-sizing:border-box}.pc-c-panel .pc-c-head{font-family:var(--pc-font-name,var(--pc-font,serif));font-size:19px;font-weight:600;letter-spacing:.04em;line-height:1.3;padding-right:56px}.pc-c-panel .pc-c-headsub{margin-top:3px;font-size:13px;color:var(--pc-ink-soft,#6e5a4d)}.pc-c-panel .pc-c-note{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--pc-paper-2,#ebe4d2);font-size:13px;line-height:1.6;color:var(--pc-ink-soft,#6e5a4d);white-space:pre-wrap;overflow-wrap:anywhere;opacity:1}.pc-c-panel .pc-c-label{margin-top:18px;font-family:var(--pc-font-label,monospace);font-size:11px;letter-spacing:.22em;color:var(--pc-ink-soft,#6e5a4d)}.pc-c-panel .pc-c-hint{margin-top:3px;font-size:12.5px;color:var(--pc-ink-soft,#6e5a4d);opacity:.85}.pc-image-dialog.pc-c-panel textarea,.pc-image-dialog.pc-c-panel input.pc-c-wish{flex:none;width:100%;box-sizing:border-box;margin-top:8px;padding:10px 12px!important;border:0!important;border-radius:10px!important;outline:none!important;background:var(--pc-paper-2,#ebe4d2)!important;color:var(--pc-ink,#3a2a22)!important;box-shadow:none!important;scrollbar-width:none}.pc-image-dialog.pc-c-panel textarea{min-height:130px;max-height:40vh;resize:vertical;font:12.5px/1.6 var(--pc-font-label,monospace)}.pc-image-dialog.pc-c-panel textarea::-webkit-scrollbar{display:none}.pc-image-dialog.pc-c-panel input.pc-c-wish{font:14px/1.5 var(--pc-font,serif)}.pc-image-dialog.pc-c-panel textarea:focus,.pc-image-dialog.pc-c-panel input.pc-c-wish:focus{background:var(--pc-paper-user,#f1e8d3)!important}.pc-image-dialog.pc-c-panel input.pc-c-wish::placeholder,.pc-image-dialog.pc-c-panel textarea::placeholder{color:var(--pc-ink-soft,#6e5a4d)!important;opacity:.7}.pc-c-panel .pc-c-actions{display:flex;justify-content:flex-end;margin-top:10px}.pc-image-dialog.pc-c-panel button.pc-c-btn{width:auto;min-height:0;margin:0;padding:7px 20px;border-radius:999px;border:1px solid var(--pc-ink,#3a2a22);background:var(--pc-ink,#3a2a22);color:var(--pc-paper,#f4efe4);font:500 14px/1.4 var(--pc-font,serif);letter-spacing:.06em;cursor:pointer;box-shadow:none}.pc-image-dialog.pc-c-panel button.pc-c-btn.soft{background:transparent;color:var(--pc-ink,#3a2a22);border-color:var(--pc-dash,rgba(58,42,34,.55))}.pc-image-dialog.pc-c-panel button.pc-c-btn:disabled{opacity:.5;cursor:wait}.pc-image-dialog.pc-c-panel button.pc-c-close{position:absolute;top:16px;right:16px;width:auto;min-height:0;margin:0;padding:3px 10px;border:0;border-radius:999px;background:var(--pc-paper-2,#ebe4d2);color:var(--pc-ink-soft,#6e5a4d);font:13px/1.5 var(--pc-font,serif);cursor:pointer;box-shadow:none}";
     markerStyle.textContent += ".pc-modal.pc-sel-c{position:relative;max-width:520px;padding:20px 20px 18px;border:0;border-radius:16px;background:var(--pc-paper,#f4efe4);color:var(--pc-ink,#3a2a22);font-family:var(--pc-font,serif);box-shadow:0 18px 50px rgba(0,0,0,.35)}.pc-sel-c .pc-c-head{font-family:var(--pc-font-name,var(--pc-font,serif));font-size:19px;font-weight:600;letter-spacing:.04em;line-height:1.3;padding-right:56px}.pc-sel-c .pc-c-headsub{margin-top:3px;font-size:13px;color:var(--pc-ink-soft,#6e5a4d)}.pc-sel-c .pc-c-label{margin-top:18px;font-family:var(--pc-font-label,monospace);font-size:11px;letter-spacing:.22em;color:var(--pc-ink-soft,#6e5a4d)}.pc-sel-c textarea.pc-sel-text{display:block;width:100%;box-sizing:border-box;min-height:110px;max-height:36vh;margin:8px 0 0;padding:10px 12px;border:0;border-radius:10px;outline:none;background:var(--pc-paper-2,#ebe4d2);color:var(--pc-ink,#3a2a22);font:14px/1.75 var(--pc-font,serif);resize:none;box-shadow:none;scrollbar-width:none}.pc-sel-c textarea.pc-sel-text::-webkit-scrollbar{display:none}.pc-sel-c .pc-selection-status{margin-top:10px;font-size:12.5px;line-height:1.6;color:var(--pc-ink-soft,#6e5a4d);white-space:pre-wrap;overflow-wrap:anywhere}.pc-sel-c .pc-selection-status:empty{display:none}.pc-sel-c .pc-c-actions{display:flex;justify-content:flex-end;margin-top:14px}.pc-sel-c button.pc-c-btn{width:auto;min-height:0;margin:0;padding:7px 22px;border-radius:999px;border:1px solid var(--pc-ink,#3a2a22);background:var(--pc-ink,#3a2a22);color:var(--pc-paper,#f4efe4);font:500 14px/1.4 var(--pc-font,serif);letter-spacing:.06em;cursor:pointer;box-shadow:none}.pc-sel-c button.pc-c-btn:disabled{opacity:.5;cursor:wait}.pc-sel-c button.pc-sel-close{position:absolute;top:16px;right:16px;width:auto;min-height:0;margin:0;padding:3px 10px;border:0;border-radius:999px;background:var(--pc-paper-2,#ebe4d2);color:var(--pc-ink-soft,#6e5a4d);font:13px/1.5 var(--pc-font,serif);cursor:pointer;box-shadow:none}";
+    markerStyle.textContent += ".pc-sel-c .pc-more-n{display:flex;margin-top:8px}.pc-sel-c .pc-more-n button{flex:1;min-height:44px;margin:0;padding:0;border:1px solid var(--pc-ink-soft,#6e5a4d);border-left-width:0;border-radius:0;background:transparent;color:var(--pc-ink,#3a2a22);font:500 15px/1 var(--pc-font,serif);cursor:pointer;box-shadow:none;transition:background .15s,color .15s}.pc-sel-c .pc-more-n button:first-child{border-left-width:1px;border-radius:6px 0 0 6px}.pc-sel-c .pc-more-n button:last-child{border-radius:0 6px 6px 0}.pc-sel-c .pc-more-n button[aria-pressed=true]{background:var(--pc-ink,#3a2a22);color:var(--pc-paper,#f4efe4)}";
     DOC.head.appendChild(markerStyle);cleanups.push(()=>markerStyle.remove());
     await loadData();
     if (getData().options.markerAuto === undefined) getData().options.markerAuto = true;
@@ -17421,7 +17471,8 @@ async function start() {
     const syncIllust = type => illustrationPlanner.sync(type);
     const illustAfter = id => illustrationPlanner.after(id);
     globalThis.__zkIllustRetry = id => illustrationPlanner.after(id, null, { force: true });
-    cleanups.push(() => { delete globalThis.__zkIllustRetry; });
+    globalThis.__zkIllustMore = (id, count) => illustrationPlanner.after(id, null, { force: true, more: true, count });
+    cleanups.push(() => { delete globalThis.__zkIllustRetry; delete globalThis.__zkIllustMore; });
     syncIllust();
     cleanups.push(onChange(syncIllust));
     if (event_types.GENERATION_STARTED) { eventSource.on(event_types.GENERATION_STARTED, syncIllust); cleanups.push(() => eventSource.removeListener?.(event_types.GENERATION_STARTED, syncIllust)); }

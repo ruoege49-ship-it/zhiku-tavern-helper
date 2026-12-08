@@ -128,6 +128,7 @@ import {applyRetryChipCompatibility} from './retry-chip-compat.mjs';
 import {applyLookCardCompatibility} from './look-card-compat.mjs';
 import {applyFreeOnlyCompatibility} from './free-only-compat.mjs';
 import {applyLwbCompatibility} from './lwb-compat.mjs';
+import {applyFloorGenCompatibility} from './floor-gen-compat.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir='.';
@@ -5575,6 +5576,7 @@ s=applyRetryChipCompatibility(s); // 0.9.26：插图失败的重试按钮刷新�
 s=applyLookCardCompatibility(s); // 0.9.27：「角色现在的样子」单独一张卡 + 魔棒菜单；角色参考小图裂开
 s=applyFreeOnlyCompatibility(s); // 0.9.28：只出不花 Anlas 的图（默认开）
 s=applyLwbCompatibility(s); // 0.9.28：小白X 摘要藏起来的楼照常算正文；双击失败分原因；看订阅档
+s=applyFloorGenCompatibility(s); // 0.9.29：整楼生图（没出的图一起生成、都有了再加几张、魔棒菜单）；同名人设认对
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
