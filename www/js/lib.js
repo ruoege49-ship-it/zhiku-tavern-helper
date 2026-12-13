@@ -2,6 +2,9 @@
 import { $, $$, esc, D, A, save, toast, errText, onPage, onTab, push, back, ask, menu, longPress, M, db } from './ui.js';
 import * as N from './lib/nai.js';
 import { renderGen } from './app.js';
+import { extras, isBlocked, setBlocked, unblock, putTrash, restoreTrash, recordVersion } from './lib/extras.js';
+import { shareItem } from './code-share.js';
+import { openBlock } from './block-ui.js';
 
 let kind = 'str', q = '', shown = 0, list = [], hA = 0, hB = 0, obs = null, gen = 0, loading = false;
 const sel = new Set(); let selecting = false;
@@ -53,7 +56,8 @@ async function more() {
         const cur = M.sameRef(r, d.active), s = sel.has(x.type + ':' + x.id);
         const sub = x.type === 'group' ? [`${x.it.members.length} 位`, x.it.model ? modelShort(x.it.model) : '', x.it.note || ''].filter(Boolean).join('　') : [x.it.note || '', x.it.images.length ? x.it.images.length + ' 张例图' : ''].filter(Boolean).join('　');
         const ph = t?.url ? `<span class="ph" style="aspect-ratio:${(1 / ratio).toFixed(4)}"><img src="${t.url}" alt="" loading="lazy"></span>` : `<span class="ph noimg">${cov ? '例图在酒馆里' : '没有例图'}</span>`;
-        const html = `<button class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${s ? '<span class="tick">✓</span>' : ''}<b>${esc(nameOf(d, r))}</b><small>${esc(sub)}</small></button>`;
+        const blocked = !!extras(d).blocked[`${x.type}:${x.id}`];
+        const html = `<button class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${blocked ? '<span class="blocked-mark" aria-label="已拉黑">⊘</span>' : ''}${s ? '<span class="tick">✓</span>' : ''}<b>${esc(nameOf(d, r))}</b><small>${esc(sub)}</small></button>`;
         const h = ratio * 170 + 64 + Math.ceil(nameOf(d, r).length / 9) * 20;
         if (A().libView === 'list' || hA <= hB) { left += html; hA += h; } else { right += html; hB += h; }
     }
@@ -85,8 +89,13 @@ export function initLib() {
     });
     // 长按：单个画师进入多选（按住滑动连选）；画师串弹菜单
     let sweep = null;
-    longPress(cols, '.art', (e, b) => {
-        if (b.dataset.t === 'artist') { selecting = true; toggleSel(b, true); sweep = { on: true }; try { cols.setPointerCapture(e.pointerId); } catch { } return; }
+    longPress(cols, '.art', async (e, b) => {
+        if (b.dataset.t === 'artist') {
+            const action = await menu('单个画师', [{ t: '多选组成画师串' }, { t: '画师操作' }]);
+            if (action === 0) { selecting = true; toggleSel(b, true); sweep = { on: true }; try { cols.setPointerCapture(e.pointerId); } catch {} }
+            if (action === 1) groupMenu({ type: 'artist', id: b.dataset.id });
+            return;
+        }
         groupMenu({ type: b.dataset.t, id: b.dataset.id });
     });
     cols.addEventListener('pointermove', e => { if (!sweep) return; const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.art[data-t=artist]'); if (el && !sel.has('artist:' + el.dataset.id)) toggleSel(el, true); });
@@ -103,7 +112,7 @@ export function initLib() {
     $('#rnd').onclick = () => {
         const d = D(); let pool = (kind === 'one' || q ? list.filter(x => x.type === 'artist').map(x => x.it) : Object.values(d.artists));
         if (kind === 'fav') pool = list.flatMap(x => x.type === 'artist' ? [x.it] : x.it.members.map(m => d.artists[m.artistId]).filter(Boolean));
-        pool = pool.filter(a => !M.banInfo(d, a.tag));
+        pool = pool.filter(a => !M.banInfo(d, a.tag) && !isBlocked(d, 'artist', a.id, 'random') && !isBlocked(d,'tag',a.tag,'random'));
         if (pool.length < 2) { toast('画师太少了，先导入或新建几位'); return; }
         const n = Math.min(pool.length, 4 + Math.floor(Math.random() * 3));
         const pick = [...pool].sort(() => Math.random() - .5).slice(0, n).map(a => a.tag);
@@ -117,20 +126,34 @@ export function initLib() {
 }
 async function groupMenu(r) {
     const d = D(), t = M.resolveTicket(d, r); if (!t) return;
-    const acts = [{ t: t.item.fav ? '取消收藏' : '收藏' }, { t: '编辑' }, { t: '出一张例图' }, { t: '删除', danger: true }];
+    const blocked = !!extras(d).blocked[`${r.type}:${r.id}`];
+    const acts = [{ t: t.item.fav ? '取消收藏' : '收藏' }, { t: '编辑' }, { t: '出一张例图' }, { t: blocked ? '解除拉黑' : '拉黑' }, { t: '分享口令' }, { t: '删除', danger: true }];
     const i = await menu(nameOf(d, r), acts);
     if (i === 0) { t.item.fav = !t.item.fav; save(); renderLib(); toast(t.item.fav ? '已收藏' : '已取消收藏'); }
     if (i === 1) push('artEdit', r);
     if (i === 2) sampleFor(r);
     if (i === 3) {
+        if (blocked) { unblock(d, r.type, r.id); save(); renderLib(); toast('已解除拉黑'); }
+        else openBlock(r.type,r.id,nameOf(d,r),renderLib);
+    }
+    if (i === 4) shareItem(r.type,r.id);
+    if (i === 5) {
         if (!(await ask({ title: `删除「${nameOf(d, r)}」？`, desc: t.item.images.length ? `连同 ${t.item.images.length} 张例图` : '', ok: '删除', danger: true }))) return;
-        const imgs = t.item.images.map(x => x.path); r.type === 'group' ? M.deleteGroup(d, r.id) : M.deleteArtist(d, r.id);
-        for (const p of imgs) db.deleteImage(p); save(); renderLib(); renderGen(); toast('已删除');
+        const old = r.type === 'artist' ? { item: structuredClone(t.item), memberships: Object.values(d.groups).filter(g => g.members.some(m => m.artistId === r.id)).map(g => ({ id: g.id, members: structuredClone(g.members) })) } : structuredClone(t.item);
+        const row = putTrash(d, r.type, r.id, nameOf(d, r), old);
+        r.type === 'group' ? M.deleteGroup(d, r.id) : M.deleteArtist(d, r.id);
+        save(); renderLib(); renderGen(); toast('已放进回收站', () => {
+            const restored = restoreTrash(d, row.id); if (!restored) return;
+            (r.type === 'group' ? d.groups : d.artists)[r.id] = r.type === 'artist' ? restored.value.item : restored.value;
+            if (r.type === 'artist') for (const m of restored.value.memberships) if (d.groups[m.id]) d.groups[m.id].members = m.members;
+            save(); renderLib(); renderGen();
+        });
     }
 }
 /** 用默认模板（胸像）给这串出一张例图 */
 async function sampleFor(r) {
     const d = D(), tpl = d.templates.bust || Object.values(d.templates)[0];
+    if (isBlocked(d, r.type, r.id, 'batch')) { toast('这个画师串已设为批量跳过'); return; }
     toast('在出例图…');
     try {
         const pos = [M.ticketString(d, r), tpl.positive].filter(Boolean).join(', ');
@@ -147,6 +170,7 @@ let editing = null;
 function initEdit() {
     onPage.artEdit = r => {
         editing = r; const d = D(), t = r && M.resolveTicket(d, r);
+        $('#aeVersions').hidden = r?.type !== 'group';
         $('#aeTitle').textContent = r ? (r.type === 'group' ? '编辑画师串' : '单个画师') : '新建画师串';
         const it = t?.item || {};
         $('#aeForm').innerHTML = `
@@ -157,6 +181,8 @@ function initEdit() {
           ${r?.type === 'artist' ? '' : `<button class="srow" id="aeModel"><span style="flex:1">绑定模型</span><span class="v">${esc(it.model ? modelShort(it.model) : '跟着设置')}</span></button>`}
           ${r ? `<div class="rowb"><h2>例图</h2><label class="tb">从相册加<input type="file" id="aeAdd" accept="image/*" multiple hidden></label></div>` : ''}`;
         $('#aeForm').dataset.model = it.model || '';
+        if ($('#aeStr')) $('#aeStr').insertAdjacentHTML('beforebegin', '<button type="button" class="tb" data-expand-editor="aeStr">展开编辑画师串</button>');
+        if ($('#aeNeg')) $('#aeNeg').insertAdjacentHTML('beforebegin', '<button type="button" class="tb" data-expand-editor="aeNeg">展开编辑负面</button>');
         $('#aeModel')?.addEventListener('click', async () => { const { pick } = await import('./ui.js'); const v = await pick('绑定模型', [{ v: '', t: '跟着设置' }, ...N.MODELS.map(([v, t]) => ({ v, t }))], $('#aeForm').dataset.model); if (v === undefined) return; $('#aeForm').dataset.model = v; $('#aeModel .v').textContent = v ? modelShort(v) : '跟着设置'; });
         $('#aeAdd')?.addEventListener('change', async e => { const fs = [...e.target.files]; e.target.value = ''; const item = M.resolveTicket(D(), editing)?.item; if (!item) return; for (const f of fs) { try { const im = await db.putImage(f); item.images.push({ id: M.uid('i'), path: im.path, nsfw: false, template: '', createdAt: Date.now() }); } catch (er) { toast(errText(er)); } } save(); drawImgs(); toast(`已加 ${fs.length} 张`); });
         drawImgs();
@@ -168,10 +194,36 @@ function initEdit() {
         const neg = $('#aeNeg').value.trim(); let name = $('#aeName').value.trim();
         const p = M.parseArtistString(text); if (!name) name = p.members.slice(0, 2).map(m => m.tag.replace(/^artist:/, '')).join(' + ') || '新画师串';
         let r = editing;
+        const before = r?.type === 'group' && d.groups[r.id] ? structuredClone(d.groups[r.id]) : null;
         if (r) { M.overwriteGroup(d, r, text, neg); const g = d.groups[r.id]; if (g) { g.name = name; g.note = note; } }
         else { r = M.createFromString(d, { name, text, note, neg, forceGroup: true }); if (r?.type === 'group') d.groups[r.id].name = name; }
         const g = r?.type === 'group' && d.groups[r.id]; if (g) { if ($('#aeForm').dataset.model) g.model = $('#aeForm').dataset.model; else delete g.model; }
+        if (g) recordVersion(d, g, before);
         save(); back(); renderLib(); renderGen(); if (!editing && r) setActive(r, { quiet: true }); toast('已保存');
+    };
+    $('#aeVersions').onclick = () => { if (editing?.type === 'group') push('versions', editing.id); };
+    onPage.versions = id => renderVersions(id);
+}
+let versionSelection = null;
+function renderVersions(id) {
+    const g = D().groups[id], rows = extras(D()).versions[id] || [], box = $('#versionsBody');
+    if (!g) { box.innerHTML = '<p class="empty">画师串已删除</p>'; return; }
+    if (versionSelection == null || versionSelection >= rows.length) versionSelection = rows.length - 1;
+    const stringOf = value => M.ticketString({ ...D(), groups:{...D().groups,[id]:{...g,...value,id}} },{type:'group',id});
+    const chosen = rows[versionSelection], old = chosen ? M.tokenize(stringOf(chosen.value)) : [], current = M.tokenize(stringOf(g));
+    const key=t=>`${t.text.toLowerCase()}@${t.weight}`;
+    const oldSet=new Set(old.map(key)),currentSet=new Set(current.map(key));
+    const removed=old.filter(t=>!currentSet.has(key(t))).map(t=>`<del>${esc(t.raw || t.text)}</del>`);
+    const added=current.filter(t=>!oldSet.has(key(t))).map(t=>`<ins>${esc(t.raw || t.text)}</ins>`);
+    box.innerHTML = rows.length ? `<div class="card list mt20">${rows.toReversed().map((v, i) => `<div class="srow version-row${versionSelection === rows.length - 1 - i ? ' selected' : ''}"><button class="version-select" data-version="${rows.length - 1 - i}"><time>${new Date(v.at).toLocaleString('zh-CN')}</time><span>${esc(v.summary)}</span></button>${i === 0 ? '<span class="v">在用</span>' : `<button class="tb" data-restore="${rows.length - 1 - i}">回到这版</button>`}</div>`).join('')}</div><div class="version-diff card"><h2>这版和现在比</h2><p>${[...removed,...added].join('，') || '内容相同'}</p></div>` : '<p class="empty">还没有改动记录</p>';
+    box.onclick = async e => {
+        const s=e.target.closest('[data-version]'); if(s){versionSelection=+s.dataset.version;renderVersions(id);return;}
+        const b = e.target.closest('[data-restore]'); if (!b) return;
+        const v = rows[+b.dataset.restore]; if (!v) return;
+        if (!(await ask({ title: '回到这版画师串？', ok: '恢复' }))) return;
+        const old = structuredClone(g), next = structuredClone(v.value);
+        Object.assign(g, next); recordVersion(D(), g, old, Date.now() + 30001);
+        save(); renderVersions(id); renderLib(); renderGen(); toast('已恢复这版');
     };
 }
 async function drawImgs() {
@@ -183,6 +235,6 @@ async function drawImgs() {
         const b = e.target.closest('[data-p]'); if (!b) return;
         const i = await menu('这张例图', [{ t: '设为封面' }, { t: '删掉', danger: true }]);
         if (i === 0) { item.cover = b.dataset.p; save(); renderLib(); toast('已设为封面'); }
-        if (i === 1) { if (item.cover === b.dataset.p) delete item.cover; item.images = item.images.filter(x => x.path !== b.dataset.p); db.deleteImage(b.dataset.p); save(); drawImgs(); renderLib(); toast('已删除'); }
+        if (i === 1) { const im = item.images.find(x => x.path === b.dataset.p); const row = putTrash(D(), 'image', im?.id || b.dataset.p, '例图', { owner: editing, image: im }); if (item.cover === b.dataset.p) delete item.cover; item.images = item.images.filter(x => x.path !== b.dataset.p); save(); drawImgs(); renderLib(); toast('已放进回收站', () => { const restored = restoreTrash(D(), row.id); if (!restored) return; item.images.push(restored.value.image); save(); drawImgs(); renderLib(); }); }
     };
 }

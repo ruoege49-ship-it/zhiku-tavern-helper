@@ -12,7 +12,12 @@ export const A = () => (S.data.app ||= {});
 export const save = (o) => db.saveData(S.data, o);
 
 let tt;
-export const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), Math.max(1600, String(m).length * 90)); };
+export const toast = (m, undo) => {
+    const t = $('#toast'); t.replaceChildren(document.createTextNode(String(m)));
+    if (undo) { const b = document.createElement('button'); b.textContent = '撤销'; b.onclick = () => { undo(); t.classList.remove('on'); }; t.append(b); }
+    t.classList.add('on'); clearTimeout(tt);
+    tt = setTimeout(() => t.classList.remove('on'), undo ? 5000 : Math.max(1600, String(m).length * 90));
+};
 export const errText = e => String(e?.message || e || '出错了');
 
 // ───── 导航 ─────

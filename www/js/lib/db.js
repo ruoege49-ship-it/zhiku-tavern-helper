@@ -56,6 +56,11 @@ export async function listBackups() {
     return all.map(({ json, ...b }) => b).sort((a, b) => b.at - a.at);
 }
 export async function readBackup(id) { const b = await tx('backup', 'readonly', s => s.get(id)); return b ? JSON.parse(b.json) : null; }
+export async function clearThumbCache() {
+    await tx('thumb', 'readwrite', s => s.clear());
+    thumbCache.forEach(v => { if (v.url?.startsWith('blob:')) URL.revokeObjectURL(v.url); });
+    thumbCache.clear();
+}
 
 // ───── 图片 ─────
 const FS = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Filesystem : null);
@@ -81,6 +86,7 @@ export async function putImage(src) {
     if (fs) await fs.writeFile({ path: `img/${id}.png`, data: dataUrl.split(',')[1], directory: 'DATA', recursive: true });
     else await tx('img', 'readwrite', s => s.put(dataUrlToBlob(dataUrl), id));
     await tx('thumb', 'readwrite', s => s.put({ blob: t.blob, w: t.w, h: t.h }, id));
+    try { const { imageFeature } = await import('../find-art.js'); await kvSet('feature:app:' + id, await imageFeature(dataUrl)); } catch (e) { console.warn('[智库] 图片特征计算失败', e); }
     urlCache.delete('app:' + id);
     return { path: 'app:' + id, w: t.w, h: t.h };
 }
@@ -126,6 +132,7 @@ export async function deleteImage(path) {
     const fs = FS();
     try { if (fs) await fs.deleteFile({ path: `img/${id}.png`, directory: 'DATA' }); else await tx('img', 'readwrite', s => s.delete(id)); } catch { /* 已经没了 */ }
     await tx('thumb', 'readwrite', s => s.delete(id));
+    await tx('kv', 'readwrite', s => s.delete('feature:' + path));
     urlCache.delete(path); thumbCache.delete(id);
 }
 /** 占用空间（估算） */

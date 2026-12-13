@@ -9,6 +9,13 @@ import { initDraw } from './draw.js';
 import { initShare } from './share.js';
 import { initComic } from './comic.js';
 import { initSettings, naiCfg, zip } from './settings.js';
+import { extras, putTrash, restoreTrash, retryGenerate } from './lib/extras.js';
+import { addLog } from './lib/log.js';
+import { initEditor } from './editor.js';
+import { initFindArt } from './find-art.js';
+import { initCodeShare, shareItem } from './code-share.js';
+import { startBatch, updateBatch, finishBatch, waitBatch } from './batch-notify.js';
+import { initBlockUi } from './block-ui.js';
 
 export const VERSION = '0.2.0';
 
@@ -24,13 +31,14 @@ async function boot() {
     a.paramSets ||= [{ id: 'daily', name: '日常', gen: { size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 }, nai: {} }];
     a.paramSetId ||= 'daily';
     a.fixed ||= [];
+    a.nai ||= {}; if (a.nai.appRetryCount == null) a.nai.appRetryCount = 2;
     a.cast ||= []; a.castPins ||= []; a.castRecent ||= [];
     if (a.useRef == null) a.useRef = true;
     applyTheme();
     db.setTavernBase(a.tavernUrl);
     AI.configureAi({ getData: D, save });
     N.configureNai({ getSettings: naiCfg, onNotice: m => toast(m), getComic: () => D().options });
-    initNav(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initCharacters(); initDraw(); initShare(); initComic();
+    initNav(); initBlockUi(); initEditor(); initGen(); initParams(); initCast(); initFixed(); initLib(); initFindArt(); initCodeShare(); initSettings(); initCharacters(); initDraw(); initShare(); initComic();
     renderGen(); showHero();
     if (!raw) save({ flush: true });
 }
@@ -50,7 +58,7 @@ function costs() {
 export function renderGen() {
     const d = D(), g = G();
     const name = d.active ? M.ticketName(d, d.active) : '';
-    $('#artName').textContent = name || '没选';
+    $('#artName').textContent = (d.active && extras(d).blocked[`${d.active.type}:${d.active.id}`] ? '⊘ ' : '') + (name || '没选');
     const t = d.active && M.resolveTicket(d, d.active);
     $('#artCount').textContent = t ? (t.type === 'group' ? `${t.item.members.length} 位` : '单个画师') : '';
     const cs = castList();
@@ -91,7 +99,7 @@ function initGen() {
     $('#toTags').onclick = async () => {
         const t = $('#pos').value.trim(); if (!t) { toast('先写画什么'); return; }
         const b = $('#toTags'); if (b.disabled) return; b.disabled = true; b.querySelector('span').textContent = '在写…';
-        try { const out = await AI.translateToTags(t, { expand: !!A().plug?.expand }); $('#pos').value = out; G().pos = out; save(); toast('已改成标签'); }
+        try { const out = await AI.translateToTags(t, { expand: !!A().plug?.expand }); $('#pos').value = out; G().pos = out; save(); toast('已改成标签', () => { $('#pos').value=t; G().pos=t; save(); }); }
         catch (e) { toast(errText(e)); } finally { b.disabled = false; b.querySelector('span').textContent = 'AI 写成标签'; }
     };
     $('#go').onclick = generate;
@@ -131,9 +139,9 @@ async function viewerAct(a, path, item) {
         if (a === 'again') { if (item?.sent?.prompt) { closeSheet(); generate({ raw: item.sent }); } }
         if (a === 'del') {
             if (!(await ask({ title: '删掉这张图？', ok: '删除', danger: true }))) return;
-            const d = D(); d.history = d.history.filter(h => h.url !== path);
-            if (!Object.values(d.groups).concat(Object.values(d.artists)).some(x => x.images.some(i => i.path === path))) await db.deleteImage(path);
-            save(); showHero(); toast('已删除');
+            const d = D(), row = putTrash(d, 'image', item?.id || path, '图 1 张', item ? [item] : []);
+            d.history = d.history.filter(h => h.url !== path);
+            save(); showHero(); toast('已放进回收站', () => { const old = restoreTrash(d, row.id); if (!old) return; d.history.unshift(...old.value); save(); showHero(); });
         }
     } catch (e) { toast(errText(e)); }
 }
@@ -210,7 +218,7 @@ async function i2iImage(path, w, h) {
     return c.toDataURL('image/png').split(',')[1];
 }
 let busy = false;
-async function generate({ raw } = {}) {
+export async function generate({ raw } = {}) {
     if (busy) { N.stopQueue(); return; }
     const s = naiCfg();
     if (s.naiMode !== 'site' && !String(s.naiKey || '').trim()) { toast('先到设置 → NovelAI 填 key'); push('settings'); return; }
@@ -218,6 +226,7 @@ async function generate({ raw } = {}) {
     if (!raw && !g.pos.trim() && !castList().length && !D().active) { toast('先写画什么'); return; }
     const hero = $('#hero'), go = $('#go');
     busy = true; hero.classList.add('busy'); go.firstChild.textContent = '停止';
+    let batchTotal=0,batchDone=0,batchFailed=0;
     try {
         const [w, h] = raw ? [raw.params?.width || sizeOf()[0], raw.params?.height || sizeOf()[1]] : sizeOf();
         if (A().ref && g.free && !raw && !(await ask({ title: '垫图会花 Anlas', desc: 'Opus 免费出图不能带垫图。还是要生成吗？', ok: '照样生成' }))) return;
@@ -226,12 +235,21 @@ async function generate({ raw } = {}) {
         const cfg = { ...s, novelai_steps: String(g.steps), naiFreeOnly: String(!!g.free) };
         const model = (D().active && M.resolveTicket(D(), D().active)?.item?.model) || null;
         const n = raw ? 1 : g.count;
+        if(n>1){batchTotal=n;await startBatch(n);}
         let last = null;
         for (let k = 0; k < n; k++) {
-            const r = await N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i })));
+            if(batchTotal)await waitBatch();
+            const r = await retryGenerate(() => N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, appRetryManaged: true }))), {
+                count: s.appRetryCount ?? 2,
+                onRetry: (attempt, max, error) => {
+                    go.firstChild.textContent = `重试 ${attempt}/${max}`;
+                    addLog('出图', '出图自动重试', { service: 'NovelAI', status: error.status || 0, retry: `${attempt}/${max}` }, true);
+                }
+            });
             const im = await db.putImage(r.image);
             const item = { id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from: '生图', at: Date.now() };
             D().history.unshift(item); last = im.path; save();
+            if(batchTotal){batchDone++;await updateBatch(batchDone,batchTotal);}
             showHero(im.path);
             if (n > 1) toast(`第 ${k + 1} 张，共 ${n} 张`);
         }
@@ -239,8 +257,8 @@ async function generate({ raw } = {}) {
         if (D().active) M.touchRecent(D(), D().active);
         save();
         if (last && n === 1) $('#hero').animate?.([{ opacity: .6 }, { opacity: 1 }], { duration: 300 });
-    } catch (e) { if (e?.name !== 'AbortError') toast(errText(e)); }
-    finally { busy = false; hero.classList.remove('busy'); go.firstChild.textContent = '生成'; renderGen(); }
+    } catch (e) { if (e?.name !== 'AbortError') { batchFailed++; toast(errText(e)); } }
+    finally { if(batchTotal)await finishBatch(batchDone,batchFailed); busy = false; hero.classList.remove('busy'); go.firstChild.textContent = '生成'; renderGen(); }
 }
 // 生图参数临时盖在设置上（步数、只出不花）
 async function withCfg(over, fn) { S.naiOver = over; try { return await fn(); } finally { S.naiOver = null; } }
@@ -318,14 +336,13 @@ function initHistory() {
             if (a === 'export') { const files = []; for (const h of picked) { const u = await db.imageDataUrl(h.url); const s = atob(u.split(',')[1]); files.push({ name: h.id + '.png', data: Uint8Array.from(s, x => x.charCodeAt(0)) }); } await saveFile('智库历史图片.zip', zip(files)); }
             if (a === 'delete') {
                 if (!(await ask({ title: `删除 ${picked.length} 张图？`, ok: '删除', danger: true }))) return;
-                const d = D(); d.history = d.history.filter(h => !hisSelected.has(h.url));
-                const kept = new Set(d.history.map(h => h.url));
-                for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const im of it.images || []) kept.add(im.path);
-                for (const h of picked) if (!kept.has(h.url)) await db.deleteImage(h.url);
+                const d = D(), row = putTrash(d, 'image', 'batch', `图 ${picked.length} 张`, picked);
+                d.history = d.history.filter(h => !hisSelected.has(h.url));
                 save(); showHero(); onPage.history();
+                toast('已放进回收站', () => { const old = restoreTrash(d, row.id); if (!old) return; d.history.unshift(...old.value); save(); onPage.history(); showHero(); });
             }
             if (a !== 'delete') { hisSelected.clear(); historySelection(); }
-            toast(a === 'delete' ? '已删除' : '已处理 ' + picked.length + ' 张');
+            if (a !== 'delete') toast('已处理 ' + picked.length + ' 张');
         } catch (error) { toast(errText(error)); }
     };
 }
@@ -432,10 +449,11 @@ function initFixed() {
         n = await ask({ title: '存成固定词', ok: '保存', input: n }); if (!n) return;
         A().fixed.unshift({ id: M.uid('f'), n, t, on: true }); save(); renderFix(); renderGen(); toast('已保存');
     });
-    $('#appendFix').onclick = () => { const t = $('#aiTags').value.trim(); if (!t) return; const g = G(); g.pos = g.pos.trim() ? g.pos.trim().replace(/[,，]\s*$/, '') + ', ' + t : t; $('#pos').value = g.pos; save(); toast('已接在正面后面'); };
+    $('#appendFix').onclick = () => { const t = $('#aiTags').value.trim(); if (!t) return; const g = G(), old=g.pos; g.pos = g.pos.trim() ? g.pos.trim().replace(/[,，]\s*$/, '') + ', ' + t : t; $('#pos').value = g.pos; save(); toast('已接在正面后面', () => { g.pos=old; $('#pos').value=old; save(); }); };
     const L = $('#fixList');
     L.addEventListener('click', e => {
-        const d = e.target.closest('[data-del]'); if (d) { const id = d.dataset.del; A().fixed = A().fixed.filter(f => f.id !== id); save(); renderFix(); renderGen(); toast('已删除'); return; }
+        const sh = e.target.closest('[data-share]'); if (sh) { shareItem('fixed', sh.dataset.share); return; }
+        const d = e.target.closest('[data-del]'); if (d) { const id = d.dataset.del, item = A().fixed.find(f => f.id === id); if (!item) return; const row = putTrash(D(), 'fixed', id, item.n, item); A().fixed = A().fixed.filter(f => f.id !== id); save(); renderFix(); renderGen(); toast('已放进回收站', () => { const old = restoreTrash(D(), row.id); if (!old) return; A().fixed.push(old.value); save(); renderFix(); renderGen(); }); return; }
         const b = e.target.closest('[data-tog]'); if (!b) return; const f = A().fixed.find(x => x.id === b.dataset.tog); f.on = !f.on; b.classList.toggle('on', f.on); b.setAttribute('aria-pressed', f.on); save(); renderGen();
     });
     // 三条线按住拖动排序
@@ -452,7 +470,7 @@ function initFixed() {
 }
 function renderFix() {
     const list = A().fixed;
-    $('#fixList').innerHTML = list.length ? list.map(f => `<div class="frow" data-id="${esc(f.id)}"><button class="tog${f.on ? ' on' : ''}" data-tog="${esc(f.id)}" aria-pressed="${f.on}" aria-label="${esc(f.n)}"><span class="box"></span></button><div style="flex:1"><div>${esc(f.n)}</div><div class="tg">${esc(f.t)}</div></div><span class="hdl" aria-label="按住拖动排序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span><button class="del" data-del="${esc(f.id)}">删除</button></div>`).join('') : '<p class="sub" style="padding:16px 0;margin:0">还没有存下的固定词</p>';
+    $('#fixList').innerHTML = list.length ? list.map(f => `<div class="frow" data-id="${esc(f.id)}"><button class="tog${f.on ? ' on' : ''}" data-tog="${esc(f.id)}" aria-pressed="${f.on}" aria-label="${esc(f.n)}"><span class="box"></span></button><div style="flex:1"><div>${esc(f.n)}</div><div class="tg">${esc(f.t)}</div></div><span class="hdl" aria-label="按住拖动排序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span><button class="tb" data-share="${esc(f.id)}">分享</button><button class="del" data-del="${esc(f.id)}">删除</button></div>`).join('') : '<p class="sub" style="padding:16px 0;margin:0">还没有存下的固定词</p>';
 }
 
 boot();

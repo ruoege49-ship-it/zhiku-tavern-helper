@@ -422,7 +422,7 @@ export function createNaiGate({ sleep = ms => new Promise(r => setTimeout(r, ms)
     return {
         stop() { stopped = true; wake(); },
         resume() { stopped = false; stopping = new Promise(resolve => { wake = resolve; }); },
-        run(fn, { retryServer = true } = {}) {
+        run(fn, { retryServer = true, retryCount = 2 } = {}) {
             const job = queue.then(async () => {
                 for (let attempt = 0; ; attempt++) {
                     if (stopped) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
@@ -431,7 +431,7 @@ export function createNaiGate({ sleep = ms => new Promise(r => setTimeout(r, ms)
                     try { return await fn(); }
                     catch (e) {
                         // 网络错误（没有状态码）不自动重试；429 和 500–504 排队等一会再试，最多 2 次
-                        if (e?.name === 'AbortError' || (e.status !== 429 && !(retryServer && (e.retryable || (e.status >= 500 && e.status <= 504)))) || attempt >= 2) throw e;
+                        if (e?.name === 'AbortError' || (e.status !== 429 && !(retryServer && (e.retryable || (e.status >= 500 && e.status <= 504)))) || attempt >= retryCount) throw e;
                         const seconds = Number(e.retryAfter), date = Date.parse(e.retryAfter);
                         const retry = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Number.isFinite(date) ? Math.max(0, date - now()) : 0;
                         next = now() + Math.max(retry, 5000 * 2 ** attempt); const wait = Math.ceil((next - now()) / 1000);
@@ -476,11 +476,11 @@ export function generate(opts) {
     const s = settings();
     const chars = normalizeNaiChars(opts.chars);
     opts = { ...opts, chars };
-    return gate.run(() => generateRequest(opts)).catch(async error => {
+    return gate.run(() => generateRequest(opts), { retryCount: opts.appRetryManaged ? 0 : 2 }).catch(async error => {
         // 分人物请求连续 5xx：合并人物提示词再试一次（照酒馆版）
         if (error?.name !== 'AbortError' && error?.status >= 500 && error.status <= 504 && chars.length) {
             const merged = { ...opts, positive: [opts.positive, ...chars.map(c => c.prompt)].filter(Boolean).join(', '), negative: [opts.negative, ...chars.map(c => c.uc)].filter(Boolean).join(', '), chars: [] };
-            try { const r = await gate.run(() => generateRequest(merged)); notice('分人物请求连续报错，这张已合并人物提示词生成'); return r; }
+            try { const r = await gate.run(() => generateRequest(merged), { retryCount: opts.appRetryManaged ? 0 : 2 }); notice('分人物请求连续报错，这张已合并人物提示词生成'); return r; }
             catch (next) { throw netError(next); }
         }
         throw netError(error);
