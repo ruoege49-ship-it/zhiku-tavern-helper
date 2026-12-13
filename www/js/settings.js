@@ -172,7 +172,16 @@ function afterDataChange() { applyTheme(); db.setTavernBase(A().tavernUrl); rend
 function tavernCopy() { const { app, ...rest } = D(); return rest; }
 
 const LIB = ['artists', 'groups', 'collections', 'characters', 'outfits', 'vibeGroups', 'charRefGroups', 'blacklist', 'bindings'];
-/** 合并导入：已有的全收进来，同一个 id 的不覆盖，只补上缺的例图 */
+function fillMissing(to, from) {
+    if (!to || !from || typeof to !== 'object' || typeof from !== 'object') return;
+    for (const [key, value] of Object.entries(from)) {
+        if (value == null || ['__proto__', 'prototype', 'constructor'].includes(key)) continue;
+        const old = to[key];
+        if (old == null || old === '' || (Array.isArray(old) && !old.length)) to[key] = structuredClone(value);
+        else if (!Array.isArray(old) && !Array.isArray(value) && typeof old === 'object' && typeof value === 'object') fillMissing(old, value);
+    }
+}
+/** 合并导入：保留本机改过的内容，补齐旧包里有而本机缺的字段和图片。 */
 function mergeData(d, inc) {
     const n = { add: 0, imgs: 0 };
     for (const k of LIB) {
@@ -181,6 +190,7 @@ function mergeData(d, inc) {
             if (['__proto__', 'prototype', 'constructor'].includes(id)) continue;
             if (!to[id]) { to[id] = structuredClone(it); n.add++; continue; }
             if (Array.isArray(it?.images) && Array.isArray(to[id].images)) for (const im of it.images) if (!to[id].images.some(x => x.id === im.id || x.path === im.path)) { to[id].images.push(im); n.imgs++; }
+            fillMissing(to[id], it);
         }
     }
     // 同一位画师两份（id 不同、写法一样）：交给 normalizeData 合并
@@ -188,7 +198,7 @@ function mergeData(d, inc) {
     for (const h of inc.history || []) if (!seenH.has(h.id)) { d.history.push(h); n.imgs++; }
     d.history.sort((a, b) => (b.at || 0) - (a.at || 0));
     for (const [k, v] of Object.entries(inc.templates || {})) d.templates[k] ||= v;
-    const ai = AI.aiCfg(); for (const [k, v] of Object.entries(inc.aiPresets?.list || {})) ai.list[k] ||= v;
+    const ai = AI.aiCfg(); for (const field of ['list', 'fn', 'markOn']) for (const [k, v] of Object.entries(inc.aiPresets?.[field] || {})) ai[field][k] ||= v;
     const o = d.options ||= {}; for (const [k, v] of Object.entries(inc.options || {})) if (!(k in o)) o[k] = v;
     if (Array.isArray(inc.options?.apis)) { o.apis ||= []; for (const a of inc.options.apis) if (!o.apis.some(x => x.id === a.id)) o.apis.push(a); }
     for (const [k, v] of Object.entries(inc)) if (!(k in d)) d[k] = v; // 不认识的字段原样留着
@@ -269,12 +279,19 @@ async function unzip(u8) {
 async function exportZip() {
     toast('在打包…');
     const d = D(), paths = new Set();
-    for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) paths.add(i.path);
-    for (const h of d.history) paths.add(h.url);
-    if (A().ref?.path) paths.add(A().ref.path);
+    // 角色、衣服、参考图等也在完整数据里；只收画师和历史会留下打不开的图片路径。
+    walkAppImagePaths(d, p => paths.add(p));
     const files = [{ name: 'data.json', data: new TextEncoder().encode(JSON.stringify({ app: 'zhiku-app', version: VERSION, exportedAt: new Date().toISOString(), data: d })) }];
-    for (const p of paths) { if (!String(p).startsWith('app:')) continue; try { const u = await db.imageDataUrl(p); const b = atob(u.split(',')[1]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); files.push({ name: 'images/' + p.slice(4) + '.png', data: a }); } catch { /* 图丢了就跳过 */ } }
+    for (const p of paths) { try { const u = await db.imageDataUrl(p); const b = atob(u.split(',')[1]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); files.push({ name: 'images/' + p.slice(4) + '.bin', data: a }); } catch { /* 图丢了就跳过 */ } }
     await saveFile(`智库_${new Date().toISOString().slice(0, 10)}.zip`, zip(files));
+}
+function walkAppImagePaths(value, visit, seen = new WeakSet()) {
+    if (!value || typeof value !== 'object' || seen.has(value)) return;
+    seen.add(value);
+    for (const [key, child] of Object.entries(value)) {
+        if (typeof child === 'string' && /^app:[A-Za-z0-9_-]+$/.test(child)) visit(child, value, key);
+        else if (child && typeof child === 'object') walkAppImagePaths(child, visit, seen);
+    }
 }
 async function importZip(f) {
     const all = await unzip(new Uint8Array(await f.arrayBuffer()));
@@ -283,10 +300,9 @@ async function importZip(f) {
     await db.backup(D(), '导入前');
     // 包里的图换成这台设备上的新路径
     const map = {};
-    for (const [name, data] of Object.entries(all)) { const m = /^images\/([^/]+)\.png$/.exec(name); if (!m || !data) continue; const b64 = btoa(Array.from(data, c => String.fromCharCode(c)).join('')); map['app:' + m[1]] = (await db.putImage('data:image/png;base64,' + b64)).path; }
+    for (const [name, data] of Object.entries(all)) { const m = /^images\/([^/]+)\.(?:png|bin)$/.exec(name); if (!m || !data) continue; const mime = data[0] === 0x89 && data[1] === 0x50 ? 'image/png' : data[0] === 0xff && data[1] === 0xd8 ? 'image/jpeg' : data[0] === 0x52 && data[1] === 0x49 ? 'image/webp' : 'application/octet-stream'; map['app:' + m[1]] = (await db.putImage(new Blob([data], { type: mime }))).path; }
     const re = p => map[p] || p;
-    for (const k of ['groups', 'artists']) for (const it of Object.values(inc[k] || {})) { for (const i of it.images || []) i.path = re(i.path); if (it.cover) it.cover = re(it.cover); }
-    for (const h of inc.history || []) { h.url = re(h.url); h.thumb = re(h.thumb); }
+    walkAppImagePaths(inc, (p, parent, key) => { parent[key] = re(p); });
     const r = mergeData(D(), M.normalizeData(structuredClone(inc)));
     if (inc.app && !D().app?.nai?.naiKey) D().app = { ...inc.app, ...D().app, nai: { ...(inc.app.nai || {}), ...(D().app?.nai || {}) } };
     S.data = { ...D(), ...M.normalizeData(structuredClone(D())), app: D().app };

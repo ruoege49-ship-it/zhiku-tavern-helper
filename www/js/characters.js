@@ -31,18 +31,26 @@ function charCards() {
     return sections.map(g=>`<div class="char-group"><h2>${esc(g.name)}</h2><div class="char-subgrid">${g.items.map(tile).join('')}</div></div>`).join('');
 }
 function outfitCards() {
-    const list = A().charView === 'list';
-    const q=$('#charQ').value.trim().toLowerCase(), outfits=Object.values(O()).filter(o=>!q||[o.name,...(o.tags||[]).map(t=>t.en||t)].join(' ').toLowerCase().includes(q));
-    return outfits.length ? outfits.map(o => {
+    const q=$('#charQ').value.trim().toLowerCase(), filter=A().wardrobeFilter||'all';
+    const outfits=Object.values(O()).filter(o=>{
+        const accessory=(o.tags||[]).some(t=>/accessor|jewel|necklace|earring|bracelet|hair ornament|配饰|饰品/i.test(String(t.en||t)))||/配饰|饰品|项链|耳环|手链/.test(o.name||'');
+        const worn=Object.values(C()).some(c=>(c.outfits||[]).some(x=>x.id===o.id));
+        return (!q||[o.name,...(o.tags||[]).map(t=>t.en||t)].join(' ').toLowerCase().includes(q))&&(filter==='accessory'?accessory:filter==='unworn'?!worn:!accessory);
+    });
+    return outfits.length ? outfits.map((o,i) => {
         const wearers = Object.values(C()).filter(c => (c.outfits || []).some(x => x.id === o.id)).map(c => c.name);
-        return `<button class="char-tile${list ? ' list-mode' : ''}" data-outfit-id="${esc(o.id)}"><i class="char-thumb" data-image="${esc(o.image || '')}">衣</i><span class="char-tile-copy"><b>${esc(o.name || '未命名')}</b><small>${esc(wearers.join('、') || '没人穿')}</small></span></button>`;
-    }).join('') : '<div class="empty"><p>衣柜还是空的</p><button class="pbtn" id="outfitEmptyNew">新建衣服</button></div>';
+        return `<button class="wardrobe-tile" data-outfit-id="${esc(o.id)}"><i class="wardrobe-photo" data-image="${esc(o.image || '')}" style="--ratio:${i%3===1?'4/5':'3/4'}">${o.image?'':'衣'}</i><span class="wardrobe-copy"><b>${esc(o.name || '未命名')}</b><small>${esc(wearers.join('　') || '没人穿')}</small></span></button>`;
+    }).join('') : '<div class="empty"><p>这里还没有衣服</p><button class="pbtn" id="outfitEmptyNew">新建衣服</button></div>';
 }
 export function renderCharacters() {
+    const wardrobe=section==='outfits';
     $('#charTabs [data-t=characters]').textContent='角色 '+Object.keys(C()).length;
     $('#charTabs [data-t=outfits]').textContent='衣柜 '+Object.keys(O()).length;
-    $('#charList').className = 'char-list ' + (A().charView === 'list' ? 'as-list' : 'as-grid');
-    $('#charList').innerHTML = section === 'characters' ? charCards() : outfitCards();
+    $('#charQ').placeholder=wardrobe?'衣服、配饰、标签':'名字、别名、原作名';
+    $('#charNew').hidden=wardrobe; $('#wardrobeImport').hidden=!wardrobe; $('#charView').hidden=wardrobe; $('#wardrobeFilters').hidden=!wardrobe;
+    for(const b of $('#wardrobeFilters').querySelectorAll('button'))b.classList.toggle('on',b.dataset.filter===(A().wardrobeFilter||'all'));
+    $('#charList').className = 'char-list ' + (wardrobe?'as-wardrobe':A().charView === 'list' ? 'as-list' : 'as-grid');
+    $('#charList').innerHTML = wardrobe ? outfitCards() : charCards();
     for(const b of $('#charView').querySelectorAll('[data-v]'))b.classList.toggle('on',b.dataset.v===(A().charView||'grid'));
     paintImages($('#charList'));
 }
@@ -98,6 +106,26 @@ function renderOutfitDetail(id) {
 export function initCharacters() {
     onTab.char=renderCharacters; onPage.charDetail=renderCharDetail; onPage.outfitDetail=renderOutfitDetail;
     seg($('#charTabs'),v=>{section=v;renderCharacters();});
+    $('#wardrobeFilters').onclick=e=>{const b=e.target.closest('[data-filter]');if(!b)return;A().wardrobeFilter=b.dataset.filter;save();renderCharacters();};
+    $('#wardrobeImport').onclick=()=>$('#wardrobeFiles').click();
+    $('#wardrobeFiles').onchange=async e=>{
+        const files=[...e.target.files];e.target.value='';let count=0, imported=[];
+        for(const file of files){
+            try{const im=await db.putImage(file);const id=M.uid('o_');O()[id]={id,name:file.name.replace(/\.[^.]+$/,'').slice(0,40)||'新衣服',tags:[],image:im.path,createdAt:Date.now()};imported.push({id,path:im.path});count++;}
+            catch(er){toast(errText(er));}
+        }
+        if(count){await save({flush:true});renderCharacters();toast(`已导入 ${count} 张衣服图片`);}
+        if(!AI.currentApi()?.url)return;
+        let tagged=0;
+        for(const {id,path} of imported){
+            try{
+                const raw=await AI.askVision('识别图片里的衣服和配饰，写成英文 Danbooru 标签并给出中文。只输出 JSON：{"tags":[{"en":"English tag","zh":"中文"}]}。不要人物外貌和背景。','识别这件衣服',await db.imageDataUrl(path),{fn:'vision',maxTokens:3000});
+                const tags=AI.pickJson(raw).tags;
+                if(Array.isArray(tags)&&O()[id]){O()[id].tags=tags.filter(t=>t?.en).map(t=>({en:String(t.en),zh:String(t.zh||'')}));tagged++;}
+            }catch(er){toast(`图片已保存，AI 识别失败：${errText(er)}`);}
+        }
+        if(tagged){await save({flush:true});renderCharacters();toast(`已识别 ${tagged} 件衣服`);}
+    };
     $('#charView').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;A().charView=b.dataset.v;save();renderCharacters();};
     $('#charQ').oninput=renderCharacters;
     const add=async()=>{
