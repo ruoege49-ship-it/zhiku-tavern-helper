@@ -23,13 +23,19 @@ export function initSettings() {
 }
 function renderSettings() {
     const s = NA(), api = AI.currentApi();
+    const icons = {
+        nai: '<path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20zM14 7l3 3"/>',
+        preset: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+        data: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+        theme: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="9" r="1"/><circle cx="14" cy="7" r="1"/><circle cx="17" cy="12" r="1"/><path d="M12 21c-1-2 0-4 2-4h1"/>'
+    };
     const rows = [
         ['nai', 'NovelAI', (s.naiMode === 'site' ? '第三方站点' : String(s.naiKey || '').trim() ? '已填 key' : '还没填 key') + '　' + modelShort(s.novelaimode || N.DEFAULTS.novelaimode)],
         ['preset', 'AI 预设', api ? `${api.name || '接口'}　${api.model || '没选模型'}` : '还没加接口'],
         ['data', '数据', ''],
         ['theme', '外观', { light: '浅色', dark: '夜间' }[A().theme] || '跟着系统'],
     ];
-    $('#setList').innerHTML = rows.map(([k, t, v]) => `<button class="srow" data-go="${k}"><span style="flex:1">${t}</span><span class="v">${esc(v)}</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`).join('') + `<div class="srow" style="cursor:default"><span style="flex:1">版本</span><span class="v">${VERSION}</span></div>`;
+    $('#setList').innerHTML = rows.map(([k, t, v]) => `<button class="srow" data-go="${k}"><svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true">${icons[k]}</svg><span class="settings-label">${t}</span><span class="v">${esc(v)}</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`).join('');
 }
 const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI Diffusion ', 'NAI ');
 
