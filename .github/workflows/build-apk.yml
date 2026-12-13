@@ -73,7 +73,7 @@ jobs:
         run: |
           APK=zhiku-app-$(node -p "require('./package.json').version").apk
           $ANDROID_HOME/build-tools/34.0.0/aapt dump badging "$APK" | grep "package: name='com.iflove.zhiku' versionCode='2' versionName='0.2.0'"
-          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | grep -i 'c659a30e5ae8f9d9e8e5eeaa5cd79edbefcc4b278652209bc46f5e362fbad153'
+          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | tee signer.txt | grep -i 'c659a30e5ae8f99de8e5eeaa5cd79edbefcc4b278652209bc46f5e362fbad153'
 
       - uses: actions/upload-artifact@v4
         with:
