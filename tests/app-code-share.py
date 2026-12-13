@@ -21,7 +21,13 @@ with sync_playwright() as p:
       const p=x.getImageData(0,0,c.width,c.height);return globalThis.jsQR(p.data,c.width,c.height)?.data || '';
     }''',result['code'])
     assert qr==result['code']
-    page.evaluate('''async()=>{const m=await import('/js/code-share.js');m.shareItem('group','notfound');}''')
+    page.evaluate('''async()=>{const u=await import('/js/ui.js');const m=await import('/js/code-share.js');const r=u.M.createFromString(u.D(),{name:'分享测试',text:'artist:foo,artist:bar',forceGroup:true});m.shareItem('group',r.id);}''')
+    page.locator('#codeTabs [data-kind="qr"]').click()
+    page.wait_for_timeout(500)
+    assert page.locator('#codeQr img').count()==1,page.locator('#codeNote').inner_text()
+    page.locator('#codeTabs [data-kind="card"]').click()
+    page.wait_for_timeout(500)
+    assert page.locator('#codeCard').evaluate('(x)=>x.width>0')
     assert not errors,errors
     print('app-code-share ok')
     browser.close()

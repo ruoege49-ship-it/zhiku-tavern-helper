@@ -34,7 +34,7 @@ export function openEditor(id) {
     setTimeout(() => box().focus(), 100);
 }
 function renderSnippets() {
-    $('#snippetList').innerHTML = (A().snippets || []).map((x, i) => `<button class="snippet" data-snippet="${i}"><b>${esc(x.name)}</b><small>${esc(x.text)}</small></button>`).join('') || '<p class="empty">还没有片段</p>';
+    $('#snippetList').innerHTML = (A().snippets || []).map((x, i) => `<button class="snippet" data-snippet="${i}"><b>${esc(x.name)}</b><small>${esc(x.text)}</small><span class="snippet-handle" aria-label="拖动排序"><svg viewBox="0 0 24 24"><path d="M6 7h12M6 12h12M6 17h12"/></svg></span></button>`).join('') || '<p class="empty">还没有片段</p>';
 }
 export function initEditor() {
     onPage.textEditor = () => { renderSnippets(); updateButtons(); };
@@ -49,19 +49,24 @@ export function initEditor() {
         (A().snippets ||= []).push({ id:Date.now().toString(36), name, text:t }); save(); renderSnippets(); toast('已存片段');
     };
     $('#snippetList').onclick = e => {
+        if(e.target.closest('.snippet-handle'))return;
         const b = e.target.closest('[data-snippet]'); if (!b) return;
         const t = A().snippets[+b.dataset.snippet]?.text; if (!t) return;
         const el = box(), start = el.selectionStart, end = el.selectionEnd;
         checkpoint(); el.setRangeText(t, start, end, 'end'); sync(el.value); checkpoint(); el.focus(); toast('已插入片段');
     };
-    longPress($('#snippetList'), '[data-snippet]', async (_, b) => {
+    longPress($('#snippetList'), '[data-snippet]', async (e, b) => {
+        if(e.target.closest('.snippet-handle'))return;
         const i = +b.dataset.snippet, x = A().snippets[i]; if (!x) return;
-        const a = await menu(x.name, [{t:'改名'}, {t:'改内容'}, {t:'前移'}, {t:'后移'}, {t:'分享口令'}, {t:'删除'}]);
+        const a = await menu(x.name, [{t:'改名'}, {t:'改内容'}, {t:'分享口令'}, {t:'删除'}]);
         if (a === 0 || a === 1) { const v = await ask({ title:a === 0 ? '改名' : '改内容', input:a === 0 ? x.name : x.text, ok:'保存' }); if (v != null) x[a === 0 ? 'name' : 'text'] = v; }
-        if (a === 2 && i > 0) [A().snippets[i-1], A().snippets[i]] = [x, A().snippets[i-1]];
-        if (a === 3 && i < A().snippets.length - 1) [A().snippets[i+1], A().snippets[i]] = [x, A().snippets[i+1]];
-        if (a === 4) { shareItem('snippet',x.id); return; }
-        if (a === 5) A().snippets.splice(i, 1);
+        if (a === 2) { shareItem('snippet',x.id); return; }
+        if (a === 3) A().snippets.splice(i, 1);
         save(); renderSnippets();
     });
+    const list=$('#snippetList');let dragging=null;
+    list.addEventListener('pointerdown',e=>{const h=e.target.closest('.snippet-handle');if(!h)return;dragging=h.closest('.snippet');dragging.classList.add('dragging');h.setPointerCapture(e.pointerId);});
+    list.addEventListener('pointermove',e=>{if(!dragging)return;const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('.snippet');if(over&&over!==dragging&&over.parentElement===list){const nodes=[...list.children],i=nodes.indexOf(dragging),j=nodes.indexOf(over);list.insertBefore(dragging,i<j?over.nextSibling:over);}});
+    const finishDrag=()=>{if(!dragging)return;dragging.classList.remove('dragging');const old=A().snippets;A().snippets=[...list.querySelectorAll('[data-snippet]')].map(el=>old[+el.dataset.snippet]);dragging=null;save();renderSnippets();};
+    list.addEventListener('pointerup',finishDrag);list.addEventListener('pointercancel',finishDrag);
 }
