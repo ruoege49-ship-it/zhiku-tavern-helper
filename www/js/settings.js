@@ -10,6 +10,7 @@ export function naiCfg() { const a = A(); a.nai ||= {}; const o = { ...N.DEFAULT
 const NA = () => (A().nai ||= {});
 
 export function initSettings() {
+    document.addEventListener('zk-import-data', openDataImport);
     onPage.settings = renderSettings; onPage['settings:back'] = renderSettings;
     onPage.nai = renderNai; onPage.preset = renderPreset; onPage['preset:back'] = renderPreset;
     onPage.pedit = id => renderPedit(id); onPage.apiEdit = id => renderApiEdit(id); onPage.data = renderData;
@@ -137,6 +138,11 @@ function renderApiEdit(id) {
 }
 
 // ═════ 数据 ═════
+export function openDataImport() {
+    const input=document.createElement('input');input.type='file';input.accept='.json,.zip,application/json,application/zip';input.multiple=true;input.style.display='none';document.body.append(input);
+    input.onchange=async()=>{const files=[...input.files];input.remove();for(const file of files)await importFile(file);};
+    input.click();
+}
 async function renderData() {
     const d = D(), bs = await db.listBackups(), use = await db.usage();
     $('#dataBody').innerHTML = `

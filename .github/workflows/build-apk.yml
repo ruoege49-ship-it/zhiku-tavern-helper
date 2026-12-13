@@ -51,8 +51,12 @@ jobs:
 
       - name: 用固定签名（以后更新可以直接覆盖安装，数据不会丢）
         run: |
-          mkdir -p ~/.android
-          cp signing/debug.keystore ~/.android/debug.keystore
+          cat >> android/app/build.gradle <<'EOF'
+          android.signingConfigs.debug.storeFile = file('../../signing/debug.keystore')
+          android.signingConfigs.debug.storePassword = 'android'
+          android.signingConfigs.debug.keyAlias = 'androiddebugkey'
+          android.signingConfigs.debug.keyPassword = 'android'
+          EOF
 
       - name: 编译 APK
         working-directory: android
@@ -62,6 +66,12 @@ jobs:
 
       - name: 改个带版本号的名字
         run: cp android/app/build/outputs/apk/debug/app-debug.apk zhiku-app-$(node -p "require('./package.json').version").apk
+
+      - name: 校验包名版本和旧版签名
+        run: |
+          APK=zhiku-app-$(node -p "require('./package.json').version").apk
+          $ANDROID_HOME/build-tools/34.0.0/aapt dump badging "$APK" | grep "package: name='com.iflove.zhiku' versionCode='2' versionName='0.2.0'"
+          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | grep -i 'c659a30e5ae8f9d9e8e5eeaa5cd79edbefcc4b278652209bc46f5e362fbad153'
 
       - uses: actions/upload-artifact@v4
         with:

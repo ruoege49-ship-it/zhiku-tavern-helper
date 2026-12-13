@@ -7,6 +7,7 @@ import { initLib, renderLib, setActive } from './lib.js';
 import { initCharacters } from './characters.js';
 import { initDraw } from './draw.js';
 import { initShare } from './share.js';
+import { initComic } from './comic.js';
 import { initSettings, naiCfg, zip } from './settings.js';
 
 export const VERSION = '0.2.0';
@@ -29,7 +30,7 @@ async function boot() {
     db.setTavernBase(a.tavernUrl);
     AI.configureAi({ getData: D, save });
     N.configureNai({ getSettings: naiCfg, onNotice: m => toast(m), getComic: () => D().options });
-    initNav(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initCharacters(); initDraw(); initShare();
+    initNav(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initCharacters(); initDraw(); initShare(); initComic();
     renderGen(); showHero();
     if (!raw) save({ flush: true });
 }

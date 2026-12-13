@@ -16,23 +16,34 @@ async function paintImages(root) {
     }
 }
 function charCards() {
-    const chars = Object.values(C());
-    const pins = new Set(A().castPins || []);
-    chars.sort((a,b) => (pins.has(b.key) - pins.has(a.key)) || ((A().castRecent || []).indexOf(a.key) - (A().castRecent || []).indexOf(b.key)) || a.name.localeCompare(b.name));
+    const q=$('#charQ').value.trim().toLowerCase();
+    const chars = Object.values(C()).filter(c=>!q||[c.name,c.work,...(c.aliases||[])].join(' ').toLowerCase().includes(q));
     const list = A().charView === 'list';
-    return chars.length ? chars.map(c => `<button class="char-tile${list ? ' list-mode' : ''}" data-char-id="${esc(c.key)}"><i class="char-thumb" data-image="${esc(charImage(c) || '')}">${esc((c.name || '?').slice(0,1))}</i><span class="char-tile-copy"><b>${esc(c.name || '未命名')}</b><small>${esc(c.work || genderName(genderOf(c)))}${pins.has(c.key) ? '　置顶' : ''}</small></span></button>`).join('') : '<div class="empty"><p>还没有角色</p><button class="pbtn" id="charEmptyNew">新建角色</button></div>';
+    if(!chars.length)return '<div class="empty"><p>还没有角色</p><button class="pbtn" id="charEmptyNew">新建角色</button></div>';
+    const used=new Set(), sections=[];
+    const add=(name,items)=>{items=items.filter(c=>!used.has(c.key));if(!items.length)return;items.forEach(c=>used.add(c.key));sections.push({name,items});};
+    add('置顶',(A().castPins||[]).map(k=>chars.find(c=>c.key===k)).filter(Boolean));
+    add('最近用过',(A().castRecent||[]).map(k=>chars.find(c=>c.key===k)).filter(Boolean));
+    add('同人',chars.filter(c=>c.canonOn||c.canonTag));
+    for(const name of [...new Set(chars.map(c=>c.cardName).filter(Boolean))])add(name,chars.filter(c=>c.cardName===name));
+    add('自建',chars);
+    const tile=c=>`<button class="char-tile${list ? ' list-mode' : ''}" data-char-id="${esc(c.key)}"><i class="char-thumb" data-image="${esc(charImage(c) || '')}">${esc((c.name || '?').slice(0,1))}</i><span class="char-tile-copy"><b>${esc(c.name || '未命名')}</b><small>${esc(c.work || genderName(genderOf(c)))}</small></span></button>`;
+    return sections.map(g=>`<div class="char-group"><h2>${esc(g.name)}</h2><div class="char-subgrid">${g.items.map(tile).join('')}</div></div>`).join('');
 }
 function outfitCards() {
     const list = A().charView === 'list';
-    return Object.values(O()).length ? Object.values(O()).map(o => {
+    const q=$('#charQ').value.trim().toLowerCase(), outfits=Object.values(O()).filter(o=>!q||[o.name,...(o.tags||[]).map(t=>t.en||t)].join(' ').toLowerCase().includes(q));
+    return outfits.length ? outfits.map(o => {
         const wearers = Object.values(C()).filter(c => (c.outfits || []).some(x => x.id === o.id)).map(c => c.name);
         return `<button class="char-tile${list ? ' list-mode' : ''}" data-outfit-id="${esc(o.id)}"><i class="char-thumb" data-image="${esc(o.image || '')}">衣</i><span class="char-tile-copy"><b>${esc(o.name || '未命名')}</b><small>${esc(wearers.join('、') || '没人穿')}</small></span></button>`;
     }).join('') : '<div class="empty"><p>衣柜还是空的</p><button class="pbtn" id="outfitEmptyNew">新建衣服</button></div>';
 }
 export function renderCharacters() {
+    $('#charTabs [data-t=characters]').textContent='角色 '+Object.keys(C()).length;
+    $('#charTabs [data-t=outfits]').textContent='衣柜 '+Object.keys(O()).length;
     $('#charList').className = 'char-list ' + (A().charView === 'list' ? 'as-list' : 'as-grid');
     $('#charList').innerHTML = section === 'characters' ? charCards() : outfitCards();
-    $('#charViewN').textContent = A().charView === 'list' ? '列表' : '方格';
+    for(const b of $('#charView').querySelectorAll('[data-v]'))b.classList.toggle('on',b.dataset.v===(A().charView||'grid'));
     paintImages($('#charList'));
 }
 function createChar(name) {
@@ -87,7 +98,8 @@ function renderOutfitDetail(id) {
 export function initCharacters() {
     onTab.char=renderCharacters; onPage.charDetail=renderCharDetail; onPage.outfitDetail=renderOutfitDetail;
     seg($('#charTabs'),v=>{section=v;renderCharacters();});
-    $('#charView').onclick=()=>{A().charView=A().charView==='list'?'grid':'list';save();renderCharacters();};
+    $('#charView').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;A().charView=b.dataset.v;save();renderCharacters();};
+    $('#charQ').oninput=renderCharacters;
     const add=async()=>{
         if(section==='characters'){
             const v=await menu('加入角色',[{t:'新建角色'},{t:'导入角色卡文件'}]);

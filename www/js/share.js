@@ -11,8 +11,7 @@ async function api(path, method='GET', data) {
 const image = p => p.images?.[0] ? base()+(p.images[0].thumb||p.images[0].url) : '';
 function cards() {
     const blocked = new Set(A().shareBlocked||[]);
-    $('#shareGrid').innerHTML = posts.filter(p=>!blocked.has(p.nickname)).map(p=>`<button class="share-card" data-id="${esc(p.id)}"><i data-img="${esc(image(p))}"></i><b>${esc(p.name)}</b><small>${esc(p.nickname||'匿名')}　收了 ${p.copies||0} 次</small>${p.tags?.includes('剧透')?'<span class="share-spoiler">剧透　点开看</span>':''}</button>`).join('') || '<p class="empty-line">这里还没有内容</p>';
-    for(const i of $('#shareGrid').querySelectorAll('[data-img]')) if(i.dataset.img)i.style.backgroundImage=`url("${i.dataset.img}")`;
+    $('#shareGrid').innerHTML = posts.filter(p=>!blocked.has(p.nickname)).map(p=>`<button class="share-card" data-id="${esc(p.id)}"><span class="share-cover">${image(p)?`<img src="${esc(image(p))}" alt="" loading="lazy">`:'<i></i>'}${p.tags?.includes('剧透')?'<span class="share-spoiler">剧透　点开看</span>':''}</span><b>${esc(p.name)}</b><small>${esc(p.nickname||'匿名')}　收了 ${p.copies||0} 次</small></button>`).join('') || '<p class="empty-line">这里还没有内容</p>';
     $('#shareMore').hidden = offset >= total;
 }
 async function load(reset=false) {
@@ -37,8 +36,9 @@ export function initShare(){
     onTab.share=()=>load(true);
     $('#shareKind').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b)return;kind=b.dataset.kind;for(const x of $('#shareKind').children)x.classList.toggle('on',x===b);load(true);};
     let timer;$('#shareQ').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>load(true),350);};
-    $('#shareSort').onclick=()=>{sort=sort==='new'?'hot':'new';$('#shareSort').textContent=sort==='new'?'最新':'收的人多';load(true);};
-    $('#shareNsfw').onclick=()=>{nsfw=!nsfw;$('#shareNsfw').textContent=nsfw?'NSFW 开':'NSFW 关';load(true);};
+    const setSort=v=>{sort=v;$('#shareSort').classList.toggle('on',v==='new');$('#shareHot').classList.toggle('on',v==='hot');load(true);};
+    $('#shareSort').onclick=()=>setSort('new');$('#shareHot').onclick=()=>setSort('hot');
+    $('#shareNsfw').onclick=()=>{nsfw=!nsfw;$('#shareNsfw .box').classList.toggle('on',nsfw);load(true);};
     $('#shareMore').onclick=()=>load();
     $('#shareGrid').onclick=e=>{const b=e.target.closest('[data-id]');if(b)push('shareItem',b.dataset.id);};
     onPage.shareItem=id=>{current=posts.find(x=>x.id===id);if(!current)return;$('#shareItemTitle').textContent=current.name;

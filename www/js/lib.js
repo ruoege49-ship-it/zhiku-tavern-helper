@@ -29,8 +29,10 @@ function counts() {
 }
 export function renderLib() {
     counts(); list = itemsFor(); shown = 0; hA = hB = 0; gen++; loading = false;
+    $('#lib .cols').classList.toggle('list-mode', A().libView === 'list');
+    $('#libView').setAttribute('aria-label',A().libView === 'list' ? '切换大图视图' : '切换列表视图');
     $('#colA').innerHTML = ''; $('#colB').innerHTML = '';
-    $('#libMore').textContent = list.length ? '' : (q ? '没找到「' + q + '」' : kind === 'fav' ? '长按画师串可以收藏' : '画师库还是空的，点右上角 + 新建，或者到设置 → 数据导入');
+    $('#libMore').textContent = list.length ? '' : (q ? '没找到「' + q + '」' : kind === 'fav' ? '还没有收藏' : '画师库还是空的');
     more();
 }
 async function more() {
@@ -45,7 +47,7 @@ async function more() {
     }));
     if (my !== gen) return;
     shown += part.length;
-    let A = '', B = '';
+    let left = '', right = '';
     for (const { x, r, cov, t } of rows) {
         const ratio = t?.w && t?.h ? t.h / t.w : 1.33;
         const cur = M.sameRef(r, d.active), s = sel.has(x.type + ':' + x.id);
@@ -53,9 +55,9 @@ async function more() {
         const ph = t?.url ? `<span class="ph" style="aspect-ratio:${(1 / ratio).toFixed(4)}"><img src="${t.url}" alt="" loading="lazy"></span>` : `<span class="ph noimg">${cov ? '例图在酒馆里' : '没有例图'}</span>`;
         const html = `<button class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${s ? '<span class="tick">✓</span>' : ''}<b>${esc(nameOf(d, r))}</b><small>${esc(sub)}</small></button>`;
         const h = ratio * 170 + 64 + Math.ceil(nameOf(d, r).length / 9) * 20;
-        if (hA <= hB) { A += html; hA += h; } else { B += html; hB += h; }
+        if (A().libView === 'list' || hA <= hB) { left += html; hA += h; } else { right += html; hB += h; }
     }
-    $('#colA').insertAdjacentHTML('beforeend', A); $('#colB').insertAdjacentHTML('beforeend', B);
+    $('#colA').insertAdjacentHTML('beforeend', left); $('#colB').insertAdjacentHTML('beforeend', right);
     loading = false;
     // 还没填满一屏就接着加载
     const m = $('#libMore').getBoundingClientRect(); if (m.top < innerHeight + 600) more();
@@ -67,6 +69,8 @@ function toggleSel(b, on) { const k = b.dataset.t + ':' + b.dataset.id; if (on ?
 function endSel() { selecting = false; sel.clear(); $$('#lib .art.sel').forEach(b => { b.classList.remove('sel'); b.querySelector('.tick')?.remove(); }); selUi(); }
 
 export function initLib() {
+    $('#libImport').onclick=()=>document.dispatchEvent(new Event('zk-import-data'));
+    $('#libView').onclick = () => { A().libView = A().libView === 'list' ? 'grid' : 'list'; save(); renderLib(); };
     onTab.lib = () => { if (!list.length || $('#colA').children.length === 0) renderLib(); };
     $('#libQ').addEventListener('input', () => { q = $('#libQ').value.trim(); renderLib(); });
     $('#libTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $$('#libTabs button').forEach(x => x.classList.toggle('on', x === b)); kind = b.dataset.t; endSel(); renderLib(); $('#libScroll').scrollTop = 0; });
