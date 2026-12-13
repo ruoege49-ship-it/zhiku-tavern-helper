@@ -18,7 +18,7 @@ function restore(url) {
 const wordCounts = () => A().drawWords ||= {};
 function shortcuts() {
     const common = Object.entries(wordCounts()).sort((a,b) => b[1] - a[1]).slice(0, 5).map(x => x[0]);
-    $('#drawQuick').innerHTML = (common.length ? common : ['雨夜','逆光','俯拍','特写','全身']).map(w => `<button type="button">${w}</button>`).join('');
+    $('#drawQuick').innerHTML = (common.length ? common : ['雨夜','逆光','俯拍','特写','全身']).map(w => `<button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${w}</button>`).join('');
 }
 function resizeCanvas() {
     const [w,h] = sizeOf(); if (canvas.width === w && canvas.height === h) return;
@@ -60,7 +60,7 @@ export function initDraw() {
     $('#drawUse').onclick = async () => { try { const im = preview ? {path:preview.path} : await db.putImage(snapshot()); A().ref = { path: im.path, strength: Number($('#drawStrength').value)/100 }; save(); back(); renderGen(); toast('已带回生图'); } catch(e) { toast(errText(e)); } };
     $('#drawGenerate').onclick = async () => {
         if (working) { N.stopQueue(); return; }
-        working = true; const button = $('#drawGenerate'); button.textContent = '停止';
+        working = true; const button = $('#drawGenerate'); button.querySelector('span').textContent = '停止';
         try {
             const s = A().nai || {}; if (s.naiMode !== 'site' && !s.naiKey) throw new Error('先到设置填写 NovelAI key');
             const [w,h] = sizeOf(), scale = 640 / Math.max(w,h), pw = Math.max(64,Math.round(w*scale/64)*64), ph = Math.max(64,Math.round(h*scale/64)*64);
@@ -75,7 +75,7 @@ export function initDraw() {
             $('#drawPreview span').textContent = '第 ' + (A().drawPreviewCount = (A().drawPreviewCount||0)+1) + ' 张';
             toast('已生成预览');
         } catch(e) { if(e?.name !== 'AbortError') toast(errText(e)); }
-        finally { S.naiOver=null; working=false; button.textContent='生图'; }
+        finally { S.naiOver=null; working=false; button.querySelector('span').textContent='生图'; }
     };
     $('#drawPreview').onclick = () => { if (!preview) return; $('#drawPreview').classList.toggle('large'); };
 }

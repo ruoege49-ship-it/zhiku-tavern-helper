@@ -20,7 +20,7 @@
   <div class="scroll gen-scroll">
     <button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty">写好画什么，点下面的生成</span><span id="heroMore" class="hero-more" hidden></span></button>
     <div class="card pc">
-      <div class="rowb"><label for="pos" class="sub sm">画什么</label><button class="tb" id="toTags">AI 写成标签</button></div>
+      <div class="rowb"><label for="pos" class="sub sm">画什么</label><button class="tb" id="toTags"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg><span>AI 写成标签</span></button></div>
       <textarea id="pos" class="line" rows="2" placeholder="中文英文都行"></textarea>
       <div class="ents">
         <button class="ent" data-sheet="cast"><small>角色</small><span id="entCast"></span></button>
@@ -103,7 +103,7 @@
     <div class="card qfs" id="qfs"></div>
     <div class="sec"><h2>每个功能用哪个</h2></div>
     <div class="card list" id="fnList"></div>
-    <div class="sec"><h2>接口</h2><button class="tb" id="apiAdd">加一个接口</button></div>
+    <div class="sec"><h2>接口</h2><button class="tb" id="apiAdd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>加一个接口</button></div>
     <div class="card list" id="apiList"></div>
   </div>
 </section>
@@ -132,15 +132,15 @@
 </section>
 
 <section class="page" id="history" aria-label="历史">
-  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>历史</h1><button class="tb" id="hisView" aria-label="切换每行张数"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="hisViewN">3 列</span></button><button class="tb" id="hisAll">全选</button></div>
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>历史</h1><button class="tb" id="hisView" aria-label="切换每行张数"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span id="hisViewN">3 列</span></button><button class="tb" id="hisAll"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg>全选</button></div>
   <div class="scroll" id="hisScroll"><div id="hisGrid" class="hisgrid"></div><div id="hisMore" class="more"></div></div>
   <div class="history-actions" id="hisActions" hidden><span id="hisN">选了 0 张</span><button class="tb" data-hact="album">存相册</button><button class="tb" data-hact="export">导出</button><button class="tb danger" data-hact="delete">删除</button></div>
 </section>
 <section class="page" id="draw" aria-label="手画参考图">
-  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>手画参考图</h1><button class="tb pad" id="drawUse" style="margin-left:auto">用这张</button></div>
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>手画参考图</h1><button class="tb pad" id="drawUse" style="margin-left:auto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>用这张</button></div>
   <div class="scroll draw-scroll"><div class="draw-settings"><button class="srow" id="drawFold">画面描述　展开</button><div id="drawOptions" hidden><textarea class="line" id="drawText" rows="2" placeholder="描述画面"></textarea><div class="draw-quick" id="drawQuick"></div><label>跟草图 <input type="range" id="drawStrength" min="35" max="90" value="65"></label><label>粗细 <input type="range" id="drawWidth" min="2" max="32" value="5"></label></div></div>
   <div class="draw-paper"><canvas id="drawCanvas" width="832" height="1216"></canvas><button id="drawPreview" aria-label="查看预览图"><span>预览图</span></button></div>
-  <div class="draw-actions"><button class="tb" id="drawUndo">撤销</button><button class="tb" id="drawRedo">重做</button><button class="pbtn sm" id="drawGenerate">生图</button></div>
+  <div class="draw-actions"><button class="tb" id="drawUndo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h9a7 7 0 0 1 0 14"/></svg>撤销</button><button class="tb" id="drawRedo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5m5 5h-9a7 7 0 0 0 0 14"/></svg>重做</button><button class="pbtn sm" id="drawGenerate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg><span>生图</span></button></div>
   <div class="draw-tools" id="drawTools"><button data-tool="pen" class="on">铅笔</button><button data-tool="marker">马克笔</button><button data-tool="soft">软笔</button><button data-tool="eraser">橡皮</button><button data-tool="text">文字</button><label>颜色<input type="color" id="drawColor" value="#242424"></label></div>
   <div class="draw-results" id="drawResults"></div></div>
 </section>

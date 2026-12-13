@@ -90,9 +90,9 @@ function initGen() {
     $('#pos').addEventListener('input', () => { G().pos = $('#pos').value; save(); });
     $('#toTags').onclick = async () => {
         const t = $('#pos').value.trim(); if (!t) { toast('先写画什么'); return; }
-        const b = $('#toTags'); if (b.disabled) return; b.disabled = true; b.textContent = '在写…';
+        const b = $('#toTags'); if (b.disabled) return; b.disabled = true; b.querySelector('span').textContent = '在写…';
         try { const out = await AI.translateToTags(t, { expand: !!A().plug?.expand }); $('#pos').value = out; G().pos = out; save(); toast('已改成标签'); }
-        catch (e) { toast(errText(e)); } finally { b.disabled = false; b.textContent = 'AI 写成标签'; }
+        catch (e) { toast(errText(e)); } finally { b.disabled = false; b.querySelector('span').textContent = 'AI 写成标签'; }
     };
     $('#go').onclick = generate;
     $('#hero').onclick = () => { if (heroPath) openSheet('viewer', { path: heroPath }); };
