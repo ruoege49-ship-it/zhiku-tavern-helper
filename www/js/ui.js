@@ -35,6 +35,12 @@ export function handleBack() {
     return false;
 }
 export function initNav() {
+    // Pushed pages use one compact heading beside the back arrow.
+    $$('.page').forEach(page => {
+        const heading = page.querySelector(':scope > h1');
+        const top = page.querySelector(':scope > .top.back');
+        if (heading && top) top.insertBefore(heading, top.children[1] || null);
+    });
     $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
     $('#shade').onclick = () => closeSheet();
     document.addEventListener('click', e => {

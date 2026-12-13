@@ -89,28 +89,37 @@ function renderPreset() {
 }
 function initPreset() {
     $('#impPreset').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const id = AI.importPreset(JSON.parse(await f.text()), f.name); renderPreset(); toast('已导入 ' + pName(id)); } catch (er) { toast(errText(er)); } };
-    $('#ptiles').onclick = e => { const b = e.target.closest('[data-p]'); if (!b || b.dataset.p === 'plain') { if (b) toast('智库默认只发智库自己的指令'); return; } push('pedit', b.dataset.p); };
+    $('#ptiles').onclick = e => { const b = e.target.closest('[data-p]'); if (b) push('pedit', b.dataset.p); };
     $('#qfs').onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; const q = AI.aiCfg().quick; q[b.dataset.q] = !q[b.dataset.q]; b.classList.toggle('on', q[b.dataset.q]); save(); };
     $('#fnList').onclick = async e => { const b = e.target.closest('[data-f]'); if (!b) return; const k = b.dataset.f; const v = await pick(AI.AI_FNS.find(x => x[0] === k)[1] + ' 用', presetIds().map(id => ({ v: id, t: pName(id) })), AI.presetFor(k)); if (v === undefined) return; const c = AI.aiCfg(); (c.fn[k] ||= {}).preset = v; save(); renderPreset(); };
     $('#apiList').onclick = e => { const u = e.target.closest('[data-use]'); if (u) { e.stopPropagation(); D().options.apiActive = u.dataset.use; save(); renderPreset(); toast('已换接口'); return; } const b = e.target.closest('[data-api]'); if (b) push('apiEdit', b.dataset.api); };
     $('#apiAdd').onclick = () => { const id = 'api_' + Date.now().toString(36); AI.apiProfiles().push({ id, name: '新接口', url: '', key: '', model: '' }); if (!AI.currentApi() || AI.apiProfiles().length === 1) D().options.apiActive = id; save(); push('apiEdit', id); };
     // 预设条目：开关、改内容、按住拖动排序
     $('#pEnts').addEventListener('click', async e => {
-        const id = $('#pedit').dataset.id, p = AI.aiCfg().list[id]; if (!p) return;
+        const id = $('#pedit').dataset.id, p = AI.aiCfg().list[id];
+        const ctx = e.target.closest('[data-ctx]');
+        if (ctx) { const row = ctx.closest('.ctx-row') || ctx.closest('.ctx-group'); row.classList.toggle('open'); return; }
+        const reset = e.target.closest('[data-reset]');
+        if (reset) { AI.saveContext(id, reset.dataset.reset, null); renderPedit(id); toast('已恢复默认'); return; }
+        const saveCtx = e.target.closest('[data-save-ctx]');
+        if (saveCtx) { const row = saveCtx.closest('.ctx-row'); AI.saveContext(id, saveCtx.dataset.saveCtx, row.querySelector('textarea').value.trim()); renderPedit(id); toast('已保存'); return; }
+        if (!p) return;
         const t = e.target.closest('[data-tog]'); if (t) { const en = p.ents[+t.dataset.tog]; en.on = !en.on; t.classList.toggle('on', en.on); save(); return; }
         const r = e.target.closest('[data-ed]'); if (r) { const en = p.ents[+r.dataset.ed]; if (en.ctx || en.mark) { toast(en.ctx ? '智库的指令和内容放在这一格' : '酒馆的占位条目，APP 里用不到'); return; } const v = await ask({ title: en.n, ok: '保存', input: en.t || '' }); if (v == null) return; en.t = v; save(); renderPedit(id); toast('已保存'); }
     });
     let fd = null; const L = $('#pEnts');
     L.addEventListener('pointerdown', e => { const h = e.target.closest('.hdl'); if (!h) return; fd = h.closest('.frow'); fd.classList.add('drag'); h.setPointerCapture(e.pointerId); });
     L.addEventListener('pointermove', e => { if (!fd) return; const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.frow'); if (el && el !== fd && el.parentElement === L) { const a = [...L.children]; L.insertBefore(fd, a.indexOf(fd) < a.indexOf(el) ? el.nextSibling : el); } });
-    const end = () => { if (!fd) return; fd.classList.remove('drag'); const id = $('#pedit').dataset.id, p = AI.aiCfg().list[id]; const order = [...L.children].map(r => +r.dataset.i); p.ents = order.map(i => p.ents[i]); save(); fd = null; renderPedit(id); };
+    const end = () => { if (!fd) return; fd.classList.remove('drag'); const id = $('#pedit').dataset.id, p = AI.aiCfg().list[id]; const order = [...L.querySelectorAll(':scope > .frow')].map(r => +r.dataset.i); p.ents = [...p.ents.filter(e => e.ctx), ...order.map(i => p.ents[i])]; save(); fd = null; renderPedit(id); };
     L.addEventListener('pointerup', end); L.addEventListener('pointercancel', end);
-    $('#pRename').onclick = async () => { const id = $('#pedit').dataset.id, p = AI.aiCfg().list[id]; const v = await ask({ title: '改名', ok: '保存', input: p.name }); if (!v) return; p.name = v; save(); renderPedit(id); };
+    $('#pRename').onclick = async () => { const id = $('#pedit').dataset.id, p = AI.aiCfg().list[id]; if (!p) return; const v = await ask({ title: '改名', ok: '保存', input: p.name }); if (!v) return; p.name = v; save(); renderPedit(id); };
     $('#pDel').onclick = async () => { const id = $('#pedit').dataset.id, c = AI.aiCfg(); if (!(await ask({ title: `删除「${c.list[id].name}」？`, desc: '用着它的功能会改回智库默认', ok: '删除', danger: true }))) return; delete c.list[id]; for (const f of Object.values(c.fn)) if (f.preset === id) f.preset = 'plain'; save(); back(); toast('已删除'); };
 }
 function renderPedit(id) {
-    const p = AI.aiCfg().list[id]; if (!p) return; $('#pedit').dataset.id = id; $('#pTitle').textContent = p.name;
-    $('#pEnts').innerHTML = p.ents.map((e, i) => `<div class="frow" data-i="${i}"><button class="tog${e.on ? ' on' : ''}" data-tog="${i}" aria-label="${esc(e.n)}"${e.ctx ? ' disabled style="opacity:.5"' : ''}><span class="box"></span></button><button style="flex:1;text-align:left" data-ed="${i}"><div>${esc(e.n)}${e.ctx ? ' <span class="sub sm">智库的内容放这里</span>' : ''}</div>${e.t ? `<div class="tg">${esc(String(e.t).slice(0, 120))}${String(e.t).length > 120 ? '…' : ''}</div>` : ''}</button><span class="hdl" aria-label="按住拖动排序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span></div>`).join('');
+    const p = AI.aiCfg().list[id]; $('#pedit').dataset.id = id; $('#pTitle').textContent = p?.name || '智库默认';
+    $('#pRename').hidden = $('#pDel').hidden = !p;
+    const contexts = `<div class="ctx-group"><button class="srow" data-ctx="group"><span style="flex:1;text-align:left">上下文</span><span class="v">智库的指令</span></button><div class="ctx-items">${AI.AI_FNS.map(([fn, title]) => { const c = AI.contextFor(id, fn); return `<div class="ctx-row"><button class="srow" data-ctx="${fn}"><span style="flex:1;text-align:left">${esc(title)}</span><span class="v">${c.edited ? '改过' : '默认'}</span></button><div class="ctx-editor"><textarea class="line" rows="6" aria-label="${esc(title)}指令">${esc(c.main)}</textarea><p class="sub sm">输出格式 APP 要靠它读结果，不能改</p><div class="ctx-locked">${esc(c.format || '输出格式由 APP 固定')}</div><div class="rowe gap12"><button class="tb" data-reset="${fn}">恢复默认</button><button class="pbtn sm" data-save-ctx="${fn}">保存</button></div></div></div>`; }).join('')}</div></div>`;
+    $('#pEnts').innerHTML = contexts + (p?.ents || []).filter(e => !e.ctx).map((e, i) => `<div class="frow" data-i="${p.ents.indexOf(e)}"><button class="tog${e.on ? ' on' : ''}" data-tog="${p.ents.indexOf(e)}" aria-label="${esc(e.n)}"><span class="box"></span></button><button style="flex:1;text-align:left" data-ed="${p.ents.indexOf(e)}"><div>${esc(e.n)}</div>${e.t ? `<div class="tg">${esc(String(e.t).slice(0, 120))}</div>` : ''}</button><span class="hdl" aria-label="按住拖动排序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span></div>`).join('');
 }
 function renderApiEdit(id) {
     const p = AI.apiProfiles().find(x => x.id === id); if (!p) return;
@@ -224,7 +233,7 @@ async function importPack(pack, name) {
 // ── zip（不压缩，图片本身已经是压缩格式） ──
 const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
-function zip(files) {
+export function zip(files) {
     const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
     for (const f of files) {
         const name = enc.encode(f.name), data = f.data, crc = crc32(data);

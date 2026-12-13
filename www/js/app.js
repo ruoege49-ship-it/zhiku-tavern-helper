@@ -1,12 +1,15 @@
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
-import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, saveToAlbum, M, db } from './ui.js';
+import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, pick, menu, knob, seg, segSet, longPress, dayLabel, saveFile, saveToAlbum, M, db } from './ui.js';
 import * as N from './lib/nai.js';
 import * as AI from './lib/ai.js';
 import { qualityPresets } from './lib/quality.js';
 import { initLib, renderLib, setActive } from './lib.js';
-import { initSettings, naiCfg } from './settings.js';
+import { initCharacters } from './characters.js';
+import { initDraw } from './draw.js';
+import { initShare } from './share.js';
+import { initSettings, naiCfg, zip } from './settings.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -17,6 +20,8 @@ async function boot() {
     if (raw?.app) S.data.app = raw.app;
     const a = A();
     a.gen ||= { pos: '', size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 };
+    a.paramSets ||= [{ id: 'daily', name: '日常', gen: { size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 }, nai: {} }];
+    a.paramSetId ||= 'daily';
     a.fixed ||= [];
     a.cast ||= []; a.castPins ||= []; a.castRecent ||= [];
     if (a.useRef == null) a.useRef = true;
@@ -24,7 +29,7 @@ async function boot() {
     db.setTavernBase(a.tavernUrl);
     AI.configureAi({ getData: D, save });
     N.configureNai({ getSettings: naiCfg, onNotice: m => toast(m), getComic: () => D().options });
-    initNav(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings();
+    initNav(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initCharacters(); initDraw(); initShare();
     renderGen(); showHero();
     if (!raw) save({ flush: true });
 }
@@ -55,7 +60,7 @@ export function renderGen() {
     $('#entRef').innerHTML = A().ref ? `<img id="entRefImg" alt="">已加` : '加一张';
     if (A().ref) db.thumbUrl(A().ref.path).then(t => { const i = $('#entRefImg'); if (i) i.src = t.url; });
     const [w, h] = sizeOf();
-    $('#parTxt').textContent = `${g.size}　${w}×${h}　${g.count} 张　${g.steps} 步`;
+    $('#parTxt').textContent = `${paramLabel()}　${costs() ? '会花 Anlas' : '不花 Anlas'}`;
     $('#goNote').textContent = costs() ? '会花 Anlas' : '不花 Anlas';
     if ($('#pos').value !== g.pos && document.activeElement !== $('#pos')) $('#pos').value = g.pos;
 }
@@ -240,7 +245,29 @@ async function withCfg(over, fn) { S.naiOver = over; try { return await fn(); } 
 
 // ── 参数面板 ──
 let stepSet;
+const PARAM_GEN = ['size', 'count', 'steps', 'free', 'cw', 'ch'];
+const PARAM_NAI = ['novelaimode', 'novelai_sampler', 'Schedule', 'nai3Scale', 'cfg_rescale', 'UCP_novelai', 'UCP_custom', 'AQT_novelai'];
+const paramValues = () => ({ gen: Object.fromEntries(PARAM_GEN.map(k => [k, G()[k]])), nai: Object.fromEntries(PARAM_NAI.map(k => [k, A().nai?.[k] ?? N.DEFAULTS[k]])) });
+const activeParam = () => A().paramSets?.find(x => x.id === A().paramSetId);
+const paramDirty = () => { const p = activeParam(); if (!p) return true; const cur = paramValues(); return PARAM_GEN.some(k => cur.gen[k] !== p.gen[k]) || PARAM_NAI.some(k => cur.nai[k] !== (p.nai[k] ?? N.DEFAULTS[k])); };
+const paramLabel = () => (activeParam()?.name || '自定') + (paramDirty() ? '　改过' : '');
+function renderParamCards() {
+    const root = $('#paramCards'); if (!root) return;
+    root.innerHTML = A().paramSets.map(p => `<button class="param-card${p.id === A().paramSetId ? ' on' : ''}" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(p.gen.size)}　${p.gen.steps} 步　${p.gen.free ? '不花' : '会花'}</small></button>`).join('');
+}
 function initParams() {
+    const sheet = $('#sh-params');
+    sheet.insertAdjacentHTML('afterbegin', '<div class="rowb param-head"><div class="param-cards" id="paramCards"></div><button class="tb" id="paramSave" aria-label="存成一套">＋ 存成一套</button></div>');
+    $('#paramCards').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; const p = A().paramSets.find(x => x.id === b.dataset.id); if (!p) return; Object.assign(G(), p.gen); Object.assign(A().nai ||= {}, p.nai); A().paramSetId = p.id; save(); paramSync(); toast('已换成 ' + p.name); };
+    $('#paramSave').onclick = async () => { const name = await ask({ title: '存成一套参数', ok: '保存', input: '', placeholder: '方案名字' }); if (!name) return; const p = { id: M.uid('ps_'), name, ...paramValues() }; A().paramSets.push(p); A().paramSetId = p.id; save(); paramSync(); toast('已存成 ' + name); };
+    longPress($('#paramCards'), '.param-card', async (_, el) => {
+        const p = A().paramSets.find(x => x.id === el.dataset.id); if (!p) return;
+        const choice = await menu(p.name, [{ t: '改名' }, { t: '用现在的设置覆盖' }, { t: '删除这套参数', danger: true }]);
+        if (choice === 0) { const name = await ask({ title: '改方案名', ok: '保存', input: p.name }); if (name) p.name = name; }
+        if (choice === 1 && await ask({ title: '覆盖「' + p.name + '」？', ok: '覆盖' })) Object.assign(p, paramValues());
+        if (choice === 2 && A().paramSets.length > 1 && await ask({ title: '删除「' + p.name + '」？', ok: '删除', danger: true })) { A().paramSets = A().paramSets.filter(x => x !== p); if (A().paramSetId === p.id) A().paramSetId = A().paramSets[0].id; }
+        save(); paramSync();
+    });
     seg($('#segSize'), v => { G().size = v; $('#customRow').hidden = v !== '自定'; paramSync(); });
     seg($('#segCount'), v => { const g = G(); g.count = +v; if (g.count > 1 && g.free) { g.free = false; toast('多张会花 Anlas'); } paramSync(); });
     stepSet = knob($('#stepK'), 1, 50, 28, v => { const g = G(); g.steps = v; $('#stepN').textContent = v; if (v > 28 && g.free) { g.free = false; toast('超过 28 步会花 Anlas'); } paramSync(); });
@@ -255,23 +282,57 @@ function paramSync() {
     $('#sizeTxt').textContent = `${w}×${h}${g.free && w * h > 1024 * 1024 ? ' → 出图时压到 1024×1024 以内' : ''}`;
     stepSet(g.steps, true); $('#stepN').textContent = g.steps;
     $('#freeT').classList.toggle('on', !!g.free); $('#freeT .box').classList.toggle('on', !!g.free);
-    save(); renderGen();
+    renderParamCards(); save(); renderGen();
 }
 
 // ── 历史 ──
 let hisShown = 0, hisObs = null;
+const hisSelected = new Set();
+function historySelection() {
+    $('#hisActions').hidden = !hisSelected.size;
+    $('#hisN').textContent = `选了 ${hisSelected.size} 张`;
+    $$('#hisGrid [data-p]').forEach(b => b.classList.toggle('selected', hisSelected.has(b.dataset.p)));
+}
 function initHistory() {
-    onSheet.history = () => { hisShown = 0; $('#hisGrid').innerHTML = ''; $('#hisN').textContent = D().history.length + ' 张'; moreHistory(); };
+    onPage.history = () => { hisShown = 0; hisSelected.clear(); $('#hisGrid').innerHTML = ''; $('#hisViewN').textContent = (A().historyCols || 3) + ' 列'; $('#hisGrid').dataset.cols = A().historyCols || 3; historySelection(); moreHistory(); };
     hisObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) moreHistory(); }, { root: $('#hisScroll'), rootMargin: '400px' });
     hisObs.observe($('#hisMore'));
-    $('#hisGrid').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; showHero(b.dataset.p); openSheet('viewer', { path: b.dataset.p }); };
+    $('#hisView').onclick = () => { A().historyCols = A().historyCols === 4 ? 3 : 4; $('#hisViewN').textContent = A().historyCols + ' 列'; $('#hisGrid').dataset.cols = A().historyCols; save(); };
+    $('#hisAll').onclick = () => { if (hisSelected.size === D().history.length) hisSelected.clear(); else D().history.forEach(h => hisSelected.add(h.url)); historySelection(); };
+    $('#hisGrid').onclick = e => {
+        const day = e.target.closest('[data-day]');
+        if (day) { const paths = D().history.filter(h => dayLabel(h.at) === day.dataset.day).map(h => h.url); const all = paths.every(p => hisSelected.has(p)); paths.forEach(p => all ? hisSelected.delete(p) : hisSelected.add(p)); historySelection(); return; }
+        const b = e.target.closest('[data-p]'); if (!b) return;
+        if (hisSelected.size) { hisSelected.has(b.dataset.p) ? hisSelected.delete(b.dataset.p) : hisSelected.add(b.dataset.p); historySelection(); return; }
+        showHero(b.dataset.p); openSheet('viewer', { path: b.dataset.p });
+    };
+    longPress($('#hisGrid'), '[data-p]', (_, b) => { hisSelected.add(b.dataset.p); historySelection(); });
+    $('#hisGrid').addEventListener('pointermove', e => { if (!hisSelected.size || !e.buttons) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('#hisGrid [data-p]'); if (b && !hisSelected.has(b.dataset.p)) { hisSelected.add(b.dataset.p); historySelection(); } });
+    $('#hisActions').onclick = async e => {
+        const a = e.target.closest('[data-hact]')?.dataset.hact; if (!a) return;
+        const picked = D().history.filter(h => hisSelected.has(h.url));
+        try {
+            if (a === 'album') for (const h of picked) await saveToAlbum(await db.imageDataUrl(h.url), `智库_${h.id}.png`);
+            if (a === 'export') { const files = []; for (const h of picked) { const u = await db.imageDataUrl(h.url); const s = atob(u.split(',')[1]); files.push({ name: h.id + '.png', data: Uint8Array.from(s, x => x.charCodeAt(0)) }); } await saveFile('智库历史图片.zip', zip(files)); }
+            if (a === 'delete') {
+                if (!(await ask({ title: `删除 ${picked.length} 张图？`, ok: '删除', danger: true }))) return;
+                const d = D(); d.history = d.history.filter(h => !hisSelected.has(h.url));
+                const kept = new Set(d.history.map(h => h.url));
+                for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const im of it.images || []) kept.add(im.path);
+                for (const h of picked) if (!kept.has(h.url)) await db.deleteImage(h.url);
+                save(); showHero(); onPage.history();
+            }
+            if (a !== 'delete') { hisSelected.clear(); historySelection(); }
+            toast(a === 'delete' ? '已删除' : '已处理 ' + picked.length + ' 张');
+        } catch (error) { toast(errText(error)); }
+    };
 }
 let hisLoading = false;
 function moreHistory() {
     const h = D().history; $('#hisMore').textContent = h.length ? '' : '还没有出过图';
-    if (!$('#sh-history').classList.contains('on') || hisShown >= h.length) return;
+    if (!$('#history').classList.contains('on') || hisShown >= h.length) return;
     const part = h.slice(hisShown, hisShown + 60); let html = '', lastDay = hisShown ? dayLabel(h[hisShown - 1].at) : '';
-    for (const it of part) { const day = dayLabel(it.at); if (day !== lastDay) { html += `<div class="hisday">${day}</div>`; lastDay = day; } html += `<button data-p="${esc(it.url)}" aria-label="${day} 的图"></button>`; }
+    for (const it of part) { const day = dayLabel(it.at); if (day !== lastDay) { html += `<div class="hisday"><span>${day}</span><button data-day="${esc(day)}">这天全选</button></div>`; lastDay = day; } html += `<button data-p="${esc(it.url)}" aria-label="${day} 的图"></button>`; }
     $('#hisGrid').insertAdjacentHTML('beforeend', html);
     for (const b of [...$('#hisGrid').querySelectorAll('button:not([data-l])')]) { b.dataset.l = 1; db.thumbUrl(b.dataset.p).then(t => { b.style.backgroundImage = `url("${t.url}")`; }); }
     hisShown += part.length;
