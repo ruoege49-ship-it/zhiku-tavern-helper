@@ -129,6 +129,9 @@ import {applyLookCardCompatibility} from './look-card-compat.mjs';
 import {applyFreeOnlyCompatibility} from './free-only-compat.mjs';
 import {applyLwbCompatibility} from './lwb-compat.mjs';
 import {applyFloorGenCompatibility} from './floor-gen-compat.mjs';
+import {applyUpdateCheckCompatibility} from './update-check-compat.mjs';
+import {applyComicRefCompatibility} from './comic-ref-compat.mjs';
+import {applySelAnchorCompatibility} from './sel-anchor-compat.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const dir='.';
@@ -5577,6 +5580,9 @@ s=applyLookCardCompatibility(s); // 0.9.27：「角色现在的样子」单独�
 s=applyFreeOnlyCompatibility(s); // 0.9.28：只出不花 Anlas 的图（默认开）
 s=applyLwbCompatibility(s); // 0.9.28：小白X 摘要藏起来的楼照常算正文；双击失败分原因；看订阅档
 s=applyFloorGenCompatibility(s); // 0.9.29：整楼生图（没出的图一起生成、都有了再加几张、魔棒菜单）；同名人设认对
+s=applyUpdateCheckCompatibility(s); // 0.9.30：旧缓存 / 有新版提醒；报错带版本号
+s=applyComicRefCompatibility(s); // 0.9.30：双击弹窗加「整楼生图」；漫画带角色参考
+s=applySelAnchorCompatibility(s); // 0.9.30：双击生图定位句对不上也插在段尾
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
