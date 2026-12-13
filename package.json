@@ -1,0 +1,21 @@
+{
+  "name": "zhiku-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "智库：不用酒馆的 NovelAI 生图 APP",
+  "author": "if love",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/app": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/filesystem": "^6.0.0",
+    "@capacitor/share": "^6.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.0.0"
+  }
+}

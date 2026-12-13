@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<title>智库</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="phone">
+
+<!-- ═══ 生图 ═══ -->
+<section class="view on" id="gen" aria-label="生图">
+  <div class="top">
+    <button id="artBtn" class="artbtn"><span class="sub sm">画师串</span><b id="artName">没选</b><span class="sub" id="artCount"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button class="ib" style="margin-left:auto" aria-label="历史" data-sheet="history"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+    <button class="ib" aria-label="设置" data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </div>
+  <div class="scroll gen-scroll">
+    <button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty">写好画什么，点下面的生成</span><span id="heroMore" class="hero-more" hidden></span></button>
+    <div class="card pc">
+      <div class="rowb"><label for="pos" class="sub sm">画什么</label><button class="tb" id="toTags">AI 写成标签</button></div>
+      <textarea id="pos" class="line" rows="2" placeholder="中文英文都行"></textarea>
+      <div class="ents">
+        <button class="ent" data-sheet="cast"><small>角色</small><span id="entCast"></span></button>
+        <button class="ent" data-page="fixed"><small>固定词</small><span id="entFixed"></span></button>
+        <button class="ent" data-sheet="ref"><small>参考图</small><span id="entRef">加一张</span></button>
+      </div>
+    </div>
+    <button class="par" data-sheet="params"><span id="parTxt"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+  </div>
+  <div class="gobar"><button class="prim" id="go">生成<span id="goNote" class="gonote">不花 Anlas</span></button></div>
+</section>
+
+<!-- ═══ 画师 ═══ -->
+<section class="view" id="lib" aria-label="画师库">
+  <div class="top" style="padding-right:4px">
+    <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="libQ" type="search" placeholder="搜画师、画师串、标签" aria-label="搜索画师库"></label>
+    <button class="tb pad" id="rnd">随机一串</button>
+    <button class="ib" id="libNew" aria-label="新建画师串"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+  <div class="seg" id="libTabs"><button class="on" data-t="str">画师串</button><button data-t="one">单个画师</button><button data-t="fav">收藏</button></div>
+  <div class="scroll" id="libScroll"><div class="cols"><div class="col" id="colA"></div><div class="col" id="colB"></div></div><div id="libMore" class="more"></div></div>
+  <div class="selbar" id="selBar" hidden><span id="selN"></span><button class="tb" id="selAll">全选</button><button class="tb" id="selClear">取消</button><button class="pbtn" id="selMake">组成画师串</button></div>
+</section>
+
+<section class="view" id="char" aria-label="角色"><div class="top"></div><div class="empty"><p>角色和衣柜下一个包做</p></div></section>
+<section class="view" id="comic" aria-label="漫画"><div class="top"></div><div class="empty"><p>漫画工坊之后做</p></div></section>
+<section class="view" id="share" aria-label="共享"><div class="top"></div><div class="empty"><p>共享之后做</p></div></section>
+
+<nav id="tabs" aria-label="主导航">
+  <button class="on" data-tab="gen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20z"/><path d="M14 7l3 3"/></svg>生图</button>
+  <button data-tab="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>画师</button>
+  <button data-tab="char"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/></svg>角色</button>
+  <button data-tab="comic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/><path d="M4 11h9M13 4v16M13 15h7"/></svg>漫画</button>
+  <button data-tab="share"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="M9.2 10.9l5.6-3.3M9.2 13.1l5.6 3.3"/></svg>共享</button>
+</nav>
+
+<!-- ═══ 推入页 ═══ -->
+<section class="page" id="fixed" aria-label="固定词">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+  <h1>固定词</h1>
+  <div class="scroll">
+    <div class="blk">
+      <label for="ask" class="sub sm">让 AI 写</label>
+      <textarea id="ask" class="line mt8" rows="2" placeholder="(｀・ω・´)"></textarea>
+      <div class="rowe mt12"><button class="pbtn" id="aiWrite">写成标签</button></div>
+    </div>
+    <div class="card aiout" id="aiOut" hidden>
+      <textarea id="aiTags" class="plain" rows="3" aria-label="写出来的标签"></textarea>
+      <div class="qfix" id="qfix"></div>
+      <div class="aiacts"><button class="tb strong" id="saveFix">存成固定词</button><button class="tb strong" id="appendFix">接在正面后面</button></div>
+    </div>
+    <div class="sec mt36"><h2>存下的</h2></div>
+    <div class="card list" id="fixList"></div>
+  </div>
+</section>
+
+<section class="page" id="settings" aria-label="设置">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+  <h1>设置</h1>
+  <div class="scroll"><div class="card list mt20" id="setList"></div></div>
+</section>
+
+<section class="page" id="nai" aria-label="NovelAI">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+  <h1>NovelAI</h1>
+  <div class="scroll" id="naiBody"></div>
+</section>
+
+<section class="page" id="preset" aria-label="AI 预设">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><label class="tb pad" style="margin-left:auto">导入预设<input type="file" id="impPreset" accept=".json,application/json" hidden></label></div>
+  <h1>AI 预设</h1>
+  <div class="scroll">
+    <div id="ptiles" class="ptiles"></div>
+    <div class="sec"><h2>快捷修正</h2></div>
+    <div class="card qfs" id="qfs"></div>
+    <div class="sec"><h2>每个功能用哪个</h2></div>
+    <div class="card list" id="fnList"></div>
+    <div class="sec"><h2>接口</h2><button class="tb" id="apiAdd">加一个接口</button></div>
+    <div class="card list" id="apiList"></div>
+  </div>
+</section>
+
+<section class="page" id="pedit" aria-label="预设条目">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="tb pad" id="pRename" style="margin-left:auto">改名</button><button class="tb pad danger" id="pDel">删除</button></div>
+  <h1 id="pTitle"></h1>
+  <div class="scroll"><div class="card list mt20" id="pEnts"></div></div>
+</section>
+
+<section class="page" id="apiEdit" aria-label="接口">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="tb pad danger" id="apiDel" style="margin-left:auto">删除</button></div>
+  <h1>接口</h1>
+  <div class="scroll"><div class="form" id="apiForm"></div></div>
+</section>
+
+<section class="page" id="data" aria-label="数据">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+  <h1>数据</h1>
+  <div class="scroll" id="dataBody"></div>
+</section>
+
+<section class="page" id="artEdit" aria-label="画师串">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="pbtn sm" id="aeSave" style="margin-left:auto;margin-right:8px">保存</button></div>
+  <h1 id="aeTitle">新建画师串</h1>
+  <div class="scroll"><div class="form" id="aeForm"></div><div id="aeImgs"></div></div>
+</section>
+
+<div id="shade"></div>
+
+<!-- ═══ 底部面板 ═══ -->
+<section class="sheet" id="sh-cast" aria-label="选入画角色" style="height:92%">
+  <div class="grab"></div>
+  <div class="rowc gap12">
+    <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="castQ" type="search" placeholder="名字、别名、原作名" aria-label="搜角色"></label>
+    <button class="pbtn sm" id="castDone">选好了 <span id="castN">0</span></button>
+  </div>
+  <button class="qf" id="refToggle"><span class="box"></span>角色参考</button>
+  <div class="scroll" id="castBody" style="padding-bottom:0"></div>
+</section>
+
+<section class="sheet" id="sh-params" aria-label="参数">
+  <div class="grab"></div>
+  <div class="prow"><span class="plab">画布</span><div class="seg" id="segSize"><button data-v="竖">竖</button><button data-v="横">横</button><button data-v="方">方</button><button data-v="自定">自定</button></div><span class="sub sm" id="sizeTxt" style="margin-left:auto"></span></div>
+  <div class="prow" id="customRow" hidden><span class="plab"></span><input class="line num" id="cw" inputmode="numeric" aria-label="宽"><span class="sub">×</span><input class="line num" id="ch" inputmode="numeric" aria-label="高"></div>
+  <div class="prow"><span class="plab">张数</span><div class="seg" id="segCount"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
+  <div class="prow"><span class="plab">步数</span><div class="knob" id="stepK" role="slider" tabindex="0" aria-label="步数" aria-valuemin="1" aria-valuemax="50"><i></i><b></b><span></span></div><span id="stepN" class="knobn">28</span></div>
+  <button class="qf" id="freeT"><span class="box"></span>只出不花 Anlas 的图</button>
+</section>
+
+<section class="sheet" id="sh-viewer" aria-label="这张图">
+  <div class="grab"></div>
+  <div class="vimg"><img id="vImg" alt=""></div>
+  <div class="vprompt" id="vPrompt"></div>
+  <div class="vacts" id="vActs"></div>
+</section>
+
+<section class="sheet" id="sh-history" aria-label="历史" style="height:92%">
+  <div class="grab"></div>
+  <div class="rowb mb12"><h2>历史</h2><span class="sub sm" id="hisN"></span></div>
+  <div class="scroll" id="hisScroll" style="padding-bottom:0"><div id="hisGrid" class="hisgrid"></div><div id="hisMore" class="more"></div></div>
+</section>
+
+<section class="sheet" id="sh-ref" aria-label="参考图">
+  <div class="grab"></div>
+  <div id="refPrev" class="refprev" hidden><img id="refImg" alt="参考图"><div class="knobrow"><span class="sub sm">变化</span><div class="knob" id="refK" role="slider" tabindex="0" aria-label="垫图变化幅度" aria-valuemin="1" aria-valuemax="99"><i></i><b></b><span></span></div><span id="refN" class="knobn"></span></div></div>
+  <label class="qf">从相册选<input type="file" id="refFile" accept="image/*" hidden></label>
+  <button class="qf" id="refClear" hidden>不用参考图</button>
+</section>
+
+<section class="sheet" id="sh-arts" aria-label="换画师串" style="max-height:80%">
+  <div class="grab"></div>
+  <h2 class="mb8">换画师串</h2>
+  <div class="scroll" id="artList" style="padding-bottom:0"></div>
+</section>
+
+<section class="sheet" id="sh-pick" aria-label="选一个">
+  <div class="grab"></div>
+  <h2 id="pickT" class="mb8"></h2>
+  <div class="scroll" id="pickList" style="padding-bottom:0"></div>
+</section>
+
+<section class="sheet" id="sh-ask" aria-label="确认">
+  <div class="grab"></div>
+  <h2 id="askT"></h2>
+  <p class="sub" id="askD"></p>
+  <div id="askIn"></div>
+  <div class="rowe gap12 mt20"><button class="sbtn" id="askNo">取消</button><button class="pbtn" id="askYes"></button></div>
+</section>
+
+<div id="toast" role="status"></div>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

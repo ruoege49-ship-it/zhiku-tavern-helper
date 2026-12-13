@@ -1,0 +1,10 @@
+{
+  "appId": "com.iflove.zhiku",
+  "appName": "智库",
+  "webDir": "www",
+  "backgroundColor": "#F3F2EF",
+  "android": { "allowMixedContent": true },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}
