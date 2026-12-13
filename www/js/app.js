@@ -156,7 +156,8 @@ function lookTags(c) {
 }
 function charPrompt(c) {
     const o = c.outfitMode === 'fixed' ? (c.outfits || []).find(x => x.id === c.outfitId) || c.outfits?.[0] : null;
-    return joinTags([genderOf(c), lookTags(c), tagText(o?.tags)]);
+    const accessories = (o?.accessories || []).map(id => D().outfits?.[id]).filter(Boolean);
+    return joinTags([genderOf(c), lookTags(c), tagText(o?.tags), ...accessories.map(a => tagText(a.tags))]);
 }
 function peopleTags(cs) {
     const n = { girl: 0, boy: 0, other: 0 }; for (const c of cs) n[genderOf(c)]++;
