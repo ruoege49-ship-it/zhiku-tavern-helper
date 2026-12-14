@@ -1,6 +1,8 @@
 // 公用：状态、存盘、导航（标签页 / 推入页 / 底部面板）、提示、确认框、滑块
 import * as db from './lib/db.js';
 import * as M from './lib/model.js';
+import { ico, watchIcons } from './kit.js';
+export { ico };
 
 export const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,11 +14,17 @@ export const A = () => (S.data.app ||= {});
 export const save = (o) => db.saveData(S.data, o);
 
 let tt;
-export const toast = (m, undo) => {
-    const t = $('#toast'); t.replaceChildren(document.createTextNode(String(m)));
-    if (undo) { const b = document.createElement('button'); b.textContent = '撤销'; b.onclick = () => { undo(); t.classList.remove('on'); }; t.append(b); }
+/** 提示条：toast('已删除', { action: '撤销', onAction, err }) */
+export const toast = (m, o = {}) => {
+    const t = $('#toast'), a = $('#toastA');
+    const isErr = o.err ?? /失败|出错|不行|连不上|没填|不能|坏了|读不出|太少|是空的|不是智库/.test(String(m));
+    t.classList.toggle('err', !!isErr);
+    $('#toastT').textContent = m;
+    t.querySelector('svg.i')?.remove(); t.insertAdjacentHTML('afterbegin', ico(isErr ? 'alert' : o.icon || (/重试|在出|在打包|在用|在比|先把|…$/.test(String(m)) ? 'clock' : 'check'), 18));
+    a.hidden = !o.action; a.innerHTML = o.action ? ico(o.actionIcon || 'undo', 16) + o.action : '';
+    a.onclick = () => { t.classList.remove('on'); o.onAction?.(); };
     t.classList.add('on'); clearTimeout(tt);
-    tt = setTimeout(() => t.classList.remove('on'), undo ? 5000 : Math.max(1600, String(m).length * 90));
+    tt = setTimeout(() => t.classList.remove('on'), o.action ? 5000 : Math.max(1800, String(m).length * 100));
 };
 export const errText = e => String(e?.message || e || '出错了');
 
@@ -29,7 +37,7 @@ export const currentTab = () => curTab;
 export const openSheet = (id, arg) => { closeSheet(); curSheet = $('#sh-' + id); curSheet.classList.add('on'); $('#shade').classList.add('on'); onSheet[id]?.(arg); };
 export function closeSheet() { if (!curSheet) return; const s = curSheet; curSheet = null; s.classList.remove('on'); $('#shade').classList.remove('on'); s.dispatchEvent(new Event('closed')); }
 export const sheetOpen = () => !!curSheet;
-export const push = (id, arg) => { closeSheet(); const p = $('#' + id); if (stack.at(-1)) $('#' + stack.at(-1)).classList.add('under'); stack.push(id); p.classList.add('on'); onPage[id]?.(arg); };
+export const push = (id, arg) => { closeSheet(); const p = $('#' + id); if (stack.at(-1)) $('#' + stack.at(-1)).classList.add('under'); stack.push(id); p.style.zIndex = 20 + stack.length; p.classList.add('on'); onPage[id]?.(arg); };
 export const back = () => { const id = stack.pop(); if (!id) return false; $('#' + id).classList.remove('on'); const prev = stack.at(-1); if (prev) { $('#' + prev).classList.remove('under'); onPage[prev + ':back']?.(); } else onTab[curTab + ':back']?.(); return true; };
 export const topPage = () => stack.at(-1);
 /** 系统返回键：先关面板，再退推入页，再回到生图页，最后才退出 */
@@ -40,12 +48,7 @@ export function handleBack() {
     return false;
 }
 export function initNav() {
-    // Pushed pages use one compact heading beside the back arrow.
-    $$('.page').forEach(page => {
-        const heading = page.querySelector(':scope > h1');
-        const top = page.querySelector(':scope > .top.back');
-        if (heading && top) top.insertBefore(heading, top.children[1] || null);
-    });
+    watchIcons();
     $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
     $('#shade').onclick = () => closeSheet();
     document.addEventListener('click', e => {
@@ -64,9 +67,10 @@ export function initNav() {
 export function ask({ title, desc = '', ok = '确定', danger = false, input = null, placeholder = '' }) {
     return new Promise(resolve => {
         $('#askT').textContent = title; $('#askD').textContent = desc; $('#askD').hidden = !desc;
-        $('#askIn').innerHTML = input != null ? `<input class="line mt20" id="askField" placeholder="${esc(placeholder)}">` : '';
+        $('#askIn').innerHTML = input != null ? `<input class="line mt16" id="askField" placeholder="${esc(placeholder)}">` : '';
         if (input != null) $('#askField').value = input;
-        const y = $('#askYes'); y.textContent = ok; y.style.background = danger ? 'var(--danger)' : ''; y.style.color = danger ? '#fff' : '';
+        $('#askNo').innerHTML = ico('x', 18) + '取消';
+        const y = $('#askYes'); y.innerHTML = ico(danger ? 'trash' : 'check', 18) + esc(ok); y.style.background = danger ? 'var(--danger)' : ''; y.style.color = danger ? '#fff' : '';
         let done = false;
         const fin = v => { if (done) return; done = true; sh.removeEventListener('closed', onClose); closeSheet(); resolve(v); };
         const sh = $('#sh-ask'); const onClose = () => { if (!done) { done = true; resolve(input != null ? null : false); } };
@@ -80,7 +84,7 @@ export function ask({ title, desc = '', ok = '确定', danger = false, input = n
 export function pick(title, items, cur) {
     return new Promise(resolve => {
         $('#pickT').textContent = title;
-        $('#pickList').innerHTML = items.map((it, i) => `<button class="pick${it.v === cur ? ' on' : ''}" data-i="${i}"><span class="box"></span><span>${esc(it.t)}${it.sub ? `<br><small class="sub sm">${esc(it.sub)}</small>` : ''}</span></button>`).join('');
+        $('#pickList').innerHTML = items.map((it, i) => `<button class="pick${it.v === cur ? ' on' : ''}${it.danger ? ' danger' : ''}" data-i="${i}">${it.ic ? ico(it.ic, 22) : '<span class="box"></span>'}<span>${esc(it.t)}</span>${it.sub ? `<span class="sub sm">${esc(it.sub)}</span>` : ''}${it.ic && it.v === cur ? '<span class="box on"></span>' : ''}</button>`).join('');
         let done = false;
         const sh = $('#sh-pick');
         const onClose = () => { if (!done) { done = true; resolve(undefined); } };
@@ -90,7 +94,7 @@ export function pick(title, items, cur) {
 }
 /** 操作菜单：acts [{t, danger?}]，返回下标 */
 export function menu(title, acts) {
-    return pick(title, acts.map((a, i) => ({ v: i, t: a.t }))).then(v => v);
+    return pick(title, acts.map((a, i) => ({ v: i, t: a.t, ic: a.ic || 'go', danger: a.danger }))).then(v => v);
 }
 
 // ───── 圆形滑块 ─────

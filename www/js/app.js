@@ -1,23 +1,17 @@
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
-import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, pick, menu, knob, seg, segSet, longPress, dayLabel, saveFile, saveToAlbum, M, db } from './ui.js';
+import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, saveToAlbum, saveFile, M, db } from './ui.js';
 import * as N from './lib/nai.js';
 import * as AI from './lib/ai.js';
 import { qualityPresets } from './lib/quality.js';
 import { initLib, renderLib, setActive } from './lib.js';
-import { initCharacters } from './characters.js';
-import { initDraw } from './draw.js';
-import { initShare } from './share.js';
-import { initComic } from './comic.js';
-import { initSettings, naiCfg, zip } from './settings.js';
-import { extras, putTrash, restoreTrash, retryGenerate } from './lib/extras.js';
-import { addLog } from './lib/log.js';
-import { initEditor } from './editor.js';
-import { initFindArt } from './find-art.js';
-import { initCodeShare, shareItem } from './code-share.js';
-import { startBatch, updateBatch, finishBatch, waitBatch } from './batch-notify.js';
-import { initBlockUi } from './block-ui.js';
+import { initSettings, naiCfg } from './settings.js';
+import { initLog, addLog } from './log.js';
+import { initQueue, openBatchGen, queueBusy } from './queue.js';
+import { initExtra, trashPut, purgeTrash, isBlocked, blockSheet, Undo, checkClipboardCode, wildNames, expandWild, lintPrompt } from './extra.js';
+import { ico } from './kit.js';
+import { initGen2, renderStrLine } from './gen2.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.6';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -28,50 +22,78 @@ async function boot() {
     if (raw?.app) S.data.app = raw.app;
     const a = A();
     a.gen ||= { pos: '', size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 };
-    a.paramSets ||= [{ id: 'daily', name: '日常', gen: { size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 }, nai: {} }];
-    a.paramSetId ||= 'daily';
+    a.gen.count = 1;
     a.fixed ||= [];
-    a.nai ||= {}; if (a.nai.appRetryCount == null) a.nai.appRetryCount = 2;
+    // 0.2.6：固定提示词改回酒馆版的样子——一次用一段（带固定负面），存下的放在「我存的」
+    if (!a.scene) { const f = a.fixed.find(x => x.on); a.scene = f ? { n: f.n, t: f.t, neg: f.neg || '', on: true, from: f.id } : { n: '', t: '', neg: '', on: true, from: null }; }
+    a.recentScenes ||= [];
     a.cast ||= []; a.castPins ||= []; a.castRecent ||= [];
     if (a.useRef == null) a.useRef = true;
     applyTheme();
     db.setTavernBase(a.tavernUrl);
     AI.configureAi({ getData: D, save });
-    N.configureNai({ getSettings: naiCfg, onNotice: m => toast(m), getComic: () => D().options });
-    initNav(); initBlockUi(); initEditor(); initGen(); initParams(); initCast(); initFixed(); initLib(); initFindArt(); initCodeShare(); initSettings(); initCharacters(); initDraw(); initShare(); initComic();
+    N.configureNai({ getSettings: naiCfg, onNotice: m => { toast(m); addLog({ kind: 'nai', title: m, ok: true, detail: '' }); }, getComic: () => D().options });
+    initNav(); await initLog(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initExtra(); initGen2(); await initQueue();
     renderGen(); showHero();
+    purgeTrash();
     if (!raw) save({ flush: true });
+    if (window.ZK_DEMO) window.__zk = { D, A, save, M, db, renderGen, renderLib, showHero, storeResult };
+    if (!a.welcomed && !window.ZK_DEMO) push('welcome');
+    setTimeout(checkClipboardCode, 600);
+    const app = window.Capacitor?.Plugins?.App;
+    app?.addListener?.('resume', () => setTimeout(checkClipboardCode, 300));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkClipboardCode, 300); });
 }
 export function applyTheme() { const t = A().theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
 
 // ═════ 生图页 ═════
-const SIZES = { '竖': [832, 1216], '横': [1216, 832], '方': [1024, 1024] };
+// 免费尺寸：Opus 一次一张、不垫图、28 步以内、面积不超过 1024×1024 就不花 Anlas。全是 64 的倍数
+export const SIZE_LIST = [
+    { o: '竖', r: '2:3', w: 832, h: 1216 }, { o: '竖', r: '3:4', w: 896, h: 1152 }, { o: '竖', r: '4:5', w: 896, h: 1088 }, { o: '竖', r: '9:16', w: 768, h: 1344 }, { o: '竖', r: '1:2', w: 704, h: 1408 }, { o: '竖', r: '长条', w: 640, h: 1536 },
+    { o: '横', r: '3:2', w: 1216, h: 832 }, { o: '横', r: '4:3', w: 1152, h: 896 }, { o: '横', r: '5:4', w: 1088, h: 896 }, { o: '横', r: '16:9', w: 1344, h: 768 }, { o: '横', r: '2:1', w: 1408, h: 704 }, { o: '横', r: '长条', w: 1536, h: 640 },
+    { o: '方', r: '1:1', w: 1024, h: 1024 },
+    { o: '小', r: '竖 2:3', w: 512, h: 768 }, { o: '小', r: '横 3:2', w: 768, h: 512 }, { o: '小', r: '方', w: 640, h: 640 },
+].map(x => ({ ...x, k: x.w + 'x' + x.h }));
+const SIZES = Object.fromEntries(SIZE_LIST.map(x => [x.k, [x.w, x.h]]));
+const LEGACY = { '竖': '832x1216', '横': '1216x832', '方': '1024x1024' };
+export const sizeKey = v => LEGACY[v] || v;
+export const sizeName = (v, g) => { if (v === '自定') return '自定'; const x = SIZE_LIST.find(z => z.k === sizeKey(v)); return x ? (x.o === '小' ? '小 ' + x.r : x.o + ' ' + x.r) : v; };
+export const orientOf = v => { if (v === '自定') return ''; const x = SIZE_LIST.find(z => z.k === sizeKey(v)); return x ? (x.o === '小' ? (x.w > x.h ? '横' : x.w < x.h ? '竖' : '方') : x.o) : '竖'; };
 const G = () => A().gen;
-export const sizeOf = () => { const g = G(); if (g.size === '自定') return [Math.max(64, Math.round((+g.cw || 1024) / 64) * 64), Math.max(64, Math.round((+g.ch || 1536) / 64) * 64)]; return SIZES[g.size] || SIZES['竖']; };
-const fixedOn = () => A().fixed.filter(f => f.on);
-const castList = () => A().cast.map(k => D().characters?.[k]).filter(Boolean);
+export const sizeOf = (g = G()) => { if (g.size === '自定') return [Math.max(64, Math.round((+g.cw || 1024) / 64) * 64), Math.max(64, Math.round((+g.ch || 1536) / 64) * 64)]; return SIZES[sizeKey(g.size)] || SIZES['832x1216']; };
+export const SIZE_OF = SIZES;
+const fixedOn = () => { const sc = A().scene; return sc?.on && String(sc.t || '').trim() ? [sc] : []; };
+const castList = (keys = A().cast) => keys.map(k => D().characters?.[k]).filter(Boolean);
 function costs() {
     const g = G(), [w, h] = sizeOf();
     const extra = !!A().ref || (A().useRef && castList().some(c => c.charRef && D().charRefGroups?.[c.charRef]?.refs?.length) && N.charRefSupported());
-    return g.free ? extra : (g.count > 1 || g.steps > 28 || w * h > 1024 * 1024 || extra);
+    return g.free ? extra : (g.steps > 28 || w * h > 1024 * 1024 || extra);
 }
+export const hasKey = () => { const s = naiCfg(); return s.naiMode === 'site' ? !!String(s.naiSite || '').trim() : !!String(s.naiKey || '').trim(); };
 export function renderGen() {
     const d = D(), g = G();
     const name = d.active ? M.ticketName(d, d.active) : '';
-    $('#artName').textContent = (d.active && extras(d).blocked[`${d.active.type}:${d.active.id}`] ? '⊘ ' : '') + (name || '没选');
+    const blocked = d.active && isBlocked(d.active);
+    $('#artName').innerHTML = (blocked ? `<span class="ban">${ico('ban', 16)}</span>` : '') + esc(name || '没选画师串');
+    $('#artName').style.display = 'flex'; $('#artName').style.alignItems = 'center'; $('#artName').style.gap = '4px';
     const t = d.active && M.resolveTicket(d, d.active);
     $('#artCount').textContent = t ? (t.type === 'group' ? `${t.item.members.length} 位` : '单个画师') : '';
+    const cov = d.active && M.ticketCover(d, d.active), sw = $('#artSw');
+    sw.style.backgroundImage = '';
+    if (cov) db.thumbUrl(cov.path).then(x => { sw.style.backgroundImage = `url("${x.url}")`; }).catch(() => {});
     const cs = castList();
-    $('#entCast').innerHTML = cs.length ? cs.slice(0, 3).map(c => `<i data-av="${esc(c.key)}"></i>`).join('') + `<b style="font-weight:400">${cs.length > 3 ? '+' + (cs.length - 3) : cs.length === 1 ? esc(c0name(cs[0])) : cs.length + ' 个'}</b>` : '没选';
+    $('#entCast').innerHTML = cs.length ? cs.slice(0, 3).map(c => `<i data-av="${esc(c.key)}"></i>`).join('') + `<b style="font-weight:400">${cs.length > 3 ? '+' + (cs.length - 3) : cs.length === 1 ? esc(c0name(cs[0])) : cs.length + ' 个'}</b>` : '角色';
     paintAvatars($('#entCast'));
-    const on = fixedOn();
-    $('#entFixed').textContent = on.length ? (on.length === 1 ? on[0].n : on[0].n + ' 等 ' + on.length + ' 个') : '没开';
-    $('#entRef').innerHTML = A().ref ? `<img id="entRefImg" alt="">已加` : '加一张';
+    $('#entRef').innerHTML = A().ref ? `<img id="entRefImg" alt="">垫图` : '垫图';
+    renderStrLine();
     if (A().ref) db.thumbUrl(A().ref.path).then(t => { const i = $('#entRefImg'); if (i) i.src = t.url; });
     const [w, h] = sizeOf();
-    $('#parTxt').textContent = `${paramLabel()}　${costs() ? '会花 Anlas' : '不花 Anlas'}`;
+    $('#parTxt').textContent = `${sizeName(g.size)}　${w}×${h}　${g.steps} 步`;
     $('#goNote').textContent = costs() ? '会花 Anlas' : '不花 Anlas';
     if ($('#pos').value !== g.pos && document.activeElement !== $('#pos')) $('#pos').value = g.pos;
+    $('#posUndo').disabled = !posUndo.canUndo(); $('#posRedo').disabled = !posUndo.canRedo();
+    const he = $('#heroEmpty');
+    if (!D().history.length) he.innerHTML = hasKey() ? '写好画什么，点下面的生成' : `先填 NovelAI key 才能出图<button class="pbtn" data-page="nai" data-ic="key">填 key</button>`;
 }
 const c0name = c => c.name || c.key;
 async function paintAvatars(root) {
@@ -88,60 +110,78 @@ export async function showHero(path) {
     heroPath = path;
     const img = $('#heroImg');
     $('#heroEmpty').hidden = !!path;
-    if (!path) { img.classList.remove('on'); img.removeAttribute('src'); return; }
-    const u = await db.imageUrl(path);
+    if (!path) { img.classList.remove('on'); img.removeAttribute('src'); renderGen(); return; }
+    const u = await db.imageUrl(path).catch(() => '');
     if (heroPath !== path) return;
     img.onload = () => img.classList.add('on'); img.src = u;
 }
+// 正面提示词：撤销 重做
+export const posUndo = new Undo(() => G().pos, v => { G().pos = v; $('#pos').value = v; if ($('#pePos')) $('#pePos').value = v; save(); renderGen(); });
+/** 程序改正面（AI 扩写、插片段等）：记成一步，能撤销 */
+export function setPos(v, label = '') { posUndo.mark(); G().pos = v; $('#pos').value = v; if ($('#pePos')) $('#pePos').value = v; posUndo.mark(label); save(); renderGen(); }
 function initGen() {
     $('#artBtn').onclick = () => openSheet('arts');
-    $('#pos').addEventListener('input', () => { G().pos = $('#pos').value; save(); });
+    $('#pos').addEventListener('input', () => { G().pos = $('#pos').value; posUndo.typed(); save(); });
+    $('#posUndo').onclick = () => posUndo.undo();
+    $('#posRedo').onclick = () => posUndo.redo();
+    $('#posBig').onclick = () => push('posEdit');
     $('#toTags').onclick = async () => {
         const t = $('#pos').value.trim(); if (!t) { toast('先写画什么'); return; }
-        const b = $('#toTags'); if (b.disabled) return; b.disabled = true; b.querySelector('span').textContent = '在写…';
-        try { const out = await AI.translateToTags(t, { expand: !!A().plug?.expand }); $('#pos').value = out; G().pos = out; save(); toast('已改成标签', () => { $('#pos').value=t; G().pos=t; save(); }); }
-        catch (e) { toast(errText(e)); } finally { b.disabled = false; b.querySelector('span').textContent = 'AI 写成标签'; }
+        const b = $('#toTags'); if (b.disabled) return; b.disabled = true;
+        try { const out = await AI.translateToTags(t, { expand: !!A().plug?.expand }); setPos(out, 'AI 写成标签'); toast('已改成标签', { action: '撤销', onAction: () => posUndo.undo() }); }
+        catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
-    $('#go').onclick = generate;
-    $('#hero').onclick = () => { if (heroPath) openSheet('viewer', { path: heroPath }); };
+    $('#go').onclick = () => generate();
+    $('#cntBtn').onclick = () => openBatchGen();
+    $('#hero').onclick = e => { if (e.target.closest('[data-page]')) return; if (heroPath) push('viewer', { path: heroPath }); };
     onSheet.arts = () => {
         const d = D(), rec = d.recent.filter(r => M.resolveTicket(d, r));
         const all = Object.values(d.groups).sort((a, b) => (b.usedAt || b.createdAt || 0) - (a.usedAt || a.createdAt || 0)).map(g => ({ type: 'group', id: g.id }));
         const seen = new Set(); const list = [...rec, ...all].filter(r => { const k = r.type + r.id; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 80);
-        $('#artList').innerHTML = list.length ? list.map(r => { const t = M.resolveTicket(d, r), cur = M.sameRef(r, d.active); return `<button class="qf artrow" data-t="${r.type}" data-id="${esc(r.id)}"><i class="sw" data-cover="${esc(r.type + ':' + r.id)}"></i><span class="t"><b style="font-weight:${cur ? 600 : 400}">${esc(M.ticketName(d, r))}</b><br><small class="sub">${r.type === 'group' ? t.item.members.length + ' 位' : '单个画师'}${t.item.model ? '　' + esc(modelShort(t.item.model)) : ''}</small></span>${cur ? '<span class="box on"></span>' : ''}</button>`; }).join('') : '<div class="empty"><p>画师库还是空的</p><button class="pbtn" id="goLib">去画师库</button></div>';
+        $('#artList').innerHTML = list.length ? '<div class="list flat">' + list.map(r => { const t = M.resolveTicket(d, r), cur = M.sameRef(r, d.active); return `<button class="qf artrow" data-t="${r.type}" data-id="${esc(r.id)}"><i class="sw" data-cover="${esc(r.type + ':' + r.id)}"></i><span class="flex1" style="font-weight:${cur ? 600 : 400};display:flex;align-items:center;gap:4px">${isBlocked(r) ? `<span class="danger" style="display:flex">${ico('ban', 16)}</span>` : ''}${esc(M.ticketName(d, r))}</span><span class="sub sm">${r.type === 'group' ? t.item.members.length + ' 位' : '单个'}</span>${cur ? '<span class="box on"></span>' : ''}</button>`; }).join('') + '</div>' : '<div class="empty"><p>画师库还是空的</p><button class="pbtn" id="goLib" data-ic="grid">去画师库</button></div>';
         $('#goLib')?.addEventListener('click', () => { closeSheet(); tab('lib'); });
-        for (const i of $$('#artList [data-cover]')) { const [type, id] = i.dataset.cover.split(':'); const c = M.ticketCover(d, { type, id }); if (c) db.thumbUrl(c.path).then(t => { i.style.backgroundImage = `url("${t.url}")`; }); }
+        for (const i of $$('#artList [data-cover]')) { const [type, id] = i.dataset.cover.split(':'); const c = M.ticketCover(d, { type, id }); if (c) db.thumbUrl(c.path).then(t => { i.style.backgroundImage = `url("${t.url}")`; }).catch(() => {}); }
     };
     $('#artList').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; setActive({ type: b.dataset.t, id: b.dataset.id }); closeSheet(); };
-    // 看图
-    onSheet.viewer = async ({ path }) => {
-        const item = D().history.find(h => h.url === path);
-        $('#vImg').src = await db.imageUrl(path);
-        $('#vPrompt').textContent = item?.sent ? item.sent.prompt + (item.sent.chars?.length ? ' | ' + item.sent.chars.join(' | ') : '') : '';
-        const acts = [['i2i', '拿这张垫图'], ['save', '存为例图'], ['album', '下载到相册'], ['again', '用这套提示词再来'], ['del', '删掉这张']];
-        $('#vActs').innerHTML = acts.map(([k, t]) => `<button class="qf${k === 'del' ? ' danger' : ''}" data-a="${k}">${t}</button>`).join('');
-        $('#vActs').onclick = e => { const b = e.target.closest('[data-a]'); if (b) viewerAct(b.dataset.a, path, item); };
-    };
-    initHistory(); initRef();
+    initViewer(); initHistory(); initRef();
 }
 const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI Diffusion ', 'NAI ');
 
+// ── 看大图（推入页） ──
+let vCur = null;
+function initViewer() {
+    onPage.viewer = async ({ path }) => {
+        const item = D().history.find(h => h.url === path); vCur = { path, item };
+        $('#vTitle').textContent = item ? `${dayLabel(item.at)} ${new Date(item.at).toTimeString().slice(0, 5)}` : '这张图';
+        $('#vImg').src = ''; $('#vImg').src = await db.imageUrl(path).catch(() => '');
+        $('#vPrompt').textContent = item?.sent ? item.sent.prompt + (item.sent.chars?.length ? ' | ' + item.sent.chars.join(' | ') : '') : '没有记下提示词';
+        $('#vPrompt').hidden = false;
+        const acts = [['inpaint', 'pen', '局部重绘'], ['i2i', 'img', '拿去垫图'], ['save', 'book', '存成例图'], ['again', 'refresh', '再来一张'], ['album', 'download', '存到相册'], ['copy', 'copy', '复制提示词'], ['find', 'search', '找像的画师'], ['del', 'trash', '删掉']];
+        $('#vActs').innerHTML = acts.map(([k, ic, t]) => `<button data-a="${k}"${k === 'del' ? ' class="danger"' : ''}>${ico(ic, 22)}${t}</button>`).join('');
+    };
+    $('#vActs').onclick = e => { const b = e.target.closest('[data-a]'); if (b && vCur) viewerAct(b.dataset.a, vCur.path, vCur.item); };
+    $('#vShare').onclick = async () => { if (!vCur) return; try { const u = await db.imageDataUrl(vCur.path); await saveFile(`智库_${Date.now()}.png`, await (await fetch(u)).blob()); } catch (e) { toast(errText(e)); } };
+}
 async function viewerAct(a, path, item) {
     try {
-        if (a === 'i2i') { A().ref = { path, strength: A().ref?.strength ?? 0.7 }; save(); closeSheet(); renderGen(); toast('已放进垫图'); }
+        if (a === 'inpaint') { push('inpaint', { path }); return; }
+        if (a === 'i2i') { A().ref = { path, strength: A().ref?.strength ?? 0.7 }; save(); back(); renderGen(); toast('已放进垫图'); }
         if (a === 'save') {
             const d = D(); if (!d.active) { toast('先选一个画师串'); return; }
             const t = M.resolveTicket(d, d.active); const im = await db.putImage(await db.imageDataUrl(path));
             t.item.images.push({ id: M.uid('i'), path: im.path, nsfw: /\bnsfw\b/i.test(item?.sent?.prompt || ''), template: '', createdAt: Date.now() });
-            save(); closeSheet(); renderLib(); toast('已存为 ' + M.ticketName(d, d.active) + ' 的例图');
+            save(); renderLib(); toast('已存成 ' + M.ticketName(d, d.active) + ' 的例图');
         }
         if (a === 'album') { await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast('已存到相册'); }
-        if (a === 'again') { if (item?.sent?.prompt) { closeSheet(); generate({ raw: item.sent }); } }
+        if (a === 'again') { if (item?.sent?.prompt) { back(); generate({ raw: item.sent }); } else toast('这张没有记下提示词'); }
+        if (a === 'copy') { const { copyText } = await import('./log.js'); await copyText(item?.sent?.prompt || ''); toast('已复制'); }
+        if (a === 'find') { push('findArt', { path }); }
         if (a === 'del') {
-            if (!(await ask({ title: '删掉这张图？', ok: '删除', danger: true }))) return;
-            const d = D(), row = putTrash(d, 'image', item?.id || path, '图 1 张', item ? [item] : []);
-            d.history = d.history.filter(h => h.url !== path);
-            save(); showHero(); toast('已放进回收站', () => { const old = restoreTrash(d, row.id); if (!old) return; d.history.unshift(...old.value); save(); showHero(); });
+            const d = D(), it = d.history.find(h => h.url === path); if (!it) return;
+            d.history = d.history.filter(h => h !== it);
+            const tid = trashPut({ kind: 'img', name: '图 1 张', cover: path, payload: { items: [it] } });
+            save(); back(); showHero();
+            toast('已放进回收站', { action: '撤销', onAction: () => import('./extra.js').then(x => x.trashRestore(tid)) });
         }
     } catch (e) { toast(errText(e)); }
 }
@@ -162,53 +202,66 @@ function lookTags(c) {
     const rest = c.canonKeepLook ? tagText((c.appearance || []).filter(x => !GENDER_WORD.test(String(x.en || '').trim()))) : '';
     return [tag, rest].filter(Boolean).join(', ');
 }
-function charPrompt(c) {
+export function charPrompt(c) {
     const o = c.outfitMode === 'fixed' ? (c.outfits || []).find(x => x.id === c.outfitId) || c.outfits?.[0] : null;
-    const accessories = (o?.accessories || []).map(id => D().outfits?.[id]).filter(Boolean);
-    return joinTags([genderOf(c), lookTags(c), tagText(o?.tags), ...accessories.map(a => tagText(a.tags))]);
+    return joinTags([genderOf(c), lookTags(c), tagText(o?.tags)]);
 }
-function peopleTags(cs) {
+export function peopleTags(cs) {
     const n = { girl: 0, boy: 0, other: 0 }; for (const c of cs) n[genderOf(c)]++;
     const w = (k, s) => n[k] ? (n[k] === 1 ? `1${k}` : `${n[k]}${k}s`) : '';
     return joinTags([w('boy'), w('girl'), w('other'), cs.length === 1 ? 'solo' : '']);
 }
-async function posEnglish(text) {
+export { joinTags };
+export async function toEnglish(text) {
     const g = G();
     if (!AI.hasChinese(text)) return text;
+    A().trCache ||= {};
     if (g.posZh === text && g.posEn) return g.posEn;
+    if (A().trCache[text]) return A().trCache[text];
     if (!AI.currentApi()) {
         if (/nai-diffusion-5/.test(naiCfg().novelaimode)) return text;
-        throw new Error('NovelAI 4.5 看不懂中文：先点「AI 写成标签」，或者到设置 → AI 预设加一个接口');
+        throw new Error('NovelAI 4.5 看不懂中文：先点「写成标签」，或者到设置 → AI 预设加一个接口');
     }
     toast('先把中文写成标签…');
     const en = await AI.translateToTags(text);
-    g.posZh = text; g.posEn = en; save();
+    const keys = Object.keys(A().trCache); if (keys.length > 60) delete A().trCache[keys[0]];
+    A().trCache[text] = en; save();
     return en;
 }
-async function fixedEnglish(f) { if (!AI.hasChinese(f.t)) return f.t; if (f.en && f.zh === f.t) return f.en; f.en = await AI.translateToTags(f.t); f.zh = f.t; save(); return f.en; }
-async function composeNow() {
+/** 固定提示词有中文：转过一次记住（按原文记） */
+async function sceneEnglish(sc) { const t = expandWild(sc.t); if (!AI.hasChinese(t)) return t; return toEnglish(t); }
+async function fixedEnglish(f) { const t = expandWild(f.t); if (!AI.hasChinese(t)) return t; if (t === f.t && f.en && f.zh === f.t) return f.en; const en = await toEnglish(t); if (t === f.t) { f.en = en; f.zh = f.t; save(); } return en; }
+/** 生图页现在的设置拍一份（批量用：排队时就定下来，中途改生图页不影响） */
+export function snapshot() {
+    const g = G();
+    return { active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
+}
+/** 拼出要发给 NovelAI 的提示词。snap 不给就用生图页现在的 */
+export async function composeNow(snap = snapshot(), { posText, charExtra = {}, scene } = {}) {
+    const sc = scene !== undefined ? scene : snap.scene;
     const d = D(), s = naiCfg();
-    const artist = d.active ? M.ticketString(d, d.active) : '';
-    const aneg = d.active ? M.ticketNeg(d, d.active) : '';
-    const cs = castList();
-    const pos = await posEnglish(G().pos.trim());
-    const fixed = []; for (const f of fixedOn()) fixed.push(await fixedEnglish(f));
+    const artist = snap.artistText ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketString(d, snap.active) : '');
+    const aneg = snap.artistNeg ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketNeg(d, snap.active) : '');
+    const cs = castList(snap.cast);
+    const pos = await toEnglish(expandWild(String(posText ?? snap.pos).trim()));
+    const fixed = sc?.t ? [await sceneEnglish(sc)] : [];
     const q = qualityPresets({ ...s, UCP_novelai: N.ucpValue(s) });
     if (String(s.UCP_novelai) === 'custom') q.ucp = String(s.UCP_custom || '').trim();
-    const body = joinTags([peopleTags(cs), pos, ...fixed]);
+    const body = joinTags([peopleTags(cs), pos, ...fixed, ...(snap.combo || [])]);
     const positive = joinTags([artist, body, String(s.AQT_novelai) !== '' ? dropRepeats(q.aqt, body) : '']);
-    const negative = joinTags([q.ucp, aneg, ...cs.map(c => c.negative || '')]);
+    const fixedNeg = [sc?.neg || ''];
+    const negative = joinTags([q.ucp, aneg, ...fixedNeg, snap.neg || '', ...cs.map(c => c.negative || '')]);
     const multi = cs.length > 1;
-    const chars = multi ? cs.map(c => ({ prompt: charPrompt(c), uc: '' })) : [];
-    const single = cs.length === 1 ? charPrompt(cs[0]) : '';
+    const chars = multi ? cs.map(c => ({ prompt: joinTags([charPrompt(c), charExtra[c.key] || '']), uc: '' })) : [];
+    const single = cs.length === 1 ? joinTags([charPrompt(cs[0]), charExtra[cs[0].key] || '']) : '';
     let director = null;
-    if (A().useRef && N.charRefSupported()) {
+    if (snap.useRef && N.charRefSupported()) {
         const refs = cs.flatMap(c => D().charRefGroups?.[c.charRef]?.refs || []);
         if (refs.length) director = await Promise.all(refs.map(async r => ({ key: M.uid('k'), data: (await db.imageDataUrl(r.path)).split(',')[1], type: r.type || 'character', strength: Number(r.strength ?? 0.6) })));
     }
-    return { positive: single ? joinTags([artist, peopleTags(cs), single, pos, ...fixed, dropRepeats(q.aqt, body + ', ' + single)]) : positive, negative, chars, director };
+    return { positive: single ? joinTags([artist, peopleTags(cs), single, pos, ...fixed, ...(snap.combo || []), dropRepeats(q.aqt, body + ', ' + single)]) : positive, negative, chars, director };
 }
-async function i2iImage(path, w, h) {
+export async function i2iImage(path, w, h) {
     const src = await db.imageDataUrl(path);
     const im = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('垫图打不开')); i.src = src; });
     const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
@@ -217,143 +270,97 @@ async function i2iImage(path, w, h) {
     x.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh);
     return c.toDataURL('image/png').split(',')[1];
 }
-let busy = false;
-export async function generate({ raw } = {}) {
-    if (busy) { N.stopQueue(); return; }
+/** 按一份设置出一张，存进历史。批量和单张都走这里 */
+export async function genOne(snap, { posText, charExtra, scene, seed, from = '生图', signal } = {}) {
     const s = naiCfg();
-    if (s.naiMode !== 'site' && !String(s.naiKey || '').trim()) { toast('先到设置 → NovelAI 填 key'); push('settings'); return; }
+    const [w, h] = sizeOf(snap);
+    const p = await composeNow(snap, { posText, charExtra, scene });
+    const i2i = snap.ref ? { image: await i2iImage(snap.ref.path, w, h), strength: snap.ref.strength ?? 0.7, noise: snap.ref.noise ?? 0 } : null;
+    const cfg = { ...s, novelai_steps: String(snap.steps), naiFreeOnly: String(!!snap.free) };
+    const model = (snap.active && M.resolveTicket(D(), snap.active)?.item?.model) || null;
+    const r = await N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, seed, signal })));
+    return storeResult(r, from);
+}
+export async function storeResult(r, from) {
+    const im = await db.putImage(r.image);
+    const item = { id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from, at: Date.now() };
+    D().history.unshift(item); trimHistory(); save();
+    return item;
+}
+function trimHistory() {
+    const cap = +(A().hisCap || 0); const d = D(); if (!cap || d.history.length <= cap) return;
+    const keep = new Set(); for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) keep.add(i.path);
+    for (const h of d.history.splice(cap)) if (!keep.has(h.url)) db.deleteImage(h.url).catch(() => {});
+}
+let busy = false, ctl = null;
+export async function generate({ raw } = {}) {
+    if (busy) { ctl?.abort(); N.stopQueue(); return; }
+    if (!hasKey()) { toast('先到设置 → NovelAI 填 key'); push('nai'); return; }
     const g = G();
     if (!raw && !g.pos.trim() && !castList().length && !D().active) { toast('先写画什么'); return; }
-    const hero = $('#hero'), go = $('#go');
-    busy = true; hero.classList.add('busy'); go.firstChild.textContent = '停止';
-    let batchTotal=0,batchDone=0,batchFailed=0;
+    if (!raw && D().active && isBlocked(D().active)) { /* 拉黑的也照样能生图，不拦 */ }
+    const hero = $('#hero');
+    busy = true; ctl = new AbortController(); hero.classList.add('busy'); $('#goTxt').textContent = '停止';
     try {
-        const [w, h] = raw ? [raw.params?.width || sizeOf()[0], raw.params?.height || sizeOf()[1]] : sizeOf();
-        if (A().ref && g.free && !raw && !(await ask({ title: '垫图会花 Anlas', desc: 'Opus 免费出图不能带垫图。还是要生成吗？', ok: '照样生成' }))) return;
-        const p = raw ? { positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), director: null } : await composeNow();
-        const i2i = !raw && A().ref ? { image: await i2iImage(A().ref.path, w, h), strength: A().ref.strength ?? 0.7, noise: 0 } : null;
-        const cfg = { ...s, novelai_steps: String(g.steps), naiFreeOnly: String(!!g.free) };
-        const model = (D().active && M.resolveTicket(D(), D().active)?.item?.model) || null;
-        const n = raw ? 1 : g.count;
-        if(n>1){batchTotal=n;await startBatch(n);}
-        let last = null;
-        for (let k = 0; k < n; k++) {
-            if(batchTotal)await waitBatch();
-            const r = await retryGenerate(() => N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, appRetryManaged: true }))), {
-                count: s.appRetryCount ?? 2,
-                onRetry: (attempt, max, error) => {
-                    go.firstChild.textContent = `重试 ${attempt}/${max}`;
-                    addLog('出图', '出图自动重试', { service: 'NovelAI', status: error.status || 0, retry: `${attempt}/${max}` }, true);
-                }
-            });
-            const im = await db.putImage(r.image);
-            const item = { id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from: '生图', at: Date.now() };
-            D().history.unshift(item); last = im.path; save();
-            if(batchTotal){batchDone++;await updateBatch(batchDone,batchTotal);}
-            showHero(im.path);
-            if (n > 1) toast(`第 ${k + 1} 张，共 ${n} 张`);
-        }
+        if (A().ref && g.free && !raw && !(await ask({ title: '垫图会花 Anlas', desc: 'Opus 免费出图不能带垫图', ok: '照样生成' }))) return;
+        let item;
+        if (raw) {
+            const s = naiCfg();
+            const w = raw.params?.width || sizeOf()[0], h = raw.params?.height || sizeOf()[1];
+            const r = await N.generate({ positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal });
+            item = await storeResult(r, '生图'); void s;
+        } else item = await genOne(snapshot(), { signal: ctl.signal });
+        showHero(item.url);
+        { const sc = fixedOn()[0]; if (sc) { const r = A().recentScenes.filter(x => x.t !== sc.t); r.unshift({ n: sc.n, t: sc.t, neg: sc.neg || '', tags: sc.tags || [], at: Date.now() }); A().recentScenes = r.slice(0, 30); } }
         A().castRecent = [...A().cast, ...A().castRecent.filter(k => !A().cast.includes(k))].slice(0, 20);
         if (D().active) M.touchRecent(D(), D().active);
         save();
-        if (last && n === 1) $('#hero').animate?.([{ opacity: .6 }, { opacity: 1 }], { duration: 300 });
-    } catch (e) { if (e?.name !== 'AbortError') { batchFailed++; toast(errText(e)); } }
-    finally { if(batchTotal)await finishBatch(batchDone,batchFailed); busy = false; hero.classList.remove('busy'); go.firstChild.textContent = '生成'; renderGen(); }
+        $('#hero').animate?.([{ opacity: .6 }, { opacity: 1 }], { duration: 300 });
+    } catch (e) { if (e?.name !== 'AbortError') toast(errText(e)); }
+    finally { busy = false; ctl = null; hero.classList.remove('busy'); $('#goTxt').textContent = '生成'; renderGen(); }
 }
 // 生图参数临时盖在设置上（步数、只出不花）
-async function withCfg(over, fn) { S.naiOver = over; try { return await fn(); } finally { S.naiOver = null; } }
+export async function withCfg(over, fn) { S.naiOver = over; try { return await fn(); } finally { S.naiOver = null; } }
 
 // ── 参数面板 ──
 let stepSet;
-const PARAM_GEN = ['size', 'count', 'steps', 'free', 'cw', 'ch'];
-const PARAM_NAI = ['novelaimode', 'novelai_sampler', 'Schedule', 'nai3Scale', 'cfg_rescale', 'UCP_novelai', 'UCP_custom', 'AQT_novelai'];
-const paramValues = () => ({ gen: Object.fromEntries(PARAM_GEN.map(k => [k, G()[k]])), nai: Object.fromEntries(PARAM_NAI.map(k => [k, A().nai?.[k] ?? N.DEFAULTS[k]])) });
-const activeParam = () => A().paramSets?.find(x => x.id === A().paramSetId);
-const paramDirty = () => { const p = activeParam(); if (!p) return true; const cur = paramValues(); return PARAM_GEN.some(k => cur.gen[k] !== p.gen[k]) || PARAM_NAI.some(k => cur.nai[k] !== (p.nai[k] ?? N.DEFAULTS[k])); };
-const paramLabel = () => (activeParam()?.name || '自定') + (paramDirty() ? '　改过' : '');
-function renderParamCards() {
-    const root = $('#paramCards'); if (!root) return;
-    root.innerHTML = A().paramSets.map(p => `<button class="param-card${p.id === A().paramSetId ? ' on' : ''}" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(p.gen.size)}　${p.gen.steps} 步　${p.gen.free ? '不花' : '会花'}</small></button>`).join('');
-}
 function initParams() {
-    const sheet = $('#sh-params');
-    sheet.insertAdjacentHTML('afterbegin', '<div class="rowb param-head"><div class="param-cards" id="paramCards"></div><button class="tb" id="paramSave" aria-label="存成一套">＋ 存成一套</button></div>');
-    $('#paramCards').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; const p = A().paramSets.find(x => x.id === b.dataset.id); if (!p) return; Object.assign(G(), p.gen); Object.assign(A().nai ||= {}, p.nai); A().paramSetId = p.id; save(); paramSync(); toast('已换成 ' + p.name); };
-    $('#paramSave').onclick = async () => { const name = await ask({ title: '存成一套参数', ok: '保存', input: '', placeholder: '方案名字' }); if (!name) return; const p = { id: M.uid('ps_'), name, ...paramValues() }; A().paramSets.push(p); A().paramSetId = p.id; save(); paramSync(); toast('已存成 ' + name); };
-    longPress($('#paramCards'), '.param-card', async (_, el) => {
-        const p = A().paramSets.find(x => x.id === el.dataset.id); if (!p) return;
-        const choice = await menu(p.name, [{ t: '改名' }, { t: '用现在的设置覆盖' }, { t: '删除这套参数', danger: true }]);
-        if (choice === 0) { const name = await ask({ title: '改方案名', ok: '保存', input: p.name }); if (name) p.name = name; }
-        if (choice === 1 && await ask({ title: '覆盖「' + p.name + '」？', ok: '覆盖' })) Object.assign(p, paramValues());
-        if (choice === 2 && A().paramSets.length > 1 && await ask({ title: '删除「' + p.name + '」？', ok: '删除', danger: true })) { A().paramSets = A().paramSets.filter(x => x !== p); if (A().paramSetId === p.id) A().paramSetId = A().paramSets[0].id; }
-        save(); paramSync();
-    });
-    seg($('#segSize'), v => { G().size = v; $('#customRow').hidden = v !== '自定'; paramSync(); });
-    seg($('#segCount'), v => { const g = G(); g.count = +v; if (g.count > 1 && g.free) { g.free = false; toast('多张会花 Anlas'); } paramSync(); });
+    $('#sizeGrid').onclick = e => { const b = e.target.closest('[data-sz]'); if (!b) return; G().size = b.dataset.sz; paramSync(); };
     stepSet = knob($('#stepK'), 1, 50, 28, v => { const g = G(); g.steps = v; $('#stepN').textContent = v; if (v > 28 && g.free) { g.free = false; toast('超过 28 步会花 Anlas'); } paramSync(); });
     for (const id of ['cw', 'ch']) $('#' + id).addEventListener('change', () => { G()[id] = Math.max(64, Math.round((+$('#' + id).value || 1024) / 64) * 64); $('#' + id).value = G()[id]; paramSync(); });
-    $('#freeT').onclick = () => { const g = G(); g.free = !g.free; if (g.free) { if (g.count > 1) g.count = 1; if (g.steps > 28) g.steps = 28; } paramSync(); };
+    $('#freeT').onclick = () => { const g = G(); g.free = !g.free; if (g.free && g.steps > 28) g.steps = 28; paramSync(); };
     onSheet.params = paramSync;
 }
 function paramSync() {
     const g = G(), [w, h] = sizeOf();
-    segSet($('#segSize'), g.size); segSet($('#segCount'), g.count);
+    const cur = g.size === '自定' ? '自定' : sizeKey(g.size), box = (w, h) => { const m = 28 / Math.max(w, h); return `<span class="szb" style="width:${Math.round(w * m)}px;height:${Math.round(h * m)}px"></span>`; };
+    $('#sizeGrid').innerHTML = ['竖', '横', '方', '小'].map(o => `<p class="szh">${o === '小' ? '小图 出得快' : o}</p><div class="szg">${SIZE_LIST.filter(x => x.o === o).map(x => `<button data-sz="${x.k}" class="${cur === x.k ? 'on' : ''}" aria-label="${x.o} ${x.r} ${x.w}×${x.h}">${box(x.w, x.h)}<b>${x.r}</b><small>${x.w}×${x.h}</small></button>`).join('')}${o === '小' ? `<button data-sz="自定" class="${cur === '自定' ? 'on' : ''}"><span class="szb cus"></span><b>自定</b><small>${cur === '自定' ? g.cw + '×' + g.ch : '自己填'}</small></button>` : ''}</div>`).join('');
     $('#customRow').hidden = g.size !== '自定'; $('#cw').value = g.cw; $('#ch').value = g.ch;
-    $('#sizeTxt').textContent = `${w}×${h}${g.free && w * h > 1024 * 1024 ? ' → 出图时压到 1024×1024 以内' : ''}`;
+    $('#sizeTxt').textContent = w * h > 1024 * 1024 ? (g.free ? '这个尺寸超出免费范围，出图时会压到 1024×1024 以内' : '这个尺寸超出免费范围，会花 Anlas') : '';
     stepSet(g.steps, true); $('#stepN').textContent = g.steps;
     $('#freeT').classList.toggle('on', !!g.free); $('#freeT .box').classList.toggle('on', !!g.free);
-    renderParamCards(); save(); renderGen();
+    save(); renderGen();
 }
 
 // ── 历史 ──
-let hisShown = 0, hisObs = null;
-const hisSelected = new Set();
-function historySelection() {
-    $('#hisActions').hidden = !hisSelected.size;
-    $('#hisN').textContent = `选了 ${hisSelected.size} 张`;
-    $$('#hisGrid [data-p]').forEach(b => b.classList.toggle('selected', hisSelected.has(b.dataset.p)));
-}
+let hisShown = 0, hisObs = null, hisPick = null;
+/** 从历史里挑一张（垫图用） */
+export function pickFromHistory(cb, title = '挑一张') { openSheet('history'); hisPick = cb; $('#sh-history h2').textContent = title; }
+export const heroNow = () => heroPath;
 function initHistory() {
-    onPage.history = () => { hisShown = 0; hisSelected.clear(); $('#hisGrid').innerHTML = ''; $('#hisViewN').textContent = (A().historyCols || 3) + ' 列'; $('#hisGrid').dataset.cols = A().historyCols || 3; historySelection(); moreHistory(); };
+    onSheet.history = () => { hisShown = 0; $('#hisGrid').innerHTML = ''; $('#hisN').textContent = D().history.length + ' 张'; moreHistory(); };
     hisObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) moreHistory(); }, { root: $('#hisScroll'), rootMargin: '400px' });
     hisObs.observe($('#hisMore'));
-    $('#hisView').onclick = () => { A().historyCols = A().historyCols === 4 ? 3 : 4; $('#hisViewN').textContent = A().historyCols + ' 列'; $('#hisGrid').dataset.cols = A().historyCols; save(); };
-    $('#hisAll').onclick = () => { if (hisSelected.size === D().history.length) hisSelected.clear(); else D().history.forEach(h => hisSelected.add(h.url)); historySelection(); };
-    $('#hisGrid').onclick = e => {
-        const day = e.target.closest('[data-day]');
-        if (day) { const paths = D().history.filter(h => dayLabel(h.at) === day.dataset.day).map(h => h.url); const all = paths.every(p => hisSelected.has(p)); paths.forEach(p => all ? hisSelected.delete(p) : hisSelected.add(p)); historySelection(); return; }
-        const b = e.target.closest('[data-p]'); if (!b) return;
-        if (hisSelected.size) { hisSelected.has(b.dataset.p) ? hisSelected.delete(b.dataset.p) : hisSelected.add(b.dataset.p); historySelection(); return; }
-        showHero(b.dataset.p); openSheet('viewer', { path: b.dataset.p });
-    };
-    longPress($('#hisGrid'), '[data-p]', (_, b) => { hisSelected.add(b.dataset.p); historySelection(); });
-    $('#hisGrid').addEventListener('pointermove', e => { if (!hisSelected.size || !e.buttons) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('#hisGrid [data-p]'); if (b && !hisSelected.has(b.dataset.p)) { hisSelected.add(b.dataset.p); historySelection(); } });
-    $('#hisActions').onclick = async e => {
-        const a = e.target.closest('[data-hact]')?.dataset.hact; if (!a) return;
-        const picked = D().history.filter(h => hisSelected.has(h.url));
-        try {
-            if (a === 'album') for (const h of picked) await saveToAlbum(await db.imageDataUrl(h.url), `智库_${h.id}.png`);
-            if (a === 'export') { const files = []; for (const h of picked) { const u = await db.imageDataUrl(h.url); const s = atob(u.split(',')[1]); files.push({ name: h.id + '.png', data: Uint8Array.from(s, x => x.charCodeAt(0)) }); } await saveFile('智库历史图片.zip', zip(files)); }
-            if (a === 'delete') {
-                if (!(await ask({ title: `删除 ${picked.length} 张图？`, ok: '删除', danger: true }))) return;
-                const d = D(), row = putTrash(d, 'image', 'batch', `图 ${picked.length} 张`, picked);
-                d.history = d.history.filter(h => !hisSelected.has(h.url));
-                save(); showHero(); onPage.history();
-                toast('已放进回收站', () => { const old = restoreTrash(d, row.id); if (!old) return; d.history.unshift(...old.value); save(); onPage.history(); showHero(); });
-            }
-            if (a !== 'delete') { hisSelected.clear(); historySelection(); }
-            if (a !== 'delete') toast('已处理 ' + picked.length + ' 张');
-        } catch (error) { toast(errText(error)); }
-    };
+    $('#hisGrid').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; if (hisPick) { const f = hisPick; hisPick = null; closeSheet(); f(b.dataset.p); return; } showHero(b.dataset.p); push('viewer', { path: b.dataset.p }); };
+    $('#sh-history').addEventListener('closed', () => { hisPick = null; $('#sh-history h2').textContent = '历史'; });
 }
-let hisLoading = false;
 function moreHistory() {
     const h = D().history; $('#hisMore').textContent = h.length ? '' : '还没有出过图';
-    if (!$('#history').classList.contains('on') || hisShown >= h.length) return;
+    if (!$('#sh-history').classList.contains('on') || hisShown >= h.length) return;
     const part = h.slice(hisShown, hisShown + 60); let html = '', lastDay = hisShown ? dayLabel(h[hisShown - 1].at) : '';
-    for (const it of part) { const day = dayLabel(it.at); if (day !== lastDay) { html += `<div class="hisday"><span>${day}</span><button data-day="${esc(day)}">这天全选</button></div>`; lastDay = day; } html += `<button data-p="${esc(it.url)}" aria-label="${day} 的图"></button>`; }
+    for (const it of part) { const day = dayLabel(it.at); if (day !== lastDay) { html += `<div class="hisday">${day}</div>`; lastDay = day; } html += `<button data-p="${esc(it.url)}" aria-label="${day} 的图"></button>`; }
     $('#hisGrid').insertAdjacentHTML('beforeend', html);
-    for (const b of [...$('#hisGrid').querySelectorAll('button:not([data-l])')]) { b.dataset.l = 1; db.thumbUrl(b.dataset.p).then(t => { b.style.backgroundImage = `url("${t.url}")`; }); }
+    for (const b of [...$('#hisGrid').querySelectorAll('button:not([data-l])')]) { b.dataset.l = 1; db.thumbUrl(b.dataset.p).then(t => { b.style.backgroundImage = `url("${t.url}")`; }).catch(() => {}); }
     hisShown += part.length;
 }
 
@@ -362,11 +369,12 @@ let refSet;
 function initRef() {
     refSet = knob($('#refK'), 1, 99, 70, v => { if (A().ref) { A().ref.strength = v / 100; $('#refN').textContent = v; save(); } });
     onSheet.ref = async () => {
-        const r = A().ref; $('#refPrev').hidden = !r; $('#refClear').hidden = !r;
+        const r = A().ref; $('#refPrev').hidden = !r; $('#refClear').hidden = !r; $('#refFind').hidden = !r;
         if (r) { $('#refImg').src = (await db.thumbUrl(r.path)).url; const v = Math.round((r.strength ?? 0.7) * 100); refSet(v, true); $('#refN').textContent = v; }
     };
     $('#refFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); A().ref = { path: im.path, strength: 0.7 }; save(); renderGen(); closeSheet(); toast('已加参考图'); } catch (er) { toast(errText(er)); } };
     $('#refClear').onclick = () => { A().ref = null; save(); renderGen(); closeSheet(); };
+    $('#refFind').onclick = () => { const p = A().ref?.path; closeSheet(); if (p) push('findArt', { path: p }); };
 }
 
 // ═════ 选入画角色 ═════
@@ -377,13 +385,11 @@ function initCast() {
     $('#castDone').onclick = () => { closeSheet(); renderGen(); };
     $('#refToggle').onclick = () => { A().useRef = !A().useRef; $('#refToggle .box').classList.toggle('on', A().useRef); save(); renderGen(); };
     const body = $('#castBody');
-    // 点一下选上 / 取消
     body.addEventListener('click', e => {
         const t = e.target.closest('.ct'); if (t) { const k = t.dataset.c, a = A(); a.cast = a.cast.includes(k) ? a.cast.filter(x => x !== k) : [...a.cast, k]; t.classList.toggle('sel', a.cast.includes(k)); t.setAttribute('aria-pressed', a.cast.includes(k)); $('#castN').textContent = a.cast.length; save(); return; }
         const f = e.target.closest('[data-addfan]'); if (f) { addCanon(canonHits[+f.dataset.addfan]); return; }
         if (e.target.closest('[data-newc]')) newChar(castQ);
     });
-    // 长按置顶；在置顶里长按可以拖动换位置
     let drag = null;
     longPress(body, '.ct', (e, t) => {
         const k = t.dataset.c, a = A();
@@ -395,17 +401,17 @@ function initCast() {
     body.addEventListener('pointerup', end); body.addEventListener('pointercancel', end);
 }
 const charHay = c => [c.name, ...(c.aliases || []), c.canonTag, c.work].filter(Boolean).join(' ').toLowerCase();
-function tile(c) { const sel = A().cast.includes(c.key); return `<button class="ct${sel ? ' sel' : ''}" data-c="${esc(c.key)}" aria-pressed="${sel}"><i data-av="${esc(c.key)}"></i><span>${esc(c.name)}<br><span class="sub" style="font-weight:400">${esc(c.canonOn && c.work ? c.work : { girl: '女', boy: '男', other: '其他' }[genderOf(c)])}</span></span></button>`; }
+function tile(c) { const sel = A().cast.includes(c.key); return `<button class="ct${sel ? ' sel' : ''}" data-c="${esc(c.key)}" aria-pressed="${sel}"><i data-av="${esc(c.key)}"></i><span>${esc(c.name)}</span></button>`; }
 function renderCast() {
     const chars = Object.values(D().characters || {}).filter(c => c && c.key);
     const a = A(); let h = '';
     if (castQ) {
         const q = castQ.toLowerCase(); const mine = chars.filter(c => charHay(c).includes(q));
-        if (canonHits.length) h += '<div class="shd"><h2>认出来的同人</h2></div>' + canonHits.map((r, i) => { const have = chars.find(c => c.canonTag === r.canon); return `<div class="qf"><i style="width:44px;height:44px;flex-shrink:0;background:var(--ph)"></i><span style="flex:1"><b style="font-weight:600">${esc(r.zh)}</b><br><small class="sub sm">${esc(r.canon)}${r.work ? '　' + esc(r.work) : ''}</small></span><button class="tb" data-addfan="${i}">${have && a.cast.includes(have.key) ? '已选' : '选上'}</button></div>`; }).join('');
+        if (canonHits.length) h += '<div class="shd"><h2>认出来的同人</h2></div><div class="list flat">' + canonHits.map((r, i) => { const have = chars.find(c => c.canonTag === r.canon); return `<div class="qf"><span class="flex1"><b style="font-weight:600">${esc(r.zh)}</b>　<span class="sub sm">${esc(r.canon)}</span></span><button class="act" data-addfan="${i}">${ico('plus', 16)}${have && a.cast.includes(have.key) ? '已选' : '选上'}</button></div>`; }).join('') + '</div>';
         if (mine.length) h += '<div class="shd"><h2>你的角色</h2></div><div class="cg">' + mine.map(tile).join('') + '</div>';
-        if (!mine.length && !canonHits.length) h = `<p class="sub mt20">${canonFor === castQ ? '没找到「' + esc(castQ) + '」' : AI.currentApi() && castQ.length >= 2 ? '在认…' : '没找到「' + esc(castQ) + '」'}</p><button class="tb" data-newc>新建这个角色</button>`;
+        if (!mine.length && !canonHits.length) h = `<p class="sub mt24 ctr">${canonFor === castQ ? '没找到「' + esc(castQ) + '」' : AI.currentApi() && castQ.length >= 2 ? '在认…' : '没找到「' + esc(castQ) + '」'}</p><div class="rowc" style="justify-content:center"><button class="act" data-newc>${ico('plus', 16)}新建这个角色</button></div>`;
     } else if (!chars.length) {
-        h = '<div class="empty"><p>还没有角色，搜个名字试试，同人能直接认出来</p></div>';
+        h = '<div class="empty"><p>还没有角色，搜个名字试试</p></div>';
     } else {
         const by = k => chars.find(c => c.key === k);
         const pins = a.castPins.map(by).filter(Boolean), pinK = new Set(pins.map(c => c.key));
@@ -414,7 +420,7 @@ function renderCast() {
         const fans = chars.filter(c => !used.has(c.key) && c.canonOn && c.canonTag);
         const groups = {}; for (const c of chars) if (!used.has(c.key) && !(c.canonOn && c.canonTag)) (groups[c.cardName || c.card || '自建'] ||= []).push(c);
         const sec = (t, list, id) => list.length ? `<div class="shd"><h2>${esc(t)}</h2></div><div class="cg"${id ? ` id="${id}"` : ''}>${list.map(tile).join('')}</div>` : '';
-        h = sec('置顶', pins, 'pinGrid') + sec('最近用过', recent) + sec('同人', fans) + Object.entries(groups).sort((x, y) => (x[0] === '自建') - (y[0] === '自建')).map(([k, l]) => sec(k === '自建' ? '自建' : k + '　角色卡', l)).join('');
+        h = sec('置顶', pins, 'pinGrid') + sec('最近用过', recent) + sec('同人', fans) + Object.entries(groups).sort((x, y) => (x[0] === '自建') - (y[0] === '自建')).map(([k, l]) => sec(k === '自建' ? '自建' : k, l)).join('');
     }
     $('#castBody').innerHTML = h; $('#castN').textContent = a.cast.length; paintAvatars($('#castBody'));
 }
@@ -430,7 +436,7 @@ function addCanon(r) {
     save(); toast('已选上 ' + c.name); renderCast();
 }
 async function newChar(name) {
-    const g = await menu('「' + name + '」是', [{ t: '女' }, { t: '男' }]); if (g == null) return;
+    const g = await menu('「' + name + '」是', [{ t: '女', ic: 'user' }, { t: '男', ic: 'user' }]); if (g == null) return;
     const d = D(); d.characters ||= {}; const key = M.uid('c_');
     d.characters[key] = { key, name, aliases: [], appearance: [{ en: g ? '1boy' : '1girl', zh: g ? '男' : '女' }], nsfwBody: [], outfitMode: 'story', outfits: [], outfitId: '', negative: '', charRef: '', createdAt: Date.now() };
     A().cast.push(key); A().castPins.push(key); save(); castQ = ''; $('#castQ').value = ''; renderCast(); toast('已新建');
@@ -439,38 +445,36 @@ async function newChar(name) {
 // ═════ 固定词 ═════
 function initFixed() {
     onPage.fixed = renderFix;
-    $('#qfix').innerHTML = AI.FIX_KEYS.map(k => `<button class="tb" data-k="${k}">${k}</button>`).join('');
-    const busyBtn = async (b, label, fn) => { if (b.disabled) return; const t = b.textContent; b.disabled = true; b.textContent = label; try { await fn(); } catch (e) { toast(errText(e)); } finally { b.disabled = false; b.textContent = t; } };
-    $('#aiWrite').onclick = () => busyBtn($('#aiWrite'), '在写…', async () => { const t = $('#ask').value.trim(); if (!t) { toast('先写想要的场景'); return; } $('#aiTags').value = await AI.fixedFromText(t); $('#aiOut').hidden = false; });
-    $('#qfix').onclick = e => { const b = e.target.closest('[data-k]'); if (b) busyBtn(b, '在改…', async () => { $('#aiTags').value = await AI.reviseTags($('#aiTags').value, b.dataset.k); }); };
-    $('#saveFix').onclick = () => busyBtn($('#saveFix'), '在起名…', async () => {
+    $('#qfix').innerHTML = AI.FIX_KEYS.map(k => `<button class="act" data-k="${k}">${ico('wand', 16)}${k}</button>`).join('');
+    const busyBtn = async (b, fn) => { if (b.disabled) return; b.disabled = true; try { await fn(); } catch (e) { toast(errText(e)); } finally { b.disabled = false; } };
+    $('#aiWrite').onclick = () => busyBtn($('#aiWrite'), async () => { const t = $('#ask').value.trim(); if (!t) { toast('先写想要的场景'); return; } $('#aiTags').value = await AI.fixedFromText(t); $('#aiOut').hidden = false; });
+    $('#qfix').onclick = e => { const b = e.target.closest('[data-k]'); if (b) busyBtn(b, async () => { $('#aiTags').value = await AI.reviseTags($('#aiTags').value, b.dataset.k); }); };
+    $('#saveFix').onclick = () => busyBtn($('#saveFix'), async () => {
         const t = $('#aiTags').value.trim(); if (!t) return;
-        let n = await AI.nameFor(t).catch(() => '新的固定词');
-        n = await ask({ title: '存成固定词', ok: '保存', input: n }); if (!n) return;
-        A().fixed.unshift({ id: M.uid('f'), n, t, on: true }); save(); renderFix(); renderGen(); toast('已保存');
+        let n = await AI.nameFor(t).catch(() => '新的固定提示词');
+        n = await ask({ title: '存成固定提示词', ok: '保存', input: n }); if (!n) return;
+        const f = { id: M.uid('f'), n, t, neg: '', tags: [] }; A().fixed.unshift(f); A().scene = { n, t, neg: '', on: true, from: f.id }; save(); renderFix(); renderGen(); toast('已存下，正在用');
     });
-    $('#appendFix').onclick = () => { const t = $('#aiTags').value.trim(); if (!t) return; const g = G(), old=g.pos; g.pos = g.pos.trim() ? g.pos.trim().replace(/[,，]\s*$/, '') + ', ' + t : t; $('#pos').value = g.pos; save(); toast('已接在正面后面', () => { g.pos=old; $('#pos').value=old; save(); }); };
+    $('#appendFix').onclick = () => { const t = $('#aiTags').value.trim(); if (!t) return; const g = G(); setPos(g.pos.trim() ? g.pos.trim().replace(/[,，]\s*$/, '') + ', ' + t : t, '接上固定提示词'); toast('已接在正面后面', { action: '撤销', onAction: () => posUndo.undo() }); };
     const L = $('#fixList');
     L.addEventListener('click', e => {
-        const sh = e.target.closest('[data-share]'); if (sh) { shareItem('fixed', sh.dataset.share); return; }
-        const d = e.target.closest('[data-del]'); if (d) { const id = d.dataset.del, item = A().fixed.find(f => f.id === id); if (!item) return; const row = putTrash(D(), 'fixed', id, item.n, item); A().fixed = A().fixed.filter(f => f.id !== id); save(); renderFix(); renderGen(); toast('已放进回收站', () => { const old = restoreTrash(D(), row.id); if (!old) return; A().fixed.push(old.value); save(); renderFix(); renderGen(); }); return; }
+        const d = e.target.closest('[data-del]'); if (d) { const id = d.dataset.del, f = A().fixed.find(x => x.id === id), i = A().fixed.indexOf(f); A().fixed = A().fixed.filter(x => x.id !== id); const tid = trashPut({ kind: 'fixed', name: f.n, payload: { f, i } }); save(); renderFix(); renderGen(); toast('已放进回收站', { action: '撤销', onAction: () => import('./extra.js').then(x => { x.trashRestore(tid); renderFix(); }) }); return; }
         const b = e.target.closest('[data-tog]'); if (!b) return; const f = A().fixed.find(x => x.id === b.dataset.tog); f.on = !f.on; b.classList.toggle('on', f.on); b.setAttribute('aria-pressed', f.on); save(); renderGen();
     });
-    // 三条线按住拖动排序
     let fd = null;
     L.addEventListener('pointerdown', e => { const h = e.target.closest('.hdl'); if (!h) return; const row = h.closest('.frow'); fd = { row }; row.classList.add('drag'); h.setPointerCapture(e.pointerId); });
     L.addEventListener('pointermove', e => { if (!fd) return; const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.frow'); if (el && el !== fd.row && el.parentElement === L) { const a = [...L.children]; const i = a.indexOf(fd.row), j = a.indexOf(el); L.insertBefore(fd.row, i < j ? el.nextSibling : el); } });
     const endDrag = () => { if (!fd) return; fd.row.classList.remove('drag'); const order = [...L.children].map(r => r.dataset.id); A().fixed.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)); save(); fd = null; renderGen(); };
     L.addEventListener('pointerup', endDrag); L.addEventListener('pointercancel', endDrag);
-    // 左滑删除
     let sw = null;
     L.addEventListener('touchstart', e => { if (e.target.closest('.hdl')) return; const row = e.target.closest('.frow'); if (!row) return; sw = { row, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0 }; }, { passive: true });
-    L.addEventListener('touchmove', e => { if (!sw) return; const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y; if (Math.abs(dy) > Math.abs(dx) && !sw.dx) { sw = null; return; } sw.dx = Math.min(0, Math.max(-88, dx + (sw.open ? -88 : 0))); sw.row.style.transition = 'none'; sw.row.style.transform = `translateX(${sw.dx}px)`; }, { passive: true });
+    L.addEventListener('touchmove', e => { if (!sw) return; const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y; if (Math.abs(dy) > Math.abs(dx) && !sw.dx) { sw = null; return; } sw.dx = Math.min(0, Math.max(-88, dx)); sw.row.style.transition = 'none'; sw.row.style.transform = `translateX(${sw.dx}px)`; }, { passive: true });
     L.addEventListener('touchend', () => { if (!sw) return; const open = sw.dx < -44; sw.row.style.transition = ''; sw.row.style.transform = open ? 'translateX(-88px)' : ''; [...L.children].forEach(r => { if (r !== sw.row) r.style.transform = ''; }); sw = null; });
 }
-function renderFix() {
+export function renderFix() {
     const list = A().fixed;
-    $('#fixList').innerHTML = list.length ? list.map(f => `<div class="frow" data-id="${esc(f.id)}"><button class="tog${f.on ? ' on' : ''}" data-tog="${esc(f.id)}" aria-pressed="${f.on}" aria-label="${esc(f.n)}"><span class="box"></span></button><div style="flex:1"><div>${esc(f.n)}</div><div class="tg">${esc(f.t)}</div></div><span class="hdl" aria-label="按住拖动排序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span><button class="tb" data-share="${esc(f.id)}">分享</button><button class="del" data-del="${esc(f.id)}">删除</button></div>`).join('') : '<p class="sub" style="padding:16px 0;margin:0">还没有存下的固定词</p>';
+    $('#fixList').innerHTML = list.length ? list.map(f => `<div class="frow" data-id="${esc(f.id)}"><div style="flex:1"><div>${esc(f.n)}</div><div class="tg">${esc(f.t)}</div></div><span class="hdl" aria-label="按住拖动排序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span><button class="del" data-del="${esc(f.id)}">${ico('trash', 18)}删除</button></div>`).join('') : '<div class="empty1">还没有存下的固定提示词</div>';
 }
 
+export { G, castList, fixedOn, queueBusy, blockSheet, wildNames, lintPrompt };
 boot();

@@ -56,11 +56,6 @@ export async function listBackups() {
     return all.map(({ json, ...b }) => b).sort((a, b) => b.at - a.at);
 }
 export async function readBackup(id) { const b = await tx('backup', 'readonly', s => s.get(id)); return b ? JSON.parse(b.json) : null; }
-export async function clearThumbCache() {
-    await tx('thumb', 'readwrite', s => s.clear());
-    thumbCache.forEach(v => { if (v.url?.startsWith('blob:')) URL.revokeObjectURL(v.url); });
-    thumbCache.clear();
-}
 
 // ───── 图片 ─────
 const FS = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Filesystem : null);
@@ -86,7 +81,6 @@ export async function putImage(src) {
     if (fs) await fs.writeFile({ path: `img/${id}.png`, data: dataUrl.split(',')[1], directory: 'DATA', recursive: true });
     else await tx('img', 'readwrite', s => s.put(dataUrlToBlob(dataUrl), id));
     await tx('thumb', 'readwrite', s => s.put({ blob: t.blob, w: t.w, h: t.h }, id));
-    try { const { imageFeature } = await import('../find-art.js'); await kvSet('feature:app:' + id, await imageFeature(dataUrl)); } catch (e) { console.warn('[智库] 图片特征计算失败', e); }
     urlCache.delete('app:' + id);
     return { path: 'app:' + id, w: t.w, h: t.h };
 }
@@ -112,7 +106,8 @@ export async function thumbUrl(path) {
     const id = appId(path);
     if (!id) { const u = await imageUrl(path); return { url: u, w: 0, h: 0 }; }
     if (thumbCache.has(id)) return thumbCache.get(id);
-    const t = await tx('thumb', 'readonly', s => s.get(id));
+    let t = await tx('thumb', 'readonly', s => s.get(id));
+    if (!t) { try { const m = await makeThumb(await imageDataUrl(path)); t = { blob: m.blob, w: m.w, h: m.h }; await tx('thumb', 'readwrite', s => s.put(t, id)); } catch { /* 原图也没了 */ } }
     const out = t ? { url: URL.createObjectURL(t.blob), w: t.w, h: t.h } : { url: await imageUrl(path), w: 0, h: 0 };
     thumbCache.set(id, out);
     return out;
@@ -132,10 +127,11 @@ export async function deleteImage(path) {
     const fs = FS();
     try { if (fs) await fs.deleteFile({ path: `img/${id}.png`, directory: 'DATA' }); else await tx('img', 'readwrite', s => s.delete(id)); } catch { /* 已经没了 */ }
     await tx('thumb', 'readwrite', s => s.delete(id));
-    await tx('kv', 'readwrite', s => s.delete('feature:' + path));
     urlCache.delete(path); thumbCache.delete(id);
 }
 /** 占用空间（估算） */
 export async function usage() {
     try { const e = await navigator.storage?.estimate?.(); return e?.usage || 0; } catch { return 0; }
 }
+/** 清空缩略图（要用时重新生成） */
+export async function clearThumbs() { await tx('thumb', 'readwrite', s => s.clear()); thumbCache.clear(); }
