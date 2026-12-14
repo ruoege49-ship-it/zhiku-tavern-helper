@@ -1,9 +1,12 @@
 // 撤销重做、回收站、拉黑和黑名单、画师串改动记录、常用片段、随机词卡、提示词体检、口令分享、看图找画师、第一次打开
-import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, menu, pick, longPress, dayLabel, M, db } from './ui.js';
+import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, menu, pick, longPress, dayLabel, saveFile, M, db } from './ui.js';
 import { ico, row, boxEl } from './kit.js';
 import { renderGen, showHero, setPos, posUndo, G, snapshot, genOne, hasKey, renderFix } from './app.js';
 import { renderLib, setActive } from './lib.js';
 import { copyText, readClip, addLog } from './log.js';
+import qrcode from './vendor/qrcode.mjs';
+import { stringToBytes } from './vendor/qrcode_UTF8.mjs';
+qrcode.stringToBytes = stringToBytes;
 
 // ═════ 撤销 重做 ═════
 export class Undo {
@@ -26,22 +29,23 @@ export function trashPut({ kind, name, cover = '', payload }) {
     addLog({ kind: 'data', title: `删除 ${name}`, ok: true, detail: '放进回收站，' + days() + ' 天后自动清掉' });
     return id;
 }
-const KIND = { group: '画师串', artist: '画师', img: '图', fixed: '固定提示词', char: '角色', wild: '词卡', snip: '片段' };
+const KIND = { group: '画师串', artist: '画师', img: '图', fixed: '固定提示词', char: '角色', outfit: '衣服', wild: '词卡', snip: '片段' };
 export function trashRestore(id) {
     const i = TR().findIndex(t => t.id === id); if (i < 0) return;
     const t = TR()[i], d = D(), p = t.payload;
     if (t.kind === 'group') d.groups[p.g.id] = p.g;
     if (t.kind === 'artist') { d.artists[p.a.id] = p.a; for (const { gid, m, idx } of p.members || []) { const g = d.groups[gid]; if (g && !g.members.some(x => x.artistId === p.a.id)) g.members.splice(Math.min(idx, g.members.length), 0, m); } }
-    if (t.kind === 'img') { const have = new Set(d.history.map(h => h.id)); for (const h of p.items) if (!have.has(h.id)) d.history.push(h); d.history.sort((a, b) => (b.at || 0) - (a.at || 0)); showHero(); }
+    if (t.kind === 'img') { if (p.image && p.owner) { const owner = M.resolveTicket(d, p.owner)?.item; if (owner && !owner.images?.some(i => i.path === p.image.path)) (owner.images ||= []).push(p.image); } else { const have = new Set(d.history.map(h => h.id)); for (const h of p.items || []) if (!have.has(h.id)) d.history.push(h); d.history.sort((a, b) => (b.at || 0) - (a.at || 0)); showHero(); } }
     if (t.kind === 'fixed') { A().fixed.splice(Math.min(p.i, A().fixed.length), 0, p.f); renderFix(); }
     if (t.kind === 'char') d.characters[p.c.key] = p.c;
+    if (t.kind === 'outfit') (d.outfits ||= {})[p.o.id] = p.o;
     if (t.kind === 'wild') (A().wild ||= {})[p.w.id] = p.w;
     if (t.kind === 'snip') (A().snips ||= []).splice(Math.min(p.i, A().snips.length), 0, p.s);
     TR().splice(i, 1); save(); renderLib(); renderGen();
     toast('已恢复 ' + t.name);
 }
-function pathsOf(t) { const p = t.payload; if (t.kind === 'group') return (p.g.images || []).map(i => i.path); if (t.kind === 'artist') return (p.a.images || []).map(i => i.path); if (t.kind === 'img') return p.items.map(h => h.url); return []; }
-function usedPaths() { const d = D(), s = new Set(); for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) s.add(i.path); for (const h of d.history) s.add(h.url); if (A().ref) s.add(A().ref.path); for (const t of TR()) for (const p of pathsOf(t)) s.add(p); return s; }
+function pathsOf(t) { const p = t.payload; if (t.kind === 'group') return (p.g.images || []).map(i => i.path); if (t.kind === 'artist') return (p.a.images || []).map(i => i.path); if (t.kind === 'img') return p.image?.path ? [p.image.path] : (p.items || []).map(h => h.url); if (t.kind === 'char') return [p.c.avatar, p.c.image].filter(Boolean); if (t.kind === 'outfit') return [p.o.image].filter(Boolean); return []; }
+function usedPaths() { const d = D(), s = new Set(); for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) s.add(i.path); for (const h of d.history) s.add(h.url); for (const c of Object.values(d.characters || {})) { if (c.avatar) s.add(c.avatar); if (c.image) s.add(c.image); } for (const o of Object.values(d.outfits || {})) if (o.image) s.add(o.image); for (const b of d.comicStudio?.books || []) for (const p of b.pages || []) if (p.image) s.add(p.image); if (A().ref) s.add(A().ref.path); for (const t of TR()) for (const p of pathsOf(t)) s.add(p); return s; }
 async function hardDelete(list) { const ids = new Set(list.map(t => t.id)); A().trash = TR().filter(t => !ids.has(t.id)); const used = usedPaths(); for (const t of list) for (const p of pathsOf(t)) if (!used.has(p)) await db.deleteImage(p).catch(() => {}); save(); }
 export function purgeTrash() { const cut = Date.now() - days() * 864e5; const old = TR().filter(t => t.at < cut); if (old.length) hardDelete(old); }
 let trTab = 'all';
@@ -195,9 +199,10 @@ const unb64u = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); const b = ato
 async function pack(obj) { const raw = new TextEncoder().encode(JSON.stringify(obj)); const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); return b64u(z); }
 async function unpack(s) { const z = unb64u(s); const raw = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(); return JSON.parse(new TextDecoder().decode(raw)); }
 const CODE_RE = /#ZK2[^#]{0,80}#([A-Za-z0-9_-]{8,})/;
-const KDESC = { group: '画师串', artist: '画师', fixed: '固定提示词', snip: '片段', wild: '词卡' };
+const KDESC = { group: '画师串', artist: '画师', character: '角色', outfit: '衣服', fixed: '固定提示词', snip: '片段', wild: '词卡' };
 async function smallJpeg(path) { const src = await db.imageDataUrl(path); const im = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; }); const w = 192, h = Math.round(im.naturalHeight / im.naturalWidth * w); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h); return c.toDataURL('image/jpeg', 0.6); }
-let scObj = null, scImg = false, scCover = null;
+let scObj = null, scImg = false, scCover = null, scView = 'text', scQrData = '';
+const loadPicture = src => new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error('图片打不开')); im.src = src; });
 /** 打开分享面板。what：{ kind, ref?, item? } */
 export async function shareSheet({ kind, ref, item }) {
     const d = D(); let o;
@@ -205,7 +210,9 @@ export async function shareSheet({ kind, ref, item }) {
     if (kind === 'fixed') { o = { k: 'fixed', n: item.n, t: item.t }; scCover = null; }
     if (kind === 'snip') { o = { k: 'snip', n: item.n, t: item.t }; scCover = null; }
     if (kind === 'wild') { o = { k: 'wild', n: item.name, t: (item.lines || []).join('\n') }; scCover = null; }
-    scObj = o; scImg = false;
+    if (kind === 'character') { const { name, aliases, gender, appearance, outfits, negative, work, canonTag } = item; o = { k: 'character', n: name, t: JSON.stringify({ name, aliases, gender, appearance, outfits: (outfits || []).map(({ name, tags }) => ({ name, tags })), negative, work, canonTag }) }; scCover = item.avatar || item.image || null; }
+    if (kind === 'outfit') { const { name, tags } = item; o = { k: 'outfit', n: name, t: JSON.stringify({ name, tags }) }; scCover = item.image || null; }
+    scObj = o; scImg = false; scView = 'text';
     $('#scTitle').textContent = '分享 ' + o.n; $('#scSw').style.backgroundImage = ''; $('#scSw').hidden = !scCover;
     if (scCover) db.thumbUrl(scCover).then(t => { $('#scSw').style.backgroundImage = `url("${t.url}")`; }).catch(() => {});
     await drawCode(); openSheet('shareCode');
@@ -216,11 +223,29 @@ async function drawCode() {
     const n = o.k === 'group' ? M.parseArtistString(o.t).members.length + '位' : KDESC[o.k];
     $('#scCode').textContent = `智库口令 #ZK2 ${o.n.replace(/#/g, '')} ${n}#${await pack(o)}`;
     $('#scOpts').innerHTML = scCover ? row({ ic: 'img', t: '带一张小例图', go: false, tail: boxEl(scImg), attrs: ' id="scImgT"' }) : '';
+    $$('#scTabs button').forEach(b => b.classList.toggle('on', b.dataset.v === scView));
+    $('#scCode').hidden = scView !== 'text'; $('#scQr').hidden = scView !== 'qr'; $('#scCard').hidden = scView !== 'card';
+    $('#scNote').textContent = ''; scQrData = '';
+    if (scView === 'text') return;
+    try {
+        let qr = qrcode(0, 'L'); qr.addData($('#scCode').textContent); qr.make();
+        scQrData = qr.createDataURL(5, 4);
+        if (scView === 'qr') { $('#scQr').innerHTML = `<img src="${scQrData}" alt="智库口令二维码">`; return; }
+        const c = $('#scCard'), x = c.getContext('2d'), im = await loadPicture(scQrData); c.width = 720; c.height = 920;
+        x.fillStyle = '#F3F2EF'; x.fillRect(0, 0, 720, 920); x.fillStyle = '#1E1B18';
+        x.font = '600 48px sans-serif'; x.fillText('智库', 56, 92);
+        let fs = 38; do { x.font = `600 ${fs}px sans-serif`; fs -= 2; } while (x.measureText(scObj.n).width > 600 && fs >= 24);
+        x.fillText(scObj.n, 56, 168); x.drawImage(im, 70, 210, 580, 580);
+        x.font = '26px sans-serif'; x.fillText('扫码收下这份分享', 56, 850);
+    } catch { $('#scQr').innerHTML = ''; $('#scNote').textContent = '内容太长，二维码放不下；请用文字口令分享'; }
 }
 let ciObj = null;
 export async function checkClipboardCode(manual = false) {
     let t = ''; try { t = await readClip(); } catch { if (manual) toast('读不了剪贴板，长按粘贴到输入框里'); }
     if (!t && manual) { t = await ask({ title: '粘贴口令', ok: '认一下', input: '', placeholder: '智库口令 #ZK2' }) || ''; }
+    return openCodeText(t, manual);
+}
+async function openCodeText(t, manual = false) {
     const m = CODE_RE.exec(t || ''); if (!m) { if (manual && t) toast('这不是智库口令'); return; }
     if (!manual && A().lastCode === m[1]) return;
     A().lastCode = m[1]; save();
@@ -231,7 +256,7 @@ export async function checkClipboardCode(manual = false) {
     $('#ciText').textContent = ciObj.t.length > 400 ? ciObj.t.slice(0, 400) + '…' : ciObj.t;
     $('#ciSw').style.backgroundImage = ciObj.img ? `url("${ciObj.img}")` : ''; $('#ciSw').hidden = !ciObj.img;
     $('#ciTry').hidden = !(ciObj.k === 'group' || ciObj.k === 'artist');
-    $('#ciSave').lastChild.textContent = { group: '收进画师库', artist: '收进画师库', fixed: '收进固定提示词', snip: '收进片段', wild: '收进词卡' }[ciObj.k];
+    $('#ciSave').lastChild.textContent = { group: '收进画师库', artist: '收进画师库', character: '收进角色', outfit: '收进衣柜', fixed: '收进固定提示词', snip: '收进片段', wild: '收进词卡' }[ciObj.k] || '收下';
     openSheet('codeIn');
 }
 async function saveCode() {
@@ -245,6 +270,8 @@ async function saveCode() {
     if (o.k === 'fixed') { A().fixed.unshift({ id: M.uid('f'), n: o.n, t: o.t, on: false }); renderFix(); save(); closeSheet(); toast('已收进固定提示词'); }
     if (o.k === 'snip') { SN().push({ id: M.uid('s'), n: o.n, t: o.t }); save(); closeSheet(); toast('已收进片段'); }
     if (o.k === 'wild') { const id = M.uid('w'); WL()[id] = { id, name: o.n, lines: o.t.split('\n').map(s => s.trim()).filter(Boolean) }; save(); closeSheet(); toast('已收进词卡'); }
+    if (o.k === 'character') { const c = JSON.parse(o.t), key = M.uid('c_'); (d.characters ||= {})[key] = { ...c, key, name: o.n, outfits: c.outfits || [], createdAt: Date.now() }; save(); closeSheet(); toast('已收进角色'); }
+    if (o.k === 'outfit') { const it = JSON.parse(o.t), id = M.uid('o_'); (d.outfits ||= {})[id] = { ...it, id, name: o.n, createdAt: Date.now() }; save(); closeSheet(); toast('已收进衣柜'); }
     addLog({ kind: 'data', title: '口令导入 ' + o.n, ok: true, detail: KDESC[o.k] });
 }
 async function tryCode() {
@@ -387,9 +414,11 @@ export function initExtra() {
         save(); renderSnips();
     });
     // 口令
-    $('#scOpts').onclick = e => { if (e.target.closest('#scImgT')) { scImg = !scImg; drawCode(); } };
+    $('#scTabs').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; scView = b.dataset.v; drawCode().catch(er => toast(errText(er))); };
+    $('#scOpts').onclick = e => { if (e.target.closest('#scImgT')) { scImg = !scImg; drawCode().catch(er => toast(errText(er))); } };
     $('#scCopy').onclick = async () => { try { await copyText($('#scCode').textContent); A().lastCode = CODE_RE.exec($('#scCode').textContent)?.[1]; save(); closeSheet(); toast('已复制口令，发给别人粘贴就行'); } catch { toast('复制不了'); } };
-    $('#scSend').onclick = async () => { const t = $('#scCode').textContent; const sh = window.Capacitor?.Plugins?.Share; try { if (sh && window.Capacitor.isNativePlatform?.()) await sh.share({ text: t, dialogTitle: '发给' }); else if (navigator.share) await navigator.share({ text: t }); else { await copyText(t); toast('已复制口令'); } } catch { } };
+    $('#scSend').onclick = async () => { const t = $('#scCode').textContent; const sh = window.Capacitor?.Plugins?.Share; try { if (scView === 'card' && scQrData) { await saveFile('智库分享.png', await new Promise(ok => $('#scCard').toBlob(ok, 'image/png'))); return; } if (scView === 'qr' && scQrData) { await saveFile('智库二维码.png', await (await fetch(scQrData)).blob()); return; } if (sh && window.Capacitor.isNativePlatform?.()) await sh.share({ text: t, dialogTitle: '发给' }); else if (navigator.share) await navigator.share({ text: t }); else { await copyText(t); toast('已复制口令'); } } catch (e) { if (e?.name !== 'AbortError') toast(errText(e)); } };
+    $('#ciFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await loadPicture(await db.blobToDataUrl(f)), c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); const code = globalThis.jsQR?.(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height); if (!code) throw new Error('图片里没有识别到二维码'); await openCodeText(code.data, true); } catch (er) { toast(errText(er)); } };
     $('#ciSave').onclick = () => saveCode().catch(e => toast(errText(e)));
     $('#ciTry').onclick = tryCode;
     // 找画师

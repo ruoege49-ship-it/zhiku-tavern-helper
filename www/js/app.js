@@ -10,8 +10,12 @@ import { initQueue, openBatchGen, queueBusy } from './queue.js';
 import { initExtra, trashPut, purgeTrash, isBlocked, blockSheet, Undo, checkClipboardCode, wildNames, expandWild, lintPrompt } from './extra.js';
 import { ico } from './kit.js';
 import { initGen2, renderStrLine } from './gen2.js';
+import { initCharacters } from './characters.js';
+import { initComic } from './comic.js';
+import { initShare } from './share.js';
+import { migrateLegacyData } from './legacy-merge.js';
 
-export const VERSION = '0.2.6';
+export const VERSION = '0.2.7';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -21,8 +25,11 @@ async function boot() {
     S.data = raw ? { ...raw, ...M.normalizeData(structuredClone(raw)) } : M.emptyData();
     if (raw?.app) S.data.app = raw.app;
     const a = A();
+    const migrated = migrateLegacyData(S.data, M);
     a.gen ||= { pos: '', size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 };
     a.gen.count = 1;
+    a.paramSets ||= [{ id: 'daily', name: '日常', gen: { size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 }, nai: {} }];
+    a.paramSetId ||= a.paramSets[0]?.id;
     a.fixed ||= [];
     // 0.2.6：固定提示词改回酒馆版的样子——一次用一段（带固定负面），存下的放在「我存的」
     if (!a.scene) { const f = a.fixed.find(x => x.on); a.scene = f ? { n: f.n, t: f.t, neg: f.neg || '', on: true, from: f.id } : { n: '', t: '', neg: '', on: true, from: null }; }
@@ -33,10 +40,10 @@ async function boot() {
     db.setTavernBase(a.tavernUrl);
     AI.configureAi({ getData: D, save });
     N.configureNai({ getSettings: naiCfg, onNotice: m => { toast(m); addLog({ kind: 'nai', title: m, ok: true, detail: '' }); }, getComic: () => D().options });
-    initNav(); await initLog(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initExtra(); initGen2(); await initQueue();
+    initNav(); await initLog(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initExtra(); initGen2(); initCharacters(); initComic(); initShare(); await initQueue();
     renderGen(); showHero();
     purgeTrash();
-    if (!raw) save({ flush: true });
+    if (!raw || migrated) save({ flush: true });
     if (window.ZK_DEMO) window.__zk = { D, A, save, M, db, renderGen, renderLib, showHero, storeResult };
     if (!a.welcomed && !window.ZK_DEMO) push('welcome');
     setTimeout(checkClipboardCode, 600);
@@ -324,7 +331,25 @@ export async function withCfg(over, fn) { S.naiOver = over; try { return await f
 
 // ── 参数面板 ──
 let stepSet;
+const PARAM_GEN = ['size', 'steps', 'free', 'cw', 'ch'];
+const PARAM_NAI = ['novelaimode', 'novelai_sampler', 'Schedule', 'nai3Scale', 'cfg_rescale', 'UCP_novelai', 'UCP_custom', 'AQT_novelai'];
+const paramValues = () => ({ gen: { ...Object.fromEntries(PARAM_GEN.map(k => [k, G()[k]])), count: 1 }, nai: Object.fromEntries(PARAM_NAI.map(k => [k, A().nai?.[k] ?? N.DEFAULTS[k]])) });
+const activeParam = () => A().paramSets.find(x => x.id === A().paramSetId);
+const paramDirty = () => { const p = activeParam(); if (!p) return true; const cur = paramValues(); return PARAM_GEN.some(k => cur.gen[k] !== p.gen?.[k]) || PARAM_NAI.some(k => cur.nai[k] !== (p.nai?.[k] ?? N.DEFAULTS[k])); };
+function renderParamCards() {
+    $('#paramCards').innerHTML = A().paramSets.map(p => `<button class="param-card${p.id === A().paramSetId ? ' on' : ''}" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(sizeName(p.gen?.size || '竖'))}　${p.gen?.steps || 28} 步${p.id === A().paramSetId && paramDirty() ? '　改过' : ''}</small></button>`).join('');
+}
 function initParams() {
+    $('#paramCards').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; const p = A().paramSets.find(x => x.id === b.dataset.id); if (!p) return; Object.assign(G(), p.gen, { count: 1 }); Object.assign(A().nai ||= {}, p.nai); A().paramSetId = p.id; paramSync(); toast('已换成 ' + p.name); };
+    $('#paramSave').onclick = async () => { const name = await ask({ title: '存成一套参数', ok: '保存', input: '', placeholder: '方案名字' }); if (!name) return; const p = { id: M.uid('ps_'), name, ...paramValues() }; A().paramSets.push(p); A().paramSetId = p.id; paramSync(); toast('已存成 ' + name); };
+    longPress($('#paramCards'), '.param-card', async (_, el) => {
+        const p = A().paramSets.find(x => x.id === el.dataset.id); if (!p) return;
+        const choice = await menu(p.name, [{ t: '改名' }, { t: '用现在的设置覆盖' }, { t: '删除这套参数', danger: true }]);
+        if (choice === 0) { const name = await ask({ title: '改方案名', ok: '保存', input: p.name }); if (name) p.name = name; }
+        if (choice === 1 && await ask({ title: '覆盖「' + p.name + '」？', ok: '覆盖' })) Object.assign(p, paramValues());
+        if (choice === 2 && A().paramSets.length > 1 && await ask({ title: '删除「' + p.name + '」？', ok: '删除', danger: true })) { A().paramSets = A().paramSets.filter(x => x !== p); if (A().paramSetId === p.id) A().paramSetId = A().paramSets[0].id; }
+        paramSync();
+    });
     $('#sizeGrid').onclick = e => { const b = e.target.closest('[data-sz]'); if (!b) return; G().size = b.dataset.sz; paramSync(); };
     stepSet = knob($('#stepK'), 1, 50, 28, v => { const g = G(); g.steps = v; $('#stepN').textContent = v; if (v > 28 && g.free) { g.free = false; toast('超过 28 步会花 Anlas'); } paramSync(); });
     for (const id of ['cw', 'ch']) $('#' + id).addEventListener('change', () => { G()[id] = Math.max(64, Math.round((+$('#' + id).value || 1024) / 64) * 64); $('#' + id).value = G()[id]; paramSync(); });
@@ -339,6 +364,7 @@ function paramSync() {
     $('#sizeTxt').textContent = w * h > 1024 * 1024 ? (g.free ? '这个尺寸超出免费范围，出图时会压到 1024×1024 以内' : '这个尺寸超出免费范围，会花 Anlas') : '';
     stepSet(g.steps, true); $('#stepN').textContent = g.steps;
     $('#freeT').classList.toggle('on', !!g.free); $('#freeT .box').classList.toggle('on', !!g.free);
+    renderParamCards();
     save(); renderGen();
 }
 

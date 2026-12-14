@@ -97,8 +97,8 @@ async function keepAwake(on, lock) {
 }
 // ═════ 通知（手机通知栏） ═════
 const LN = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.LocalNotifications : null);
-async function notifyStart() { const ln = LN(); if (!ln) return; try { const p = await ln.checkPermissions(); if (p.display !== 'granted') await ln.requestPermissions(); } catch { } notifyProgress(); }
-async function notifyProgress() { const ln = LN(); if (!ln || !Q) return; try { await ln.schedule({ notifications: [{ id: 7, title: `智库 ${Q.title} ${done()}/${total()}`, body: Q.paused ? '暂停了，点开继续' : fail() ? `失败 ${fail()} 张` : '在出图，屏幕会保持亮着', ongoing: queueBusy(), autoCancel: !queueBusy(), extra: { go: 'batchRun' } }] }); } catch { } }
+async function notifyStart() { const ln = LN(); if (!ln) return; try { const p = await ln.checkPermissions(); if (p.display !== 'granted') await ln.requestPermissions(); await ln.registerActionTypes({ types: [{ id: 'zk-batch', actions: [{ id: 'pause', title: '暂停' }, { id: 'stop', title: '停止', destructive: true }] }] }); } catch { } notifyProgress(); }
+async function notifyProgress() { const ln = LN(); if (!ln || !Q) return; try { await ln.schedule({ notifications: [{ id: 7, title: `智库 ${Q.title} ${done()}/${total()}`, body: Q.paused ? '暂停了，点开继续' : fail() ? `失败 ${fail()} 张` : '在出图，屏幕会保持亮着', ongoing: queueBusy(), autoCancel: !queueBusy(), actionTypeId: queueBusy() ? 'zk-batch' : undefined, extra: { go: 'batchRun' } }] }); } catch { } }
 async function notifyEnd(msg) { const ln = LN(); if (!ln) return; try { await ln.cancel({ notifications: [{ id: 7 }] }); await ln.schedule({ notifications: [{ id: 8, title: '智库', body: msg, autoCancel: true, extra: { go: 'batchRun' } }] }); } catch { } }
 
 // ═════ 进行中页面 ═════
@@ -402,6 +402,10 @@ export async function initQueue() {
     $('#baGo').onclick = startBa;
     $('#baBody').addEventListener('change', e => { if (e.target.id === 'baNeg') ba.negExtra = e.target.value.trim(); });
     // 通知点开回到进行中
-    LN()?.addListener?.('localNotificationActionPerformed', a => { if (a?.notification?.extra?.go === 'batchRun') push('batchRun'); });
+    LN()?.addListener?.('localNotificationActionPerformed', a => {
+        if (a?.actionId === 'pause' && Q) { Q.paused = true; persist(); draw(); toast('出完这张就停'); return; }
+        if (a?.actionId === 'stop' && Q) { Q.stopped = true; Q.paused = true; for (const j of Q.jobs) if (j.st === 'wait') j.st = 'skip'; ctl?.abort(); N.stopQueue(); if (!running) finish(); persist(); draw(); return; }
+        if (a?.notification?.extra?.go === 'batchRun') push('batchRun');
+    });
     if (queueBusy() && !Q.paused) setTimeout(runQueue, 1500);
 }

@@ -1,7 +1,5 @@
 import { $, esc, D, A, save, toast, errText, onTab, onPage, push, back, ask, M, db } from './ui.js';
 import { request } from './lib/http.js';
-import { extras, setBlocked } from './lib/extras.js';
-import { openBlock } from './block-ui.js';
 
 let kind = 'group', sort = 'new', nsfw = false, posts = [], current = null, offset = 0, total = 0, loading = false;
 const base = () => String(D().lobby?.server || 'https://soundbox.192-255-236-219.sslip.io:8443/zhiku').replace(/\/+$/,'');
@@ -13,7 +11,7 @@ async function api(path, method='GET', data) {
 const image = p => p.images?.[0] ? base()+(p.images[0].thumb||p.images[0].url) : '';
 function cards() {
     const blocked = new Set(A().shareBlocked||[]);
-    $('#shareGrid').innerHTML = posts.filter(p=>!blocked.has(p.nickname) && !extras(D()).blocked[`author:${p.nickname}`]?.scopes?.share).map(p=>`<button class="share-card" data-id="${esc(p.id)}"><span class="share-cover">${image(p)?`<img src="${esc(image(p))}" alt="" loading="lazy">`:'<i></i>'}${p.tags?.includes('剧透')?'<span class="share-spoiler">剧透　点开看</span>':''}</span><b>${esc(p.name)}</b><small>${esc(p.nickname||'匿名')}　收了 ${p.copies||0} 次</small></button>`).join('') || '<p class="empty-line">这里还没有内容</p>';
+    $('#shareGrid').innerHTML = posts.filter(p=>!blocked.has(p.nickname)).map(p=>`<button class="share-card" data-id="${esc(p.id)}"><span class="share-cover">${image(p)?`<img src="${esc(image(p))}" alt="" loading="lazy">`:'<i></i>'}${p.tags?.includes('剧透')?'<span class="share-spoiler">剧透　点开看</span>':''}</span><b>${esc(p.name)}</b><small>${esc(p.nickname||'匿名')}　收了 ${p.copies||0} 次</small></button>`).join('') || '<p class="empty-line">这里还没有内容</p>';
     $('#shareMore').hidden = offset >= total;
 }
 async function load(reset=false) {
@@ -48,7 +46,7 @@ export function initShare(){
         $('#shareInfo').textContent=`${current.nickname||'匿名'}　${new Date(current.createdAt).toLocaleDateString()}　收了 ${current.copies||0} 次`;
         $('#shareBody').innerHTML=`<p>${esc(current.note||'')}</p><pre>${esc(current.content?.artistString||'')}</pre>`;
         $('#shareCollect').textContent=({group:'收进画师库',artist:'收进画师库',character:'收进角色',outfit:'收进衣柜'})[current.kind]||'收下';};
-    $('#shareBlock').onclick=()=>{if(!current)return;openBlock('author',current.nickname,current.nickname,()=>{back();cards();});};
+    $('#shareBlock').onclick=async()=>{if(!current)return;if(!(await ask({title:'屏蔽这位作者？',ok:'屏蔽',danger:true})))return;A().shareBlocked=[...new Set([...(A().shareBlocked||[]),current.nickname])];save();back();cards();toast('已屏蔽作者');};
     $('#shareCollect').onclick=async()=>{if(!current)return;try{
         const c=current.content||{};
         if(['group','artist'].includes(current.kind)){if(!c.artistString)throw new Error('这份分享没有画师串');M.createFromString(D(),{name:current.name,text:c.artistString,note:current.note||''});}

@@ -53,9 +53,14 @@
   <div class="selbar" id="selBar" hidden><span id="selN"></span><button class="ib" id="selMore" aria-label="更多" data-ic="more"></button><button class="ib" id="selClear" aria-label="取消" data-ic="x"></button><button class="pbtn" id="selMake" data-ic="plus">组成画师串</button></div>
 </section>
 
-<section class="view" id="char" aria-label="角色"><div class="top"><b class="ttl0">角色</b></div><div class="empty"><p>角色和衣柜下一版做</p></div></section>
-<section class="view" id="comic" aria-label="漫画"><div class="top"><b class="ttl0">漫画</b></div><div class="empty"><p>漫画工坊下一版做</p></div></section>
-<section class="view" id="share" aria-label="共享"><div class="top"><b class="ttl0">共享</b></div><div class="empty"><p>共享下一版做，现在可以用口令分享</p></div></section>
+<section class="view" id="char" aria-label="角色">
+  <div class="top char-top"><label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="charQ" type="search" placeholder="名字、别名、原作名"></label><button class="ib" id="charNew" aria-label="新建角色"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="act" id="wardrobeImport" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>导入图片</button><input type="file" id="wardrobeFiles" accept="image/*" multiple hidden></div>
+  <div class="char-segrow"><div class="seg" id="charTabs"><button class="on" data-t="characters">角色</button><button data-t="outfits">衣柜</button></div><div class="vsw" id="charView" aria-label="角色视图"><button data-v="grid" aria-label="方格"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg></button><button data-v="list" aria-label="列表"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h2M4 12h2M4 18h2"/></svg></button></div></div>
+  <div class="seg wardrobe-filters" id="wardrobeFilters" hidden><button class="on" data-filter="all">整套</button><button data-filter="accessory">配饰</button><button data-filter="unworn">没人穿的</button></div>
+  <div class="scroll" id="charScroll"><div class="char-list" id="charList"></div></div>
+</section>
+<section class="view" id="comic" aria-label="漫画"><div class="top"><label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="comicQ" type="search" placeholder="搜漫画"></label><button class="act" id="comicNew"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>新建一本</button></div><div class="scroll"><div class="comic-grid" id="comicGrid"></div></div></section>
+<section class="view" id="share" aria-label="共享"><div class="top"><label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="shareQ" type="search" placeholder="搜画师串、角色、衣服、作者"></label><button class="act" id="shareUpload"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>上传</button></div><div class="seg share-kind" id="shareKind"><button class="on" data-kind="group">画师串</button><button data-kind="artist">画师</button><button data-kind="character">角色</button><button data-kind="outfit">衣服</button></div><div class="share-filters"><button class="share-sort on" id="shareSort">最新</button><button class="share-sort" id="shareHot">收的人多</button><button class="share-nsfw" id="shareNsfw"><span class="box"></span>NSFW</button></div><div class="scroll"><div class="share-grid" id="shareGrid"></div><button class="tb" id="shareMore" hidden>加载更多</button></div></section>
 
 <nav id="tabs" aria-label="主导航">
   <button class="on" data-tab="gen" data-ic="pen" data-is="24">生图</button>
@@ -249,6 +254,32 @@
   <div class="gobar"><button class="prim" id="welGo" data-ic="check">开始用</button></div>
 </section>
 
+<section class="page" id="shareItem" aria-label="共享详情"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="shareItemTitle"></h1><button class="tb pad danger" id="shareBlock" style="margin-left:auto">屏蔽作者</button></div><div class="scroll"><div class="share-images" id="shareImages"></div><div class="share-info" id="shareInfo"></div><div class="card share-body" id="shareBody"></div></div><div class="share-bottom"><button class="prim" id="shareCollect">收进画师库</button></div></section>
+<section class="page" id="sharePost" aria-label="上传到共享"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>上传到共享</h1></div><div class="scroll"><div class="form"><label>上传什么<select class="line" id="shareSource"></select></label><label>署名<input class="line" id="shareNick" placeholder="你的名字"></label><label>例图<input type="file" id="shareFiles" accept="image/*" multiple></label><label>说两句<textarea class="line" id="shareNote" rows="3"></textarea></label><label class="qf"><input type="checkbox" id="shareSpoiler"> 有剧透，先遮住</label><label class="qf"><input type="checkbox" id="sharePostNsfw"> 有 NSFW 例图</label></div></div><div class="share-bottom"><button class="prim" id="shareSend">上传</button></div></section>
+<section class="page" id="comicEdit" aria-label="漫画编辑"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="comicTitle"></h1><button class="tb pad" id="comicRename">改名</button><button class="tb pad" id="comicRead">翻看</button></div><div class="scroll comic-edit-scroll"><div class="seg" id="comicMode"><button class="on" data-mode="ai">AI 画</button><button data-mode="own">用自己的图排版</button></div><label class="comic-story">剧情<textarea class="line" id="comicStory" rows="5" placeholder="写这一话的剧情"></textarea></label><div class="rowb"><span>入画角色</span><button class="tb" id="comicCast">选择角色</button></div><button class="sbtn" id="comicStoryboard">写分镜</button><div id="comicPages"></div></div><div class="share-bottom"><button class="prim" id="comicDraw">画成漫画</button></div></section>
+<section class="page" id="comicReader" aria-label="翻看漫画"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="readerTitle"></h1></div><div class="scroll comic-reader-scroll"><img id="readerImage" alt="漫画页面"><p id="readerDialog"></p><div class="rowb"><button class="tb" id="readerPrev">上一页</button><span id="readerCount"></span><button class="tb" id="readerNext">下一页</button></div><div class="rowc"><button class="tb" id="readerEdit">改对白</button><button class="tb" id="readerSave">存到相册</button></div></div></section>
+
+<section class="page" id="charDetail" aria-label="角色详情">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button class="detail-title" id="charRename"><span id="charTitle"></span><svg viewBox="0 0 24 24" aria-label="改名"><path d="M4 20l4-1 10-10-3-3L5 16l-1 4z"/></svg></button><button class="act" id="charUse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20z"/></svg>选进生图</button></div>
+  <div class="scroll char-detail-scroll"><div class="char-profile"><button class="char-avatar" id="charAvatar" aria-label="换头像"></button><div class="char-gender-wrap"><span class="sub">性别</span><div class="seg" id="charGender"><button data-v="girl">女</button><button data-v="boy">男</button><button data-v="other">其他</button></div></div></div>
+    <div class="sec"><h2>外貌</h2><button class="act" id="charFromImage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14"/><circle cx="9" cy="10" r="1.5"/><path d="M20 16l-5-5-8 8"/></svg>从图片读</button></div><div class="char-tags" id="charLooks"></div>
+    <div class="sec"><h2>衣服</h2><button class="act" id="charPickOutfit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a2 2 0 1 1 2-2M12 7v1L3 14h18l-9-6"/></svg>从衣柜挑</button></div><div class="char-outfits" id="charOutfits"></div>
+    <div class="sec"><h2>角色参考</h2><span class="sub sm" id="charRefCount"></span></div><div class="char-refs" id="charRefs"></div><input type="file" id="charRefFile" accept="image/*" multiple hidden>
+    <div class="sec"><h2>给 TA 生图</h2></div><div class="char-generate" id="charGenerate"><button class="sbtn" data-shot="portrait">头像</button><button class="sbtn" data-shot="bust">半身</button><button class="sbtn" data-shot="fullbody">全身</button></div>
+    <div class="sec"><h2>更多</h2></div><div class="list char-more" id="charMore"></div>
+  </div>
+</section>
+
+<section class="page" id="outfitDetail" aria-label="衣服详情">
+  <div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button class="detail-title" id="outfitRename"><span id="outfitTitle"></span><svg viewBox="0 0 24 24" aria-label="改名"><path d="M4 20l4-1 10-10-3-3L5 16l-1 4z"/></svg></button></div>
+  <div class="scroll outfit-detail-scroll"><label class="outfit-image" id="outfitImage"><span>选择展示图</span><input type="file" id="outfitFile" accept="image/*" hidden></label>
+    <div class="sec"><h2>标签</h2><button class="act" id="outfitAi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l1.8 4.6L18 10l-4.2 1.4L12 16l-1.8-4.6L6 10l4.2-1.4z"/></svg>AI 设计一套</button></div><div class="char-tags" id="outfitTags"></div>
+    <div class="sec"><h2>配饰</h2><button class="act" id="outfitAddAccessory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>搭一件</button></div><div class="outfit-accessories" id="outfitAccessories"></div>
+    <div class="sec"><h2>给谁穿</h2></div><div class="list" id="outfitWearers"></div>
+    <div class="sec"><button class="tb" id="outfitShare">分享口令</button><button class="tb danger" id="outfitDelete">删除这套衣服</button></div>
+  </div>
+</section>
+
 <div id="shade"></div>
 
 <!-- ═══ 底部面板 ═══ -->
@@ -264,6 +295,7 @@
 
 <section class="sheet" id="sh-params" aria-label="参数">
   <div class="grab"></div>
+  <div class="rowb param-head"><div class="param-cards" id="paramCards"></div><button class="tb" id="paramSave">＋ 存成一套</button></div>
   <div class="sizegrid scroll0" id="sizeGrid"></div>
   <div class="prow" id="customRow" hidden><span class="plab"></span><input class="line num" id="cw" inputmode="numeric" aria-label="宽"><span class="sub">×</span><input class="line num" id="ch" inputmode="numeric" aria-label="高"></div>
   <p class="ctr sub" id="sizeTxt"></p>
@@ -369,13 +401,16 @@
 <section class="sheet" id="sh-shareCode" aria-label="分享">
   <div class="grab"></div>
   <div class="bhead"><i class="th" id="scSw"></i><b id="scTitle"></b></div>
+  <div class="seg2 mt12" id="scTabs"><button data-v="text" class="on">口令</button><button data-v="qr">二维码</button><button data-v="card">图片卡片</button></div>
   <div class="code" id="scCode"></div>
+  <div id="scQr" hidden></div><canvas id="scCard" hidden></canvas><p class="sub ctr" id="scNote"></p>
   <div class="list flat mt12" id="scOpts"></div>
   <div class="rowc gap8 mt16"><button class="sbtn" id="scSend" data-ic="share">发给</button><button class="prim flex1" id="scCopy" data-ic="copy">复制口令</button></div>
 </section>
 
 <section class="sheet" id="sh-codeIn" aria-label="收到口令">
   <div class="grab"></div>
+  <label class="sbtn" style="align-self:flex-start">从相册识别二维码<input id="ciFile" type="file" accept="image/*" hidden></label>
   <div class="cin"><i class="th big" id="ciSw"></i><div><b id="ciName"></b><span id="ciMeta"></span></div></div>
   <pre class="mono" id="ciText"></pre>
   <div class="rowc gap8 mt16"><button class="sbtn" id="ciTry" data-ic="star">先试一张</button><button class="prim flex1" id="ciSave" data-ic="download">收进画师库</button></div>
@@ -397,6 +432,7 @@
 
 <div id="toast" role="status"><span id="toastT"></span><button id="toastA" hidden></button></div>
 </div>
+<script src="js/vendor/jsQR.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
