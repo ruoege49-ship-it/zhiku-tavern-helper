@@ -8,8 +8,8 @@
 
 用 GitHub 自动打包，不用在自己电脑上装安卓工具。
 
-1. 打开本仓库 `app-android-0.2.7` 分支的 Actions 页，进入成功的「打包智库 APK」。
-2. 在页面底部下载 `zhiku-app-apk`，解压得到 `zhiku-app-0.2.7.apk`。
+1. 打开本仓库 `app-android-0.2.10` 分支的 Actions 页，进入成功的「打包智库 APK」。
+2. 在页面底部下载 `zhiku-app-apk`，解压得到 `zhiku-app-0.2.10.apk`。
 
 `signing/debug.keystore` 是固定签名。以后的版本用同一个签名打，可以直接覆盖安装，数据不会丢。别删这个文件。
 

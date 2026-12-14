@@ -159,7 +159,7 @@ async function renderData() {
       <div class="sec"><h2>导入</h2></div>
       <div class="list">
         <label class="srow">${ico('download', 22)}<span class="t">从文件导入</span><span class="v">zip 或 json</span><input type="file" id="dImp" accept=".json,.zip,application/json,application/zip" hidden></label>
-        <label class="srow">${ico('upload', 22)}<span class="t">从酒馆智库导入</span><span class="v">piaoce 备份</span><input type="file" id="dImp2" accept=".json,application/json" hidden></label>
+        <label class="srow">${ico('upload', 22)}<span class="t">从酒馆智库导入</span><span class="v">打包的 zip 或 json</span><input type="file" id="dImp2" accept=".zip,.json,application/zip,application/json" hidden></label>
         ${row({ ic: 'paste', t: '粘贴口令', v: '画师串 词卡', attrs: ' id="dCode"' })}
       </div>
       <div class="sec"><h2>导出</h2></div>
@@ -241,7 +241,10 @@ function initImport() {
         if (!pend || !diSel.size) return;
         if (diMode === 'replace' && !(await ask({ title: '全部替换？', desc: '勾上的几项会用文件里的换掉，现在的先自动备份', ok: '替换', danger: true }))) return;
         const b = $('#diGo'); b.disabled = true;
-        try { const r = await applyImport(pend, diMode, diSel); pend = null; back(); toast(r); addLog({ kind: 'data', title: '导入 ' + $('#diTitle').textContent.replace(/^导入 /, ''), ok: true, detail: r }); renderData(); }
+        try { let r = await applyImport(pend, diMode, diSel);
+            // 酒馆的生图设置（模型、采样、key…）：APP 里还没填 key 才带过来，不盖掉已经调好的
+            if (pend.nai && !String(NA().naiKey || '').trim()) { Object.assign(NA(), pend.nai); save(); r += '，NovelAI 设置也带过来了'; }
+            pend = null; back(); toast(r); addLog({ kind: 'data', title: '导入 ' + $('#diTitle').textContent.replace(/^导入 /, ''), ok: true, detail: r }); renderData(); }
         catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
 }
@@ -252,7 +255,10 @@ async function importFile(f) {
             const dj = all['data.json']; if (!dj) throw new Error('压缩包里没有 data.json');
             const j = JSON.parse(new TextDecoder().decode(dj)); const inc = j.data || j;
             if (!inc?.artists && !inc?.groups) throw new Error(`${f.name} 不是智库的数据`);
-            pend = { name: f.name, inc, files: all };
+            // 酒馆智库 0.9.31 起的「全部打包 / 简单打包」：图在 images/ 和 local/ 里，按原来的地址对上；生图历史单独放在 history
+            const plug = /^backup/.test(j.kind || '') ? { images: j.images || [], local: j.local || [] } : null;
+            if (plug && Array.isArray(j.history) && !inc.history?.length) inc.history = j.history;
+            pend = { name: f.name, inc, files: all, plug, nai: plug && j.nai && typeof j.nai === 'object' ? j.nai : null };
         } else {
             const j = JSON.parse(await f.text());
             if (j?.app === 'zhiku-pack') return await importPack(j, f.name);
@@ -279,6 +285,16 @@ async function applyImport(p, mode, sel) {
         if (sel.has('app') && inc.app?.ref?.path) want.add(inc.app.ref.path);
         const map = {};
         for (const [name, data] of Object.entries(p.files)) { const m = /^images\/([^/]+)\.png$/.exec(name); if (!m || !data) continue; const key = 'app:' + m[1]; if (!want.has(key)) continue; let b = ''; for (let i = 0; i < data.length; i += 0x8000) b += String.fromCharCode(...data.subarray(i, i + 0x8000)); map[key] = (await db.putImage('data:image/png;base64,' + btoa(b))).path; nImg++; }
+        if (p.plug) {
+            const items = [...p.plug.images.map(x => ({ key: x.ref, file: x.file })), ...p.plug.local.map(x => ({ key: x.id, file: x.file }))];
+            for (const it of items) {
+                if (!want.has(it.key) || map[it.key]) continue;
+                const data = p.files[it.file]; if (!data) continue;
+                const type = /\.jpe?g$/i.test(it.file) ? 'jpeg' : /\.webp$/i.test(it.file) ? 'webp' : 'png';
+                let b = ''; for (let i = 0; i < data.length; i += 0x8000) b += String.fromCharCode(...data.subarray(i, i + 0x8000));
+                try { map[it.key] = (await db.putImage(`data:image/${type};base64,` + btoa(b))).path; nImg++; } catch (e) { console.warn('[智库] 图导不进来', it.key, e); }
+            }
+        }
         const re = x => map[x] || x;
         for (const k of ['groups', 'artists']) for (const it of Object.values(inc[k] || {})) { for (const i of it.images || []) i.path = re(i.path); if (it.cover) it.cover = re(it.cover); }
         for (const h of inc.history || []) { h.url = re(h.url); h.thumb = re(h.thumb); }

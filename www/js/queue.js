@@ -1,5 +1,5 @@
 // 批量：批量出例图、批量出图共用一个队列。排队的内容存在本地，关掉 APP 再打开接着出
-import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, pick, longPress, saveToAlbum, M, db } from './ui.js';
+import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, pick, menu, longPress, saveToAlbum, M, db } from './ui.js';
 import { POOLS, poolByKey, allItems } from './pools.js';
 import { pcfg, poolItems, cats, isOn, setOn, CHAR_CATS, onCats, rollSet, randDraw, deckDraw, shuffle } from './combo.js';
 import { ico, row, boxEl, sleep } from './kit.js';
@@ -58,7 +58,7 @@ async function runJob(j, signal) {
     if (Q.kind === 'gen') {
         const seed = o.seedMode === 'inc' ? Q.seed + Q.jobs.indexOf(j) : undefined;
         const it = await genOne(Q.snap, { posText: p.posText, charExtra: p.charExtra, scene: p.scene, seed, from: '批量', signal });
-        if (o.album) saveToAlbum(await db.imageDataUrl(it.url), `智库_${Date.now()}.png`).catch(() => {});
+        if (o.album) saveToAlbum(await db.imageDataUrl(it.url), `智库_${Date.now()}.png`, { quiet: true }).catch(() => {});
         return it;
     }
     // 出例图
@@ -72,11 +72,13 @@ async function runJob(j, signal) {
     if (o.tpl?.type === 'srand') { const sc = p.scene || o.tpl.list[Math.floor(Math.random() * o.tpl.list.length)]; pos = sc?.t || ''; tneg = sc?.neg || ''; }
     const snap = { active: null, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], fixed: [], pos, size: o.size || '竖', steps: G().steps > 28 && G().free ? 28 : G().steps, free: G().free, useRef: false, ref: null };
     const it = await genOne(snap, { seed: o.sameSeed ? Q.seed : undefined, from: '例图', signal });
+    // 记下这张是哪串出的：之后在大图、对比页点「存成例图」直接存对地方；随机串没收进画师库的，记下串的内容，存的时候能一键新建
+    if (p.ref) it.ref = { type: p.ref.type, id: p.ref.id }; else { it.artText = text; it.artName = p.label; }
     if (o.attach) {
         let ref = p.ref;
         if (!ref) { ref = M.createFromString(d, { name: p.label, text, note: '批量随机', forceGroup: true }); if (ref?.type === 'group') d.groups[ref.id].name = p.label; p.ref = ref; }
         const item = ref && M.resolveTicket(d, ref)?.item;
-        if (item) { const im = await db.putImage(await db.imageDataUrl(it.url)); item.images.push({ id: M.uid('i'), path: im.path, nsfw: false, template: o.tpl?.key || '', createdAt: Date.now() }); save(); }
+        if (item) { it.ref = { type: ref.type, id: ref.id }; delete it.artText; item.images.push({ id: M.uid('i'), path: it.url, nsfw: false, template: o.tpl?.key || '', createdAt: Date.now() }); save(); }
     }
     return it;
 }
@@ -338,9 +340,16 @@ export async function initQueue() {
     $('#brMain').onclick = async () => {
         if (!Q) return; const ok = Q.jobs.filter(j => j.st === 'ok');
         if (Q.kind === 'art') { push('compare', ok); return; }
-        toast('在存…'); let n = 0; for (const j of ok) { try { await saveToAlbum(await db.imageDataUrl(j.path), `智库_${j.id}.png`); n++; } catch { } } toast(`已存 ${n} 张到相册`);
+        toast('在存…'); let n = 0; for (const j of ok) { try { await saveToAlbum(await db.imageDataUrl(j.path), `智库_${j.id}.png`, { quiet: true }); n++; } catch { } } toast(n ? `已存 ${n} 张到相册` : 'APP 没拿到相册权限，存不进相册。装 0.2.8 的新 APK 就好');
     };
-    onPage.compare = list => { $('#cmpBody').innerHTML = list.map(j => `<figure><img data-p="${esc(j.path)}" alt=""><figcaption>${esc(j.label)}</figcaption></figure>`).join(''); for (const i of $$('#cmpBody img')) db.imageUrl(i.dataset.p).then(u => { i.src = u; }).catch(() => {}); };
+    onPage.compare = list => { $('#cmpBody').innerHTML = list.map(j => `<figure data-p="${esc(j.path)}"><img data-p="${esc(j.path)}" alt=""><figcaption>${esc(j.label)}</figcaption></figure>`).join(''); for (const i of $$('#cmpBody img')) db.imageUrl(i.dataset.p).then(u => { i.src = u; }).catch(() => {}); };
+    $('#cmpBody').onclick = async e => {
+        const f = e.target.closest('figure[data-p]'); if (!f) return;
+        const path = f.dataset.p, item = D().history.find(h => h.url === path);
+        const i = await menu('这张', [{ t: '存成例图', ic: 'book' }, { t: '看大图', ic: 'expand' }]);
+        if (i === 0) (await import('./app.js')).saveAsExample(path, item).catch(er => toast(errText(er)));
+        if (i === 1) push('viewer', { path });
+    };
     // 批量出图面板
     $('#bgMode').onclick = e => { const b = e.target.closest('button'); if (b) { bg.mode = b.dataset.v; if (bg.mode === 'mix' && bg.n < 2) bg.n = 8; plan = []; drawBg(); } };
     $('#bgMinus').onclick = () => { bg.n = Math.max(1, bg.n - 1); drawBg(); };

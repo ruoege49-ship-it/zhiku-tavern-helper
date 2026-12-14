@@ -23,6 +23,7 @@ const P = {
     refresh: '<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/>',
     img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 8"/>',
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>',
+    swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
     book: '<path d="M7 4h10v16l-5-3-5 3z"/>',
     dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="15" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="9" cy="15" r="1"/>',
     list: '<path d="M4 7h16M4 12h16M4 17h10"/>',

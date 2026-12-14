@@ -1,5 +1,5 @@
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
-import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, saveToAlbum, saveFile, M, db } from './ui.js';
+import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, pick, saveToAlbum, saveFile, M, db } from './ui.js';
 import * as N from './lib/nai.js';
 import * as AI from './lib/ai.js';
 import { qualityPresets } from './lib/quality.js';
@@ -15,7 +15,7 @@ import { initComic } from './comic.js';
 import { initShare } from './share.js';
 import { migrateLegacyData } from './legacy-merge.js';
 
-export const VERSION = '0.2.7';
+export const VERSION = '0.2.10';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -117,6 +117,8 @@ export async function showHero(path) {
     heroPath = path;
     const img = $('#heroImg');
     $('#heroEmpty').hidden = !!path;
+    const hs = $('#heroSave');
+    if (hs) { const it = path && D().history.find(h => h.url === path); const done = !!(path && [...Object.values(D().groups), ...Object.values(D().artists)].some(x => (x.images || []).some(i => i.path === path))); hs.hidden = !path; hs.classList.toggle('done', done); hs.innerHTML = ico(done ? 'check' : 'book', 18); hs.setAttribute('aria-label', done ? '已是例图' : '存成例图'); hs.title = done ? '已是例图' : '存成例图'; void it; }
     if (!path) { img.classList.remove('on'); img.removeAttribute('src'); renderGen(); return; }
     const u = await db.imageUrl(path).catch(() => '');
     if (heroPath !== path) return;
@@ -140,7 +142,11 @@ function initGen() {
     };
     $('#go').onclick = () => generate();
     $('#cntBtn').onclick = () => openBatchGen();
-    $('#hero').onclick = e => { if (e.target.closest('[data-page]')) return; if (heroPath) push('viewer', { path: heroPath }); };
+    $('#hero').onclick = e => {
+        if (e.target.closest('[data-page]')) return;
+        if (e.target.closest('#heroSave')) { e.stopPropagation(); if (heroPath) saveAsExample(heroPath, D().history.find(h => h.url === heroPath)).catch(er => toast(errText(er))); return; }
+        if (heroPath) push('viewer', { path: heroPath });
+    };
     onSheet.arts = () => {
         const d = D(), rec = d.recent.filter(r => M.resolveTicket(d, r));
         const all = Object.values(d.groups).sort((a, b) => (b.usedAt || b.createdAt || 0) - (a.usedAt || a.createdAt || 0)).map(g => ({ type: 'group', id: g.id }));
@@ -169,17 +175,36 @@ function initViewer() {
     $('#vActs').onclick = e => { const b = e.target.closest('[data-a]'); if (b && vCur) viewerAct(b.dataset.a, vCur.path, vCur.item); };
     $('#vShare').onclick = async () => { if (!vCur) return; try { const u = await db.imageDataUrl(vCur.path); await saveFile(`智库_${Date.now()}.png`, await (await fetch(u)).blob()); } catch (e) { toast(errText(e)); } };
 }
+/** 存成例图：默认存进出这张图用的那串（没记下就用现在选的那串），也能挑别的；同一张图不复制一份，直接挂上去 */
+export async function saveAsExample(path, item, { pickOther = false } = {}) {
+    const d = D();
+    const live = r => r && M.resolveTicket(d, r) ? r : null;
+    let ref = !pickOther && (live(item?.ref) || (item?.artText ? null : live(d.active)));
+    if (!ref) {
+        const all = [...Object.values(d.groups).map(g => ({ type: 'group', id: g.id, at: g.updatedAt || g.createdAt || 0 })), ...Object.values(d.artists).map(a => ({ type: 'artist', id: a.id, at: a.updatedAt || a.createdAt || 0 }))];
+        if (!all.length && !item?.artText) { toast('画师库是空的，先建一串'); return; }
+        const first = [live(item?.ref), live(d.active)].filter(Boolean);
+        const rest = all.filter(r => !first.some(f => M.sameRef(f, r))).sort((x, y) => y.at - x.at);
+        const items = [...first, ...rest].slice(0, 60).map(r => ({ v: r.type + ':' + r.id, t: M.ticketName(d, r), ic: r.type === 'group' ? 'layers' : 'user' }));
+        if (item?.artText) items.unshift({ v: 'new', t: '新建「' + (item.artName || '随机串') + '」存进去', ic: 'plus' });
+        const v = await pick('存到哪一串', items); if (!v) return;
+        if (v === 'new') { const r = M.createFromString(d, { name: item.artName || '随机串', text: item.artText, note: '批量随机', forceGroup: true }); if (!r) { toast('这串建不出来'); return; } if (r.type === 'group') d.groups[r.id].name = item.artName || '随机串'; ref = r; item.ref = { type: r.type, id: r.id }; }
+        else { const [type, id] = v.split(':'); ref = { type, id }; }
+    }
+    const t = M.resolveTicket(d, ref);
+    if (!t) { toast('这串已经删掉了，换一串存'); return; }
+    if ((t.item.images || []).some(i => i.path === path)) { toast('已经是「' + M.ticketName(d, ref) + '」的例图了'); return; }
+    (t.item.images ||= []).push({ id: M.uid('i'), path, nsfw: /\bnsfw\b/i.test(item?.sent?.prompt || ''), template: '', createdAt: Date.now() });
+    if (item) item.savedTo = { type: ref.type, id: ref.id };
+    save(); renderLib(); showHero(heroPath);
+    toast('已存成「' + M.ticketName(d, ref) + '」的例图', { icon: 'book', action: '换一串', actionIcon: 'swap', onAction: async () => { t.item.images = t.item.images.filter(i => i.path !== path); if (item) delete item.savedTo; save(); renderLib(); await saveAsExample(path, item, { pickOther: true }); } });
+}
 async function viewerAct(a, path, item) {
     try {
         if (a === 'inpaint') { push('inpaint', { path }); return; }
         if (a === 'i2i') { A().ref = { path, strength: A().ref?.strength ?? 0.7 }; save(); back(); renderGen(); toast('已放进垫图'); }
-        if (a === 'save') {
-            const d = D(); if (!d.active) { toast('先选一个画师串'); return; }
-            const t = M.resolveTicket(d, d.active); const im = await db.putImage(await db.imageDataUrl(path));
-            t.item.images.push({ id: M.uid('i'), path: im.path, nsfw: /\bnsfw\b/i.test(item?.sent?.prompt || ''), template: '', createdAt: Date.now() });
-            save(); renderLib(); toast('已存成 ' + M.ticketName(d, d.active) + ' 的例图');
-        }
-        if (a === 'album') { await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast('已存到相册'); }
+        if (a === 'save') { await saveAsExample(path, item); return; }
+        if (a === 'album') { const how = await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast(how === 'share' ? '在弹出的面板里选「保存到相册」或者存到文件夹' : '已存到相册', { icon: how === 'share' ? 'download' : undefined }); }
         if (a === 'again') { if (item?.sent?.prompt) { back(); generate({ raw: item.sent }); } else toast('这张没有记下提示词'); }
         if (a === 'copy') { const { copyText } = await import('./log.js'); await copyText(item?.sent?.prompt || ''); toast('已复制'); }
         if (a === 'find') { push('findArt', { path }); }
@@ -286,11 +311,11 @@ export async function genOne(snap, { posText, charExtra, scene, seed, from = '�
     const cfg = { ...s, novelai_steps: String(snap.steps), naiFreeOnly: String(!!snap.free) };
     const model = (snap.active && M.resolveTicket(D(), snap.active)?.item?.model) || null;
     const r = await N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, seed, signal })));
-    return storeResult(r, from);
+    return storeResult(r, from, snap.active);
 }
-export async function storeResult(r, from) {
+export async function storeResult(r, from, ref = null) {
     const im = await db.putImage(r.image);
-    const item = { id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from, at: Date.now() };
+    const item = { id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from, ref: ref ? { type: ref.type, id: ref.id } : null, at: Date.now() };
     D().history.unshift(item); trimHistory(); save();
     return item;
 }

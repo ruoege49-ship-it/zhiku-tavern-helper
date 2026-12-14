@@ -31,10 +31,18 @@ function charCards() {
     const tile=c=>`<button class="char-tile${list ? ' list-mode' : ''}" data-char-id="${esc(c.key)}"><i class="char-thumb" data-image="${esc(charImage(c) || '')}">${esc((c.name || '?').slice(0,1))}</i><span class="char-tile-copy"><b>${esc(c.name || '未命名')}</b><small>${esc(c.work || genderName(genderOf(c)))}</small></span></button>`;
     return sections.map(g=>`<div class="char-group"><h2>${esc(g.name)}</h2><div class="char-subgrid">${g.items.map(tile).join('')}</div></div>`).join('');
 }
+// 配饰：自己标了是配饰，或者名字写着配饰，或者所有标签都是饰品类。以前「有一个饰品标签就算配饰」，整套衣服带个发饰、项链就跑进配饰里了
+const ACC=/accessor|jewel|necklace|earring|bracelet|ring\b|hair ornament|hairclip|hair ?clip|hairband|hair ?bow|headband|headwear|hat\b|cap\b|beret|ribbon|bow\b|choker|glasses|eyewear|mask|gloves?\b|scarf|bag\b|brooch|pin\b|tiara|crown|veil|wristband|anklet|belt\b|配饰|饰品|项链|耳环|耳饰|手链|手镯|戒指|发饰|发夹|发箍|发带|蝴蝶结|帽|眼镜|项圈|手套|围巾|包\b|胸针|头饰|面具/i;
+function isAccessory(o){
+    if(o.kind)return o.kind==='accessory';
+    if(/配饰|饰品|项链|耳环|手链|发饰|头饰/.test(o.name||''))return true;
+    const tags=(o.tags||[]).map(t=>String(t.en||t)).filter(Boolean);
+    return tags.length>0&&tags.every(t=>ACC.test(t));
+}
 function outfitCards() {
     const q=$('#charQ').value.trim().toLowerCase(), filter=A().wardrobeFilter||'all';
     const outfits=Object.values(O()).filter(o=>{
-        const accessory=(o.tags||[]).some(t=>/accessor|jewel|necklace|earring|bracelet|hair ornament|配饰|饰品/i.test(String(t.en||t)))||/配饰|饰品|项链|耳环|手链/.test(o.name||'');
+        const accessory=isAccessory(o);
         const worn=Object.values(C()).some(c=>(c.outfits||[]).some(x=>x.id===o.id));
         return (!q||[o.name,...(o.tags||[]).map(t=>t.en||t)].join(' ').toLowerCase().includes(q))&&(filter==='accessory'?accessory:filter==='unworn'?!worn:!accessory);
     });
@@ -100,6 +108,7 @@ function renderCharDetail(key) {
 }
 function renderOutfitDetail(id) {
     const o=O()[id]; if (!o) { back(); return; } outfitId=id;
+    for(const b of $('#outfitKind').querySelectorAll('[data-k]')) b.classList.toggle('on',(b.dataset.k==='accessory')===isAccessory(o));
     $('#outfitTitle').textContent=o.name;
     $('#outfitImage').style.backgroundImage=''; $('#outfitImage span').hidden=!!o.image;
     if(o.image) db.imageUrl(o.image).then(url=>{if(outfitId===id) $('#outfitImage').style.backgroundImage=`url("${url}")`;});
@@ -163,6 +172,7 @@ export function initCharacters() {
     $('#outfitAi').onclick=async()=>{try{const o=O()[outfitId],raw=await AI.askLLM('为角色设计一套衣服，只输出英文 Danbooru 标签，用逗号分隔，不写人物外貌或背景。',o.name,{fn:'outfit'});o.tags=raw.split(',').map(t=>({en:t.trim(),zh:''})).filter(t=>t.en);syncOutfit(o);save();renderOutfitDetail(outfitId);toast('已写好衣服标签');}catch(e){toast(errText(e));}};
     $('#outfitWearers').onclick=e=>{const b=e.target.closest('[data-wearer]');if(!b)return;const c=C()[b.dataset.wearer],o=O()[outfitId];c.outfits||=[];if(c.outfits.some(x=>x.id===o.id)){c.outfits=c.outfits.filter(x=>x.id!==o.id);if(c.outfitId===o.id){c.outfitId='';c.outfitMode='story';}}else{c.outfits.push({...o});c.outfitId=o.id;c.outfitMode='fixed';}save();renderOutfitDetail(outfitId);};
     $('#outfitShare').onclick=()=>shareSheet({kind:'outfit',item:O()[outfitId]});
+    $('#outfitKind').onclick=e=>{const b=e.target.closest('[data-k]');const o=O()[outfitId];if(!b||!o)return;o.kind=b.dataset.k;save();renderOutfitDetail(outfitId);renderCharacters();};
     $('#outfitDelete').onclick=async()=>{const o=O()[outfitId];if(!(await ask({title:`删除「${o.name}」？`,ok:'删除',danger:true})))return;const row=trashPut({kind:'outfit',name:o.name,cover:o.image||'',payload:{o:structuredClone(o)}});delete O()[outfitId];for(const other of Object.values(O())){other.accessories=(other.accessories||[]).filter(id=>id!==outfitId);syncOutfit(other);}for(const c of Object.values(C())){c.outfits=(c.outfits||[]).filter(x=>x.id!==outfitId);if(c.outfitId===outfitId){c.outfitId='';c.outfitMode='story';}}save();back();renderCharacters();toast('已放进回收站',{action:'撤销',onAction:()=>{trashRestore(row);renderCharacters();}});};
 }
 function syncOutfit(o){for(const c of Object.values(C()))c.outfits=(c.outfits||[]).map(x=>x.id===o.id?{...o}:x);}

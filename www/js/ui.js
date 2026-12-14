@@ -17,7 +17,7 @@ let tt;
 /** 提示条：toast('已删除', { action: '撤销', onAction, err }) */
 export const toast = (m, o = {}) => {
     const t = $('#toast'), a = $('#toastA');
-    const isErr = o.err ?? /失败|出错|不行|连不上|没填|不能|坏了|读不出|太少|是空的|不是智库/.test(String(m));
+    const isErr = o.err ?? /失败|出错|不行|连不上|没填|不能|坏了|读不出|太少|是空的|不是智库|没拿到|存不进/.test(String(m));
     t.classList.toggle('err', !!isErr);
     $('#toastT').textContent = m;
     t.querySelector('svg.i')?.remove(); t.insertAdjacentHTML('afterbegin', ico(isErr ? 'alert' : o.icon || (/重试|在出|在打包|在用|在比|先把|…$/.test(String(m)) ? 'clock' : 'check'), 18));
@@ -26,7 +26,13 @@ export const toast = (m, o = {}) => {
     t.classList.add('on'); clearTimeout(tt);
     tt = setTimeout(() => t.classList.remove('on'), o.action ? 5000 : Math.max(1800, String(m).length * 100));
 };
-export const errText = e => String(e?.message || e || '出错了');
+export const errText = e => {
+    const m = String(e?.message || e || '出错了');
+    if (/Missing the following permissions|permission/i.test(m)) return 'APP 没拿到相册权限，存不进相册';
+    if (/User cancelled|canceled|AbortError/i.test(m)) return '取消了';
+    if (/Failed to fetch|NetworkError|Network request failed/i.test(m)) return '连不上网络，看看网或者代理';
+    return /[\u4e00-\u9fa5]/.test(m) ? m : '出错了：' + m;
+};
 
 // ───── 导航 ─────
 const stack = [];
@@ -147,16 +153,24 @@ export async function saveFile(name, blob) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 /** 图片存到相册：APP 里用系统相册插件，浏览器里下载 */
-export async function saveToAlbum(dataUrl, name) {
+export async function saveToAlbum(dataUrl, name, { quiet = false } = {}) {
     const cap = window.Capacitor;
     const media = cap?.Plugins?.Media;
-    if (cap?.isNativePlatform?.() && media?.savePhoto) {
-        let album;
-        try { const r = await media.getAlbums(); album = r.albums?.find(a => a.name === '智库'); if (!album) { await media.createAlbum({ name: '智库' }); album = (await media.getAlbums()).albums?.find(a => a.name === '智库'); } } catch { /* 没有相册也能存 */ }
-        await media.savePhoto({ path: dataUrl, albumIdentifier: album?.identifier, fileName: name.replace(/\.png$/, '') });
-        return;
+    if (cap?.isNativePlatform?.() && media?.savePhoto && !saveToAlbum.broken) {
+        try {
+            let album;
+            try { const r = await media.getAlbums(); album = r.albums?.find(a => a.name === '智库'); if (!album) { await media.createAlbum({ name: '智库' }); album = (await media.getAlbums()).albums?.find(a => a.name === '智库'); } } catch { /* 没有相册也能存 */ }
+            await media.savePhoto({ path: dataUrl, albumIdentifier: album?.identifier, fileName: name.replace(/\.png$/, '') });
+            return 'album';
+        } catch (e) {
+            // 相册权限没给（0.2.7 及以前的 APK 清单里少写了权限，或者被拒了）：改用系统分享面板，不再一直报英文
+            console.warn('[智库] 存相册失败', e);
+            saveToAlbum.broken = true;
+        }
     }
+    if (quiet && cap?.isNativePlatform?.()) throw new Error('APP 没拿到相册权限，存不进相册');
     const blob = await (await fetch(dataUrl)).blob();
     await saveFile(name, blob);
+    return 'share';
 }
 export { M, db };
