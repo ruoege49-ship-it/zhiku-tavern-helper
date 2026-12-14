@@ -100,7 +100,7 @@ const server = http.createServer(async (req, res) => {
         const u = new URL(req.url, 'http://localhost');
         const uid = hash(String(req.headers['x-piaoce-uid'] || ''));
         const ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress);
-        if (req.method === 'GET' && u.pathname === '/health') return send(200, { ok: true, posts: db.posts.filter(p => !p.hidden).length, invite: false, capabilities: ['edit-post', 'thumbs'] });
+        if (req.method === 'GET' && u.pathname === '/health') return send(200, { ok: true, posts: db.posts.filter(p => !p.hidden).length, invite: false, capabilities: ['edit-post', 'thumbs', 'merge-uid'] });
         if (req.method === 'GET' && /^\/images\/[\w-]+$/.test(u.pathname)) {
             const id = u.pathname.split('/')[2];
             const img = findImage(id)?.img;
@@ -126,6 +126,20 @@ const server = http.createServer(async (req, res) => {
             return send(200, { total: posts.length, items: posts.slice(offset, offset+count).map(p => view(p, uid, stats)) });
         }
         if (!/^[\w-]{16,128}$/.test(String(req.headers['x-piaoce-uid'] || ''))) fail(401, '缺少有效的用户标识');
+        // 同一个人换了设备：把旧身份的分享、点赞、复制记录并到现在的身份上（旧身份本身就是密钥，知道它才能并）
+        if (req.method === 'POST' && u.pathname === '/lobby/merge-uid') {
+            limit('merge:'+ip, 20);
+            const b = await body(req);
+            const olds = (Array.isArray(b.old) ? b.old : []).map(String).filter(x => /^[\w-]{16,128}$/.test(x)).slice(0, 10).map(hash).filter(h => h !== uid);
+            let moved = 0;
+            if (olds.length) {
+                const set = new Set(olds);
+                for (const p of db.posts) if (set.has(p.owner)) { p.owner = uid; moved++; }
+                for (const a of db.actions) if (set.has(a.uid)) a.uid = uid;
+                save();
+            }
+            return send(200, { moved });
+        }
         if (req.method === 'POST' && u.pathname === '/lobby/posts') {
             limit('create:'+ip, 30);
             const b = await body(req);

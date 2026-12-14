@@ -35,6 +35,7 @@ import {applyConceptCompatibility} from './concept-compat.mjs';
 import {applySharingWardrobeCompatibility} from './sharing-wardrobe-compat.mjs';
 import {applyComfyCompatibility} from './comfy-compat.mjs';
 import {applyBackupCompatibility} from './backup-compat.mjs';
+import {applyLobbyUidCompatibility} from './lobby-uid-compat.mjs';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {applyMarkers} from './apply-markers.mjs';
@@ -5585,6 +5586,7 @@ s=applyUpdateCheckCompatibility(s); // 0.9.30：旧缓存 / 有新版提醒；�
 s=applyComicRefCompatibility(s); // 0.9.30：双击弹窗加「整楼生图」；漫画带角色参考
 s=applySelAnchorCompatibility(s); // 0.9.30：双击生图定位句对不上也插在段尾
 s=applyBackupCompatibility(s); // 0.9.31：导出改成完整备份 zip（画师库 + 例图），导入认 zip
+s=applyLobbyUidCompatibility(s); // 0.9.31：共享身份存进画师库，换设备还是同一个人
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

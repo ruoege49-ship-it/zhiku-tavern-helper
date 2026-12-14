@@ -21,7 +21,7 @@ const jpg='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,0,16,74,70,73,7
 const post=(extra={})=>({kind:'group',name:'P',nickname:'Fixture',note:'',tags:[],content:{artistString:'artist:one',members:[{tag:'one',weight:1}]},images:[{data:png,...extra}]});
 try {
  await start();
- assert.deepEqual((await request('GET','/health')).json.capabilities,['edit-post','thumbs']);
+ assert.deepEqual((await request('GET','/health')).json.capabilities,['edit-post','thumbs','merge-uid']);
  const a=(await request('POST','/lobby/posts',post({thumb:jpg}))).json;assert(a.images[0].thumb.endsWith('?t=1'),'上传带小图');
  const b=(await request('POST','/lobby/posts',post())).json;assert(!b.images[0].thumb,'没带小图');
  const c=(await request('POST','/lobby/posts',post({thumb:'data:image/png;base64,AAAA'}))).json;assert(!c.images[0].thumb,'小图不对就不要，原图照收');

@@ -10,16 +10,12 @@ export function applyBackupCompatibility(s) {
     assert(start > 0 && end > start, 'exportData');
     s = s.slice(0, start) + `/** 0.9.31：数据里所有例图地址（服务器路径 / idb: 本地图），导出时一起打包 */
 function pcImageRefs(d) {
+    // 0.9.31：不认字段名，凡是酒馆图片路径（user/images/…，带不带 / 都算）或 idb: 本地图都收：例图 path、衣服 image、角色 image、Vibe thumb、历史 url…
     const out = new Map();
     const walk = o => {
+        if (typeof o === 'string') { if (/^\\/?user\\/images\\/[^\\s"'<>]+$/.test(o) || /^idb:[\\w-]+$/.test(o)) out.set(o, 1); return; }
         if (!o || typeof o !== 'object') return;
-        if (Array.isArray(o)) { o.forEach(walk); return; }
-        for (const [k, v] of Object.entries(o)) {
-            if (typeof v === 'string') {
-                if (k === 'path' && /^\\/?user\\/images\\//.test(v)) out.set(v, 'path');
-                else if (k === 'url' && (/^idb:/.test(v) || /^\\/user\\/images\\//.test(v))) out.set(v, 'url');
-            } else walk(v);
-        }
+        for (const v of Array.isArray(o) ? o : Object.values(o)) walk(v);
     };
     walk(d);
     return out;
@@ -30,28 +26,48 @@ async function pcRefBytes(ref) {
     const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
     return new Uint8Array(await r.arrayBuffer());
 }
+/** 0.9.31：这台设备浏览器里的全部图（聊天插图、漫画、历史…），按原来的编号读写，聊天里的地址不用改 */
+const pcIdbAll = (mode, fn) => new Promise((ok, bad) => {
+    const r = indexedDB.open('zhiku_images', 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('images')) r.result.createObjectStore('images'); };
+    r.onerror = () => bad(r.error);
+    r.onsuccess = () => { const db = r.result, t = db.transaction('images', mode), q = fn(t.objectStore('images')); t.oncomplete = () => { ok(q?.result); db.close(); }; t.onerror = t.onabort = () => { bad(t.error); db.close(); }; };
+});
 let pcBackupBusy = false;
-async function exportData() {
+async function exportData(mode = 'full') {
+    const lite = mode === 'lite';
     if (pcBackupBusy) return;
     pcBackupBusy = true;
     try {
         try { await pcHist.load(); } catch { /* 历史读不到就只备份画师库 */ }
         const d = getData(), history = [...(pcHist.all?.() || [])], nai = { ...(__mod_nai.settings() || {}) };
-        const refs = [...pcImageRefs({ d, history })], enc = new TextEncoder(), files = [], images = [];
+        const enc = new TextEncoder(), files = [], images = [], local = [];
+        let ids = []; try { if (!lite) ids = (await pcIdbAll('readonly', st => st.getAllKeys())) || []; } catch (e) { console.warn('[智库] 读本机图失败', e); }
+        const refs = lite ? [] : [...pcImageRefs({ d, history })].filter(([r]) => !r.startsWith('idb:'));
         let failed = 0;
-        toastr.info(\`正在打包：画师库、\${history.length} 条生图历史、设置，共 \${refs.length} 张图…\`, '导出', { timeOut: 2500 });
-        for (const [i, [ref, key]] of refs.entries()) {
+        if (lite) toastr.info('正在简单打包：只要数据，不带图', '导出', { timeOut: 1500 });
+        else toastr.info(\`正在打包：画师库、\${history.length} 条生图历史、设置、这台设备上的 \${ids.length} 张图和 \${refs.length} 张例图…\`, '导出', { timeOut: 3000 });
+        for (const [i, id] of ids.entries()) {
+            try {
+                const blob = await pcIdbAll('readonly', st => st.get(id)); if (!blob) continue;
+                const bytes = new Uint8Array(await blob.arrayBuffer()), ext = /jpe?g/.test(blob.type) ? 'jpg' : /webp/.test(blob.type) ? 'webp' : 'png';
+                const file = \`local/\${String(id).replace(/[^\\w-]/g, '_')}.\${ext}\`;
+                files.push({ name: file, data: bytes }); local.push({ id, file, type: blob.type || 'image/png' });
+            } catch (e) { failed++; console.warn('[智库] 备份本机图失败', id, e); }
+            if (i && i % 100 === 0) toastr.info(\`本机图已打包 \${i}/\${ids.length}\`, '导出', { timeOut: 1500 });
+        }
+        for (const [i, [ref]] of refs.entries()) {
             try {
                 const bytes = await pcRefBytes(ref);
                 const ext = (/\\.(png|jpe?g|webp)$/i.exec(ref)?.[1] || (bytes[0] === 0xff ? 'jpg' : bytes[0] === 0x52 ? 'webp' : 'png')).toLowerCase();
                 const file = \`images/\${String(i + 1).padStart(4, '0')}.\${ext}\`;
-                files.push({ name: file, data: bytes }); images.push({ ref, key, file });
+                files.push({ name: file, data: bytes }); images.push({ ref, file });
             } catch (e) { failed++; console.warn('[智库] 备份例图失败', ref, e); }
             if (i && i % 50 === 0) toastr.info(\`已打包 \${i}/\${refs.length} 张\`, '导出', { timeOut: 1500 });
         }
-        files.unshift({ name: 'data.json', data: enc.encode(JSON.stringify({ app: 'piaoce', kind: 'backup', version: globalThis.__PC_VERSION || '', exportedAt: new Date().toISOString(), images, data: d, history, nai })) });
-        saveBlob(makeZip(files), \`智库备份_\${new Date().toISOString().slice(0, 10)}.zip\`);
-        if (failed) toastr.warning(\`有 \${failed} 张图读不到，没打进去（多半是存在别的设备的浏览器里）\`, '导出', { timeOut: 7000 });
+        files.unshift({ name: 'data.json', data: enc.encode(JSON.stringify({ app: 'piaoce', kind: lite ? 'backup-lite' : 'backup', version: globalThis.__PC_VERSION || '', exportedAt: new Date().toISOString(), images, local, data: d, history, nai })) });
+        saveBlob(makeZip(files), \`智库\${lite ? '简单' : '全部'}备份_\${new Date().toISOString().slice(0, 10)}.zip\`);
+        if (failed) toastr.warning(\`有 \${failed} 张图读不到，没打进去\`, '导出', { timeOut: 7000 });
     } catch (e) { toastr.error(e.message || String(e), '导出失败'); }
     finally { pcBackupBusy = false; }
 }
@@ -83,8 +99,8 @@ async function pcImportBackup(file) {
     const zip = await pcUnzip(new Uint8Array(await file.arrayBuffer()));
     if (!zip.has('data.json')) throw new Error('这不是智库的备份包（里面没有 data.json）');
     const json = JSON.parse(new TextDecoder().decode(await zip.get('data.json')()));
-    const imgs = json.images || [];
-    if (!(await confirmBox(\`用这个备份替换现在的数据？里面有画师库\${json.history ? '、' + json.history.length + ' 条生图历史' : ''}\${json.nai ? '、生图设置' : ''}，共 \${imgs.length} 张图。（现在已经存好的图片文件不会被删）\`))) return false;
+    const imgs = (json.images || []).filter(im => !im.ref.startsWith('idb:')), locals = json.local || [];
+    if (!(await confirmBox(\`用这个备份替换现在的数据？里面有画师库\${json.history ? '、' + json.history.length + ' 条生图历史' : ''}\${json.nai ? '、生图设置' : ''}，共 \${imgs.length + locals.length} 张图。（现在已经存好的图片文件不会被删）\`))) return false;
     const map = new Map(); let failed = 0, kept = 0;
     toastr.info(\`正在放回 \${imgs.length} 张图…\`, '导入', { timeOut: 2000 });
     for (const [i, im] of imgs.entries()) {
@@ -101,13 +117,20 @@ async function pcImportBackup(file) {
         } catch (e) { failed++; console.warn('[智库] 放回例图失败', im, e); }
         if (i && i % 50 === 0) toastr.info(\`已放回 \${i}/\${imgs.length} 张\`, '导入', { timeOut: 1500 });
     }
+    let ln = 0;
+    for (const [i, im] of locals.entries()) {
+        try {
+            if (await pcIdbAll('readonly', st => st.count(im.id))) continue;
+            const bytes = await zip.get(im.file)?.(); if (!bytes) throw new Error('包里少了 ' + im.file);
+            await pcIdbAll('readwrite', st => st.put(new Blob([bytes], { type: im.type || 'image/png' }), im.id)); ln++;
+        } catch (e) { failed++; console.warn('[智库] 放回本机图失败', im, e); }
+        if (i && i % 100 === 0) toastr.info(\`本机图已放回 \${i}/\${locals.length}\`, '导入', { timeOut: 1500 });
+    }
+    const newRef = v => { const n = map.get(v); return v.startsWith('idb:') ? n.url : v.startsWith('/') ? '/' + String(n.path).replace(/^\\/+/, '') : String(n.path).replace(/^\\/+/, ''); };
     const fix = o => {
         if (!o || typeof o !== 'object') return;
-        if (Array.isArray(o)) { o.forEach(fix); return; }
-        for (const [k, v] of Object.entries(o)) {
-            if (typeof v === 'string' && map.has(v) && (k === 'path' || k === 'url')) { const n = map.get(v); if (k === 'path') { if (n.path) o.path = n.path; else { delete o.path; o.url = n.url; } } else o.url = n.url || ('/' + n.path); }
-            else fix(v);
-        }
+        const ks = Array.isArray(o) ? o.keys() : Object.keys(o);
+        for (const k of ks) { const v = o[k]; if (typeof v === 'string') { if (map.has(v)) o[k] = newRef(v); } else fix(v); }
     };
     fix(json.data); fix(json.history);
     await replaceData(json.data);
@@ -117,7 +140,7 @@ async function pcImportBackup(file) {
         catch (e) { console.warn('[智库] 放回生图历史失败', e); }
     }
     if (json.nai && typeof json.nai === 'object') { Object.assign(__mod_nai.settings(), json.nai); __mod_nai.save(); }
-    toastr.success(\`导入好了\${hn ? \`，生图历史加回 \${hn} 条\` : ''}\${json.nai ? '，生图设置也换上了' : ''}。\${imgs.length - failed} 张图都在\${kept ? \`（\${kept} 张原图本来就在）\` : ''}\${failed ? \`，\${failed} 张没放回去\` : ''}\`, '导入', { timeOut: 6000 });
+    toastr.success(\`导入好了\${hn ? \`，生图历史加回 \${hn} 条\` : ''}\${json.nai ? '，生图设置也换上了' : ''}。\${imgs.length + locals.length - failed} 张图都在\${kept ? \`（\${kept} 张原图本来就在）\` : ''}\${failed ? \`，\${failed} 张没放回去\` : ''}\`, '导入', { timeOut: 6000 });
     return true;
 }
 ` + s.slice(end);
@@ -129,7 +152,12 @@ async function pcImportBackup(file) {
         `            if (/\\.zip$/i.test(f.name) || f.type.includes('zip')) { await pcImportBackup(f); el.value = ''; return; }
             const json = JSON.parse(await f.text());
             if (!(await confirmBox('这是旧版导出的 .json，只有画师串文字，例图要原来的酒馆里还有才看得到。用它替换现在的画师库？'))) return;`);
-    patch(`<button class="pc-btn" data-act="exportdata">导出</button>`, `<button class="pc-btn" data-act="exportdata">导出全部数据</button>`);
+    patch(`<button class="pc-btn" data-act="exportdata">导出</button>`, `<button class="pc-btn" data-act="exportdata" data-mode="full" title="画师库、角色、设置、生图历史，加上例图和这台设备上的聊天插图、漫画、历史图">全部打包</button>
+        <button class="pc-btn" data-act="exportdata" data-mode="lite" title="画师库、角色、设置、生图历史，不带图，很小">简单打包</button>`);
+    patch(`            case 'exportdata': exportData(); break;`, `            case 'exportdata': exportData(el.dataset.mode); break;`);
     patch(`<label class="pc-btn">导入<input type="file" accept=".zip`, `<label class="pc-btn">导入备份<input type="file" accept=".zip`);
+    // 别的设备上的图：告诉人去哪台设备点哪里
+    assert(s.includes('这张图存在别的设备 / 浏览器里，这里看不到'));
+    s = s.split('这张图存在别的设备 / 浏览器里，这里看不到').join('这张图只存在当初生图的那台设备上。在那台设备的智库设置 → 数据 点「全部打包」，到这里点「导入备份」就能看到');
     return s;
 }
