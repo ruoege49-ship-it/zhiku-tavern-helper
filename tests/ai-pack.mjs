@@ -14,7 +14,7 @@ let saved=null; const msgs=[];
 const ctx={M,ui:{},toastr:{info:m=>msgs.push(m),success:m=>msgs.push(m),warning:m=>msgs.push(m)},
   shrinkDataUrl:async (u,max,q,force)=>{assert.equal(max,640);assert.equal(force,true);return u;}, fileToDataUrl:async()=>png, imgUrl:x=>x.url, fetch:async()=>({blob:async()=>null}),
   saveBlob:(b,n)=>{saved={b,n}}, TextEncoder, Blob, Uint8Array, Uint32Array, DataView, ArrayBuffer, atob, console, Date, JSON, Object, String, Math, Set, Map};
-vm.runInNewContext(cut('function makeZip(files)','/** 导出这批')+cut('async function aiPackExport','function exportData()')+'\nthis.run=aiPackExport;',ctx);
+vm.runInNewContext(cut('function makeZip(files)','/** 导出这批')+cut('async function aiPackExport','function pcImageRefs(')+'\nthis.run=aiPackExport;',ctx);
 await ctx.run(d);
 assert(saved && saved.n.endsWith('.zip'), msgs.join('|'));
 
