@@ -45,8 +45,9 @@ export function extract(source){
 export function keepPalette(name,colors,apply=false){
     colors=[...new Set(colors.filter(valid).map(s=>s.toUpperCase()))];
     if(!colors.length)return;
-    const list=A().brush.palettes,old=list.find(p=>p.colors.join()===colors.join());
+    const list=A().brush.palettes||=[],old=list.find(p=>!p.picked&&p.colors.join()===colors.join());
     const p=old||{name:name.replace(/\.[a-z0-9]+$/i,''),colors};
+    p.imported=true;
     if(!old)list.unshift(p);
     if(apply)choose(p);
     save();renderGen();return p;
@@ -77,11 +78,9 @@ function mainColor(colors){
 }
 function choose(p,main){
     const key=p.colors.join(),record=A().brush.palettes.find(a=>a.colors.join()===key);
-    const defaults=A().brush.mainByPreset||={};
-    const previous=record?.main||defaults[key];
+    const previous=record?.main;
     main=main||(p.colors.includes(previous)?previous:mainColor(p.colors));
     if(record)record.main=main;
-    else if(presets.some(a=>a.colors.join()===key))defaults[key]=main;
     G().palette={name:p.name,colors:[...p.colors],main};
 }
 export function palettePrompt(p){
@@ -92,41 +91,17 @@ export function palettePrompt(p){
     return `limited color palette, predominantly ${main} color scheme, ${main} toned lighting and background`+
         (accents.length?', subtle '+accents.join(' and ')+' accents':'');
 }
-// 按明度匹配色卡，保留原图的亮暗层次。
-export function tone(data,p){
-    const lum=([r,g,b])=>.299*r+.587*g+.114*b;
-    const colors=p.colors.filter(valid).slice(0,16).map(rgb);
-    if(!colors.length)return;
-    const table=Array.from({length:256},(_,n)=>{
-        let total=0;const channels=[0,0,0];
-        colors.forEach((v,i)=>{
-            const y=lum(v),weight=Math.exp(-((n-y)**2)/2200)/(1+i*.2);
-            for(let j=0;j<3;j++)channels[j]+=(v[j]-y+.16*(y-n))*weight;
-            total+=weight;
-        });
-        return channels.map(v=>v/total*p.amount/100);
-    });
-    for(let i=0;i<data.length;i+=4){
-        const y=Math.round(.299*data[i]+.587*data[i+1]+.114*data[i+2]);
-        for(let j=0;j<3;j++)data[i+j]+=table[y][j]+(y-data[i+j])*p.amount/100;
-    }
-}
 export const strip=colors=>colors.filter(valid).slice(0,12).map(c=>`<i style="background:${c}"></i>`).join('');
-const presets=[
-    ['雾蓝','243968 4976BC 89B7DE C9DDEB F5F3E9'],
-    ['青瓷','116963 50A296 90CABC D7E9DC F6EDDB'],
-    ['暮紫','513878 8460AF BD9FD1 EACDEA FAECE8'],
-    ['玫瑰','AE4165 D67290 F2AAC0 F6D1CB FBEAE0'],
-    ['琥珀','BB6129 E49741 F8C971 F8E0BE 593E39'],
-    ['墨灰','28282B 57575A 88888D BEBFC1 EDEDEB']
-].map(([name,hex])=>({name,colors:hex.split(' ').map(c=>'#'+c)}));
-
 export function initPalette(){
     const el=$('#sh-colorRef');
-    $('#genPalette').onclick=()=>{panel();openSheet('colorRef');el.scrollTop=0;};
+    const savedCards=()=> (A().brush.palettes||[]).filter(a=>!a.picked&&(a.imported||!['画面','基本'].includes(a.name))&&a.colors?.some(valid));
+    $('#genPalette').onclick=()=>{
+        panel();
+        if(!G().palette&&!savedCards().length)return $('#genColors').click();
+        openSheet('colorRef');el.scrollTop=0;
+    };
     function panel(){
-        const saved=A().brush.palettes.filter(a=>a.colors?.some(valid));
-        const list=[...saved,...presets],p=G().palette;
+        const list=savedCards(),p=G().palette;
         const main=p?.main||mainColor(p?.colors||[]);
         const card=(a,i)=>`<button data-palette="${i}" aria-pressed="${p?.colors.join()===a.colors.join()}">
             <span class="spectrum">${strip(a.colors)}</span><span>${esc(a.name)}</span></button>`;
@@ -134,8 +109,7 @@ export function initPalette(){
         ${p?`<div class="refTitle"><strong>${esc(p.name)}</strong><button id="paletteOff">取消参考</button></div>
             <div id="mainColors">${p.colors.filter(valid).map(c=>`<button style="background:${c}" data-main="${c}" aria-label="${c}" aria-pressed="${main===c}"></button>`).join('')}</div>
             <p>点颜色定主调，其他颜色作点缀。生成时持续参考。</p>`:'<p>选一张色卡，或导入图片自动提色，供 AI 生图参考。</p>'}
-        ${saved.length?`<h3>我的</h3><div class="colorGrid">${saved.map(card).join('')}</div>`:''}
-        <h3>常用</h3><div class="colorGrid">${presets.map((a,i)=>card(a,saved.length+i)).join('')}</div>
+        ${list.length?`<h3>已导入</h3><div class="colorGrid">${list.map(card).join('')}</div>`:''}
         <button class="prim" id="schemeDone">完成</button>`;
         const change=()=>{save({flush:true});renderGen();panel();el.scrollTop=0;};
         el.onclick=e=>{
@@ -149,7 +123,7 @@ export function initPalette(){
         };
         $('#genColors').onchange=async e=>{
             const file=e.target.files[0];if(!file)return;
-            try{await importColors(file,true);change();}catch(err){e.target.value='';toast(errText(err));}
+            try{await importColors(file,true);change();if(!el.classList.contains('on'))openSheet('colorRef');}catch(err){e.target.value='';toast(errText(err));}
         };
     }
 }

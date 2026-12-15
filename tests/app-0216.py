@@ -36,7 +36,7 @@ try:
 
 
         import tempfile
-        shots=pathlib.Path(tempfile.mkdtemp(prefix='zk216-'))
+        shots=pathlib.Path(tempfile.mkdtemp(prefix='zk217-'))
         print(shots,flush=True)
         ev=page.evaluate
         click=page.click
@@ -66,13 +66,12 @@ try:
         }''')
         PNG=base64.b64decode(ev("(()=>{const c=document.createElement('canvas'),x=c.getContext('2d');x.fillStyle='#ff0000';x.fillRect(0,0,300,150);x.fillStyle='#0044ff';x.fillRect(0,0,70,150);return c.toDataURL().split(',')[1]})()"))
         before=ev("[ui.A().brush.color,getComputedStyle(document.body).backgroundColor]")
-        click('#genPalette')
-        shot('quick')
-        click('[data-palette="0"]')
-        assert 'blue' in ev("async()=>(await app.composeNow()).positive")
-        page.set_input_files('#genColors',{'name':'落日.png','mimeType':'image/png','buffer':PNG})
+        with page.expect_file_chooser(timeout=60000) as chooser:
+            click('#genPalette')
+        chooser.value.set_files({'name':'落日.png','mimeType':'image/png','buffer':PNG})
         page.wait_for_selector('[data-main="#0044FF"]')
         click('[data-main="#0044FF"]')
+        assert page.locator('[data-palette]').count()==1
         shot('palette')
         click('#schemeDone')
         shot('home')

@@ -75,19 +75,10 @@ try:
         page.mouse.up()
         assert ev(src)==painted and ev("ui.A().brush.color")=='#FFFFFF'
         click('[data-tool="5"]')
-        PNG=base64.b64decode(ev("(()=>{const c=document.createElement('canvas'),x=c.getContext('2d');x.fillStyle='#ff0000';x.fillRect(0,0,300,150);x.fillStyle='#0044ff';x.fillRect(0,0,70,150);return c.toDataURL().split(',')[1]})()"))
-        page.set_input_files('#paletteFile',{'name':'测试.png','mimeType':'image/png','buffer':PNG})
-        page.wait_for_timeout(650)
-        assert not ev('!!app.G().palette')
-        click('#useScheme')
-        assert ev('!!app.G().palette'),ev('toastT.textContent')
-        assert ev("app.G().palette.colors[0]")=='#FF0000'
-        page.wait_for_timeout(2000)
         shot('color')
-        assert ev("ui.A().brush.palettes.some(p=>p.picked&&p.colors.includes('#FFFFFF'))")
-        click('#layerScheme')
-        assert ev(src)!=painted
-        click('#dwUndo')
+        assert not ev("document.querySelector('#paletteFile,#layerScheme,#useScheme')!==null")
+        assert ev("ui.A().brush.recent.includes('#FFFFFF')&&!ui.A().brush.palettes.length")
+        back()
         assert ev(src)==painted
         click('#projects')
         click('#projectNew')
@@ -116,7 +107,7 @@ try:
         assert ev(src)==painted
         back()
         ev("async()=>await app.genOne(app.snapshot())")
-        assert ev("calls.some(c=>c.input?.includes('limited color palette'))")
+        assert not ev("calls.some(c=>c.input?.includes('limited color palette'))")
         ev("ui.push('inpaint',{path:orig})")
         page.wait_for_timeout(650)
         b=page.locator('#ipMask').bounding_box()

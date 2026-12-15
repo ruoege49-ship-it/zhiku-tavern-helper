@@ -1,6 +1,6 @@
 {
   "name": "zhiku-app",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "private": true,
   "type": "module",
   "description": "智库：不用酒馆的 NovelAI 生图 APP",

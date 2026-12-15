@@ -1,4 +1,3 @@
-import {tone,importColors,extract,keepPalette} from './palette.js';
 import {projectBoard} from './projects.js';
 import {editRegion} from './region.js';
 import {layerStack} from './layers.js';
@@ -7,10 +6,9 @@ import {editWatermark} from './watermark.js';
 import {saveToAlbum,pick} from './ui.js';
 import {$,A,save,toast,errText,esc,db,ask,onPage,back,push,openSheet,closeSheet} from './ui.js';
 import {ico} from './kit.js';
-import {G,renderGen,sizeOf,setPos,placeRef,generate} from './app.js';
+import {G,sizeOf,setPos,placeRef,generate} from './app.js';
 import * as AI from './lib/ai.js';
 
-const basic=['#1E1B18','#7A7570','#FFFFFF','#D94A3A','#F0913A','#F2D04B','#5BAA5E','#4A86D9','#8A5BD1','#F4C8B0','#8B5A3C','#F2A6C0'];
 const tools=['铅笔','马克笔','软笔','橡皮','文字','颜色'];
 const paths=['M4 20l5-1L20 8l-4-4L5 15zM13 7l4 4','M3 21h9M6 16L16 4l4 4-10 10zM5 19l3-2','M9 15L18 4q4-2 2 2L11 17M10 16Q4 12 3 21q9 0 7-5','M9 20l-6-6L14 3l7 7-10 10H9M8 9l7 7M10 20h11','M5 7V4h14v3M12 4v16M8 20h8'];
 const hex=rgb=>'#'+[...rgb].slice(0,3).map(n=>Math.round(n).toString(16).padStart(2,'0')).join('').toUpperCase();
@@ -21,7 +19,7 @@ function hsv(h,s,v){
 const clamp=x=>Math.max(0,Math.min(1,x));
 export function initDraw(){
     const stage=$('#dwStage'),c=$('#dwCanvas'),x=c.getContext('2d',{willReadFrequently:true});
-    const brush=()=>A().brush||={sizes:[12,32,12,32,32],color:basic[0],recent:[],palettes:[]};
+    const brush=()=>A().brush||={sizes:[12,32,12,32,32],color:'#1E1B18',recent:[],palettes:[]};
     let cfg=brush();
     const stack=layerStack(c),pts=new Map();
     let mode=0,z=1,tx=0,ty=0,angle=0,gesture,stroke,picking=false,frame=0,ready=false;
@@ -110,7 +108,7 @@ export function initDraw(){
     $('#sizes').onclick=e=>{if(e.target.dataset.px){cfg.sizes[mode]=+e.target.dataset.px;paintTools();}};
     $('#tools').onclick=e=>{
         const i=e.target.closest('button')?.dataset.tool;if(i==null)return;
-        if(+i===5)return colors(c,cfg,paintTools,stack,()=>{picking=true;toast('点画面吸色');});
+        if(+i===5)return colors(c,cfg,paintTools,()=>{picking=true;toast('点画面吸色');});
         mode=+i;paintTools();
     };
     function brushPanel(){
@@ -169,9 +167,6 @@ export function initDraw(){
     function release(){
         clearTimeout(hold);
         if(probe){cfg.recent=[cfg.color,...cfg.recent.filter(t=>t!==cfg.color)].slice(0,8);
-            let set=cfg.palettes.find(t=>t.picked);
-            if(!set){set={name:'吸色',colors:[],picked:true};cfg.palettes.unshift(set);}
-            set.colors=[cfg.color,...set.colors.filter(t=>t!==cfg.color)].slice(0,12);
             paintTools();save();}
         probe=null;loupe.hidden=true;
     }
@@ -252,49 +247,18 @@ export function initDraw(){
     };
 }
 
-function colors(canvas,cfg,refresh,stack,drop){
+function colors(canvas,cfg,refresh,drop){
     const root=$('#editor');
     root.innerHTML=`<div class="rowc gap8"><i id="sample"></i><div class="flex1"><b>选颜色</b><input id="hex" maxlength="7"></div><button id="drop">${ico('pen',16)} 吸色</button></div>
     <div id="colorFields"><canvas width="600" height="276" id="wheel"></canvas><div id="tones"></div></div>
     <div id="hsv">${['H','S','V'].map((t,i)=>`<label>${t}<input type="range" id="hsv${i}" max="${i?100:359}"><output></output></label>`).join('')}</div>
     <h3>最近</h3><div id="recent"></div>
-    <h3>图片色卡<button id="canvasPalette">提取画面</button><label>${ico('img',16)} 导入<input hidden type="file" id="paletteFile" accept=".json,.txt,.gpl,image/*"></label></h3><div id="palettes"></div>
-    <label id="layerMix">叠色<input type="range" min="1" max="100" value="30"><output>30%</output></label>
-    <div class="rowc gap8" id="schemeActions"><button class="sbtn" id="layerScheme">套用当前层</button><button class="sbtn" id="useScheme">用于生图</button></div><h3>AI 配色<button id="analyze">${ico('refresh',16)} 重看</button></h3><div id="suggest"></div>`;
+    <h3>AI 配色<button id="analyze">${ico('refresh',16)} 重看</button></h3><div id="suggest"></div>`;
     openSheet('editor');
     const wheel=$('#wheel'),ctx=wheel.getContext('2d'), field=$('#hex');
     let h=0,s=0,v=1,drag;
     const swatches=arr=>arr.filter(valid).map(col=>`<button data-col="${col}" style="background:${col}" aria-label="${col}"></button>`).join('');
-    let active=cfg.palettes[0];
-    function palettes(){
-        $('#recent').innerHTML=swatches(cfg.recent.length?cfg.recent:[cfg.color]);
-        $('#palettes').innerHTML=[...cfg.palettes,{name:'基本',colors:basic}].map((p,i)=>`<div data-index=\"${i}\">${swatches(p.colors)}<small>${esc(p.name)}</small></div>`).join('');
-    }
-    palettes();
-    const mix=$('#layerMix input');
-    mix.oninput=()=>mix.nextElementSibling.value=mix.value+'%';
-    const enabled=()=>active&&G().palette?.colors.join()===active.colors.join();
-    function showActive(){
-        $('#useScheme').textContent=enabled()?'✓ 生图已开':'用于生图';
-        for(const el of document.querySelectorAll('#palettes [data-index]')){
-            el.classList.toggle('chosen',active&&(cfg.palettes[el.dataset.index]||{colors:basic}).colors.join()===active.colors.join());
-        }
-    }
-    showActive();
-    $('#canvasPalette').onclick=()=>{active=keepPalette('画面',extract(canvas));palettes();showActive();};
-    $('#useScheme').onclick=()=>{
-        if(!active)return toast('先选一组色卡');
-        if(enabled()){G().palette=null;save();renderGen();toast('已关闭生图配色');}
-        else{keepPalette(active.name,active.colors,true);toast('生图配色已启用');}
-        showActive();
-    };
-    $('#layerScheme').onclick=()=>{
-        if(!active)return toast('先选一组色卡');
-        if(!stack.current().visible||!stack.current().alpha)return toast('请先显示当前图层');
-        const x=stack.ctx(),im=x.getImageData(0,0,canvas.width,canvas.height);
-        tone(im.data,{colors:active.colors,amount:+mix.value});
-        stack.begin();stack.ctx().putImageData(im,0,0);stack.commit();closeSheet();
-    };
+    $('#recent').innerHTML=swatches(cfg.recent.length?cfg.recent:[cfg.color]);
     function paint(){
         [h,s*100,v*100].forEach((n,i)=>{
             const b=$('#hsv'+i);
@@ -332,15 +296,8 @@ function colors(canvas,cfg,refresh,stack,drop){
     wheel.onpointermove=e=>{if(drag)adjust(e);};
     wheel.onpointerup=wheel.onpointercancel=()=>drag=null;
     $('#drop').onclick=()=>{closeSheet();drop();};
-    for(const box of [$('#recent'),$('#palettes'),$('#suggest'),$('#tones')])box.onclick=e=>{
-        const item=e.target.closest('[data-index]');if(item){active=cfg.palettes[item.dataset.index]||{name:'基本',colors:basic};showActive();}
+    for(const box of [$('#recent'),$('#suggest'),$('#tones')])box.onclick=e=>{
         const col=e.target.closest('[data-col]')?.dataset.col;if(col)select(col);};
-    $('#paletteFile').onchange=async e=>{
-        const file=e.target.files[0];if(!file)return;
-        try{
-            active=await importColors(file,false);palettes();showActive();toast('已存入色卡');e.target.value='';
-        }catch(e){toast(errText(e));}
-    };
     $('#analyze').onclick=async e=>{
         const b=e.currentTarget,box=$('#suggest');b.disabled=true;
         try{

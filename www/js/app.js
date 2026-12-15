@@ -1,4 +1,4 @@
-import {palettePrompt,initPalette,strip,importColors} from './palette.js';
+import {palettePrompt,initPalette,strip} from './palette.js';
 import {worn} from './wardrobe.js';
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
 import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, pick, saveToAlbum, saveFile, M, db } from './ui.js';
@@ -19,7 +19,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.16';
+export const VERSION = '0.2.17';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -441,7 +441,7 @@ function initRef() {
         const r = A().ref; $('#refPrev').hidden = !r; $('#refClear').hidden = !r; $('#refFind').hidden = !r;
         if (r) { $('#refImg').src = (await db.thumbUrl(r.path)).url; const v = Math.round((r.strength ?? 0.6) * 100); refSet(v, true); $('#refN').textContent = v; }
     };
-    $('#refFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); await placeRef(im.path); await importColors(f,false).catch(()=>{}); closeSheet(); } catch (er) { toast(errText(er)); } };
+    $('#refFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); await placeRef(im.path);  closeSheet(); } catch (er) { toast(errText(er)); } };
     $('#refClear').onclick = () => { A().ref = null; save(); renderGen(); closeSheet(); };
     $('#refFind').onclick = () => { const p = A().ref?.path; closeSheet(); if (p) push('findArt', { path: p }); };
 }

@@ -1,4 +1,3 @@
-import {extract,keepPalette} from './palette.js';
 import {$,esc,toast,errText,db,ask,openSheet,closeSheet} from './ui.js';
 import {ico} from './kit.js';
 
@@ -117,7 +116,7 @@ export function layerStack(canvas){
                 const im=await createImageBitmap(file),l=make(layers.length);
                 const w=canvas.width,h=canvas.height,k=Math.min(w/im.width,h/im.height);
                 l.image.getContext('2d').drawImage(im,(w-im.width*k)/2,(h-im.height*k)/2,im.width*k,im.height*k);
-                keepPalette(file.name,extract(im));im.close();insert(l);
+                im.close();insert(l);
             }catch{toast('图片打不开');}
         };
         const slider=$('#layerAlpha');

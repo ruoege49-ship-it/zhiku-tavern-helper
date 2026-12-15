@@ -1,4 +1,4 @@
-import {palettePrompt,importColors} from './palette.js';
+import {palettePrompt} from './palette.js';
 import {fitClothes} from './fitting.js';
 // 生图页小改：当场改画师串、看提示词、固定词面板（带各自的负面）、这次的负面、垫图（相册 / 自己画 / 历史 / 刚出的）、自己画、局部重绘（留每一版，写一句想改什么）
 import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, ask, pick, knob, M, db } from './ui.js';
@@ -277,7 +277,7 @@ export function initGen2() {
         if (k === 'last') { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } placeRef(p); closeSheet(); }
         if (k === 'x') { A().ref = null; save(); renderGen(); drawRefQ(); }
     });
-    $('#refQ').addEventListener('change', async e => { if (!e.target.matches('#rqFile')) return; const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); await importColors(f,false).catch(()=>{});placeRef(im.path); closeSheet(); } catch (er) { toast(errText(er)); } });
+    $('#refQ').addEventListener('change', async e => { if (!e.target.matches('#rqFile')) return; const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); placeRef(im.path); closeSheet(); } catch (er) { toast(errText(er)); } });
     $('#shpSeg').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; const o = b.dataset.v, g = G();
         if (orientOf(g.size) === o) { push0Params(); return; }
         const [w, h] = sizeOf(); let k = null;
