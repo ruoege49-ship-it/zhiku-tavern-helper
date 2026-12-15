@@ -22,7 +22,7 @@ function capture(p,refresh=false){
 function restore(p){
     const a=A(),copy=structuredClone(p);
     a.projectId=p.id;a.cast=copy.cast.map(c=>c.key);a.projectCast=Object.fromEntries(copy.cast.map(c=>[c.key,c]));
-    a.gen=copy.gen;a.scene=copy.scene;a.ref=copy.ref;a.useRef=copy.useRef;a.vibeIds=copy.vibeIds;
+    a.gen=copy.gen;a.scene=copy.scene;a.ref=copy.ref;a.useRef=copy.useRef;a.vibeIds=copy.vibeIds;D().vibeActive=null;
     D().active=copy.active;for(const k of params)if(copy.nai?.[k]!=null)(a.nai||={})[k]=copy.nai[k];
     $('#pos').value=G().pos;renderGen();save({flush:true});
 }

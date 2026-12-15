@@ -295,11 +295,12 @@ async function applyImport(p, mode, sel) {
         if (p.plug) {
             const items = [...p.plug.images.map(x => ({ key: x.ref, file: x.file })), ...p.plug.local.map(x => ({ key: x.id, file: x.file }))];
             for (const it of items) {
-                if (!want.has(it.key) || map[it.key]) continue;
+                const alias=String(it.key).startsWith('/')?it.key.slice(1):'/'+it.key;
+                if ((!want.has(it.key)&&!want.has(alias)) || map[it.key]) continue;
                 const data = p.files[it.file]; if (!data) continue;
                 const type = /\.jpe?g$/i.test(it.file) ? 'jpeg' : /\.webp$/i.test(it.file) ? 'webp' : 'png';
                 let b = ''; for (let i = 0; i < data.length; i += 0x8000) b += String.fromCharCode(...data.subarray(i, i + 0x8000));
-                try { map[it.key] = (await db.putImage(`data:image/${type};base64,` + btoa(b))).path; nImg++; } catch (e) { console.warn('[智库] 图导不进来', it.key, e); }
+                try { map[alias] = map[it.key] = (await db.putImage(`data:image/${type};base64,` + btoa(b))).path; nImg++; } catch (e) { console.warn('[智库] 图导不进来', it.key, e); }
             }
         }
         const re = x => map[x] || x;
@@ -351,7 +352,12 @@ async function applyImport(p, mode, sel) {
                 if (!to[id]) { to[id] = structuredClone(it); add++; continue; }
                 if (mode === 'over') { to[id] = structuredClone(it); continue; }
                 if(key==='vibeGroups' && Array.isArray(it?.vibes) && Array.isArray(to[id]?.vibes))
-                    for(const v of it.vibes) if(v && !to[id].vibes.some(x=>v.id && x?.id===v.id)) to[id].vibes.push(v);
+                    for(const v of it.vibes){
+                        if(!v)continue;
+                        const old=to[id].vibes.find(x=>v.id&&x?.id===v.id);
+                        if(!old)to[id].vibes.push(v);
+                        else for(const k of ['path','thumb'])if(v[k]?.startsWith('app:')&&!old[k]?.startsWith('app:'))old[k]=v[k];
+                    }
                 if (Array.isArray(it?.images) && Array.isArray(to[id].images)) for (const im of it.images) if (!to[id].images.some(x => x.id === im.id || x.path === im.path)) to[id].images.push(im);
             }
         }

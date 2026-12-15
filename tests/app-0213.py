@@ -78,6 +78,7 @@ try:
         click('#entVibe')
         file={'name':'雨夜.png','mimeType':'image/png','buffer':PNG}
         page.set_input_files('#vf',[file,file])
+        click('#askYes')
         page.wait_for_function("document.querySelectorAll('[data-vibe]').length===2")
         page.locator('[data-vibe]').first.click()
         shot('vibe')

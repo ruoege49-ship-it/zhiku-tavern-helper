@@ -12,19 +12,35 @@ export function selected(keys=ids()){
     const map=new Map(pictures().map(v=>[v.id,v]));
     return keys.map(k=>map.get(k)).filter(Boolean);
 }
-const label=v=>v.name||'未命名';
+function label(v){
+    const name=String(v.name||'').trim();
+    if(name&&!/^(?:lofter_|mmexport)?[\d-]{8,}$|^[\da-f-]{32,}$|^Scene_Composition_/i.test(name))return name;
+    return '参考图 '+(groups().find(g=>g.vibes.includes(v)).vibes.indexOf(v)+1);
+}
+const fullGroup=()=>groups().find(g=>!g.loose&&g.vibes.length&&g.vibes.length===ids().length&&g.vibes.every((v,i)=>ids()[i]===v.id));
+function syncGroup(){
+    const g=groups().find(x=>x.id===D().vibeActive&&!x.loose);
+    if(g)A().vibeIds=g.vibes.map(v=>v.id);
+    if(!g?.vibes.length)D().vibeActive=null;
+}
+function choose(g){
+    D().vibeActive=fullGroup()===g?null:g.id;
+    A().vibeIds=D().vibeActive?g.vibes.map(v=>v.id):[];
+    refresh();
+}
 function add(name){
     const id=M.uid('vg');
     return (D().vibeGroups||={})[id]={id,name,vibes:[]};
 }
 function loose(){return groups().find(g=>g.loose)||Object.assign(add('没分组'),{loose:true});}
 export function useVibe(path){
-    const target=loose();
+
     let v=pictures().find(t=>t.path===path);
     if(!v){
         v={id:M.uid('v'),name:'生图 '+new Date().toLocaleDateString(),path,strength:.6,info:1};
-        target.vibes.unshift(v);
+        loose().vibes.unshift(v);
     }
+    D().vibeActive=null;
     A().vibeIds=[v.id,...ids().filter(k=>k!==v.id)];
     group='';filter=$('#vq').value='';refresh();
 }
@@ -35,6 +51,7 @@ function hydrate(){
         g.id ||= key;
         if(g.vibes==null)g.vibes=[];
         if(!Array.isArray(g.vibes))continue;
+        if(g.vibes.some(v=>!v||typeof v!=='object'))g.vibes=g.vibes.filter(v=>v&&typeof v==='object');
         for(const v of g.vibes){
             if(!v||typeof v!=='object')continue;
             if(!v.id||seen.has(v.id))v.id=M.uid('v');
@@ -42,53 +59,95 @@ function hydrate(){
         }
     }
 }
-function thumb(el,v){
-    const p=v.thumb||v.path;if(!p)return;
-    el.dataset.thumb=p;
-    db.thumbUrl(p).then(t=>{if(el.isConnected&&el.dataset.thumb===p&&t.url)el.style.backgroundImage=`url("${t.url}")`;}).catch(()=>{});
+const encoded=v=>[v.encodings,v.encoded,v.appEncodings].some(x=>Object.values(x||{}).some(Boolean));
+async function thumb(el,v,large=false){
+    const token=Symbol();el._thumb=token;
+    const paths=[...new Set([v.path,v.thumb,v.thumbnail].filter(x=>typeof x==='string'&&x))];
+    for(const p of paths){
+        try{
+            const url=large?await db.imageUrl(p):(await db.thumbUrl(p)).url;
+            if(!url)continue;
+            const img=new Image();img.src=url;await img.decode();
+            if(el._thumb!==token||!el.isConnected)return;
+            el.style.backgroundImage=`url(${JSON.stringify(url)})`;el.innerHTML='';el.classList.add('hasImage');return;
+        }catch{}
+    }
+    if(el._thumb!==token||!el.isConnected)return;
+    if(el.dataset.cover){
+        const mosaic=el.parentElement;
+        el.remove();
+        if(!mosaic.childElementCount)mosaic.innerHTML=ico('layers',28);
+        return;
+    }
+    const msg=encoded(v)?'仅有编码，无预览图':'缺少原图';
+    el.title=msg;
+    if(large)el.innerHTML=ico('img',20)+msg;
+    else if(el.closest('.vRow'))el.closest('.vRow').querySelector('small').textContent=encoded(v)?'仅有编码':'缺少原图';
 }
 export function vibeButton(){
-    const b=$('#entVibe'), v=selected()[0];
+    const b=$('#entVibe'), v=selected()[0],g=fullGroup();
     b.classList.toggle('on',!!v);
-    const i=b.firstElementChild;delete i.dataset.thumb;i.style.backgroundImage='';i.innerHTML=v?'':ico('palette',20);
+    const i=b.firstElementChild;i.removeAttribute('title');i._thumb=null;i.style.backgroundImage='';i.innerHTML=ico('layers',20);
+    b.lastElementChild.textContent=v?(g?.name||'氛围 '+ids().length):'氛围组';
     if(v)thumb(i,v);
 }
-function refresh(){save();render();renderGen();}
+function refresh(){syncGroup();save();render();renderGen();}
 function render(){
     hydrate();
-    const gs=groups(), all=pictures(), chosen=selected();
-    const sections=gs.filter(g=>!group||g.id===group).map(g=>({g,rows:g.vibes.filter(v=>v&&typeof v==='object'&&(label(v)+' '+g.name).toLowerCase().includes(filter))})).filter(s=>s.rows.length);
-    $('#vg').innerHTML=[{name:'全部',id:'',vibes:all},...gs].map(g=>`<button data-group="${esc(g.id)}" class="${g.id===group?'chosen':''}">${esc(g.name)} <span>${g.vibes.length}</span></button>`).join('')+'<button id="newVibe">＋ 新组</button>';
+    const gs=groups(), chosen=selected(),active=fullGroup();
+    const visible=gs.filter(g=>!filter||[g.name,...g.vibes.flatMap(v=>[label(v),v.name])].join(' ').toLowerCase().includes(filter));
+    $('#vg').innerHTML=`<strong>氛围组 ${gs.filter(g=>!g.loose).length}</strong><button id="newVibe">${ico('plus',20)}新组</button>`;
     const row=v=>{
         const n=chosen.indexOf(v)+1,id=esc(v.id);
-        return `<div class="vRow"><button data-vibe="${id}" aria-pressed="${!!n}"><i></i>
-          <span><strong>${esc(label(v))}</strong><small>强度 ${+Number(v.strength??.6).toFixed(2)}　提取 ${+Number(v.info??1).toFixed(2)}</small></span>
+        return `<div class="vRow"><button data-vibe="${id}" aria-pressed="${!!n}"><i>${ico('img',20)}</i>
+          <span><strong>${esc(label(v))}</strong><small>强度 ${Number(v.strength??.6).toFixed(2)}　提取 ${Number(v.info??1).toFixed(2)}</small></span>
           <em>${n||''}</em></button><button data-adjust="${id}" aria-label="调整 ${esc(label(v))}">${ico('sliders',22)}</button></div>`;
     };
-    $('#vc').innerHTML=sections.map(({g,rows})=>`<section class="vSection">${!g.loose?`<button class="vHead" data-group-edit="${esc(g.id)}">${ico('layers',20)}${esc(g.name)} ${ico('edit',18)}</button>`:''}${rows.map(row).join('')}</section>`).join('')||
-        `<p class="ctr sub">${filter?'没找到匹配的氛围':'从右上角导入参考图'}</p>`;
-    const rows=sections.flatMap(s=>s.rows);
-    $('#vc').querySelectorAll('i').forEach((el,i)=>thumb(el,rows[i]));
+    const panel=g=>{
+        const id=esc(g.id),open=group===g.id,on=g===active,name=esc(g.name||'未命名组');
+        const covers=g.vibes.filter(v=>v.path||v.thumb||v.thumbnail).slice(0,4);
+        return `<section class="vSection"><div class="vMain">
+          <button data-use-group="${id}" aria-pressed="${on}">
+            <span class="vMosaic">${covers.map(v=>`<i data-cover="${esc(v.id)}">${ico('img',20)}</i>`).join('')||ico('layers',28)}</span>
+            <span><strong>${name}</strong><small>${g.vibes.length?g.vibes.length+' 张'+(!covers.length&&g.vibes.every(encoded)?'　仅编码':''):'待导入'}</small></span>
+            ${!g.loose&&g.vibes.length?`<span class="vState">${on?ico('check',18)+'在用':'使用'}</span>`:''}
+          </button>
+          <button data-group="${id}" aria-expanded="${open}" aria-label="展开${name}">${ico(open?'down':'go',22)}</button></div>
+          ${open?`<div class="vOptions">${g.loose?'':`<button data-group-edit="${id}">${ico('edit',18)}编辑组</button>`}<button data-add="${id}">${ico('plus',18)}加图</button></div>${g.vibes.map(row).join('')}`:''}</section>`;
+    };
+    $('#vc').innerHTML=visible.sort((a,b)=>Number(!!a.loose)-Number(!!b.loose)).map(panel).join('')||
+        `<p class="ctr sub">${filter?'没找到匹配的氛围组':'新建氛围组或导入参考图'}</p>`;
+    const byId=new Map(pictures().map(v=>[String(v.id),v]));
+    for(const el of $('#vc').querySelectorAll('[data-cover], [data-vibe] i'))thumb(el,byId.get(el.dataset.cover||el.parentElement.dataset.vibe));
     const bar=$('#vb');bar.hidden=!chosen.length;
-    bar.innerHTML=chosen.slice(0,2).map(()=>'<i></i>').join('')+`<span>已选 ${chosen.length}</span><button id="vClear">清空</button><button class="pbtn" id="vGo">去生图</button>`;
-    bar.querySelectorAll('i').forEach((el,i)=>thumb(el,chosen[i]));
-    $('#vClear').onclick=()=>{A().vibeIds=[];refresh();};
+    bar.innerHTML=`<span>${active?esc(active.name):'已选'}　${chosen.length} 张</span><button id="vClear">清空</button><button class="pbtn" id="vGo">去生图</button>`;
+    $('#vClear').onclick=()=>{D().vibeActive=null;A().vibeIds=[];refresh();};
     $('#vGo').onclick=()=>tab('gen');
 }
 function edit(v){
     const from=groups().find(g=>g.vibes.includes(v)), root=$('#editor');
     root.innerHTML=`<div id="vEdit">
-        <header><h2>调整氛围</h2><button id="vs">保存</button></header>
+        <header><h2>调整参考图</h2><button id="vs">保存</button></header>
         <div id="vPreview"></div>
         <section><label>${ico('edit',21)}名称<input id="vn" value="${esc(label(v))}"></label>
         <label>${ico('layers',21)}分组<select id="vm">${groups().map(g=>`<option value="${esc(g.id)}" ${g===from?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label></section>
-        <section>${[['strength','参考强度',.6],['info','信息提取',1]].map(([k,t,d])=>`<label class="vSlider">${t}<input type="range" min="0" max="1" step=".01" id="v-${k}" value="${Number(v[k]??d)}"><output></output></label>`).join('')}</section>
-        <button id="vd">${ico('trash',21)}删除氛围</button></div>`;
-    thumb($('#vPreview'),v);
-    if(v.path)db.imageUrl(v.path).then(url=>{const el=$('#vPreview');if(el?.dataset.thumb===v.path)el.style.backgroundImage=`url("${url}")`;}).catch(()=>{});
+        <section class="vSliders">${[['strength','参考强度',.6],['info','信息提取',1]].map(([k,t,d])=>`<div class="vSlider">
+          <label for="v-${k}">${t}</label><input class="vValue" aria-label="${t}数值" type="number" min="0" max="1" step=".01" inputmode="decimal">
+          <input type="range" min="0" max="1" step=".01" id="v-${k}" value="${Number(v[k]??d)}"></div>`).join('')}</section>
+        <button id="vd">${ico('trash',21)}删除参考图</button></div>`;
+    thumb($('#vPreview'),v,true);
     root.querySelectorAll('[type=range]').forEach(b=>{
-        b.oninput=()=>{b.nextElementSibling.value=Number(b.value).toFixed(2);b.style.setProperty('--fill',(+b.value*100)+'%');};
+        const field=b.previousElementSibling;
+        const update=()=>b.style.setProperty('--fill',(Number(b.value)*100)+'%');
+        b.oninput=()=>{field.value=Number(b.value).toFixed(2);update();};
+        field.onfocus=()=>field.select();
+        field.oninput=()=>{if(field.value!==''){b.value=field.value;update();}};
+        field.onblur=()=>b.oninput();
         b.oninput();
+        if(b.id==='v-info'&&!v.path){
+            b.disabled=field.disabled=true;
+            b.parentElement.insertAdjacentHTML('beforeend','<small>没有原图，提取值固定</small>');
+        }
     });
     openSheet('editor');$('#sh-editor').scrollTop=0;
     $('#vs').onclick=()=>{
@@ -99,7 +158,7 @@ function edit(v){
             v.originalInfo??=Number(v.info??1);
         }
         if(to && to!==from){to.vibes.push(v);from.vibes.splice(from.vibes.indexOf(v),1);}
-        Object.assign(v,{info,name:$('#vn').value.trim(),strength:+$('#v-strength').value});
+        Object.assign(v,{info,name:$('#vn').value.trim()===label(v)?v.name:$('#vn').value.trim(),strength:+$('#v-strength').value});
         group=to?.id&&group?to.id:group;closeSheet();refresh();
     };
     $('#vd').onclick=async()=>{
@@ -120,18 +179,23 @@ function groupEdit(id){
     };
 }
 export function initVibes(){
-    hydrate();onTab.vibe=()=>{if(!groups().some(g=>g.id===group))group='';render();};$('#entVibe').onclick=()=>tab('vibe');
+    hydrate();if(!A().vibeIds)syncGroup();else D().vibeActive=fullGroup()?.id||null;onTab.vibe=()=>{if(!groups().some(g=>g.id===group))group='';render();};$('#entVibe').onclick=()=>tab('vibe');
     $('#vq').oninput=e=>{filter=e.target.value.trim().toLowerCase();render();};
     $('#vg').onclick=async e=>{
-        if(e.target.id==='newVibe'){
-            const name=await ask({title:'新组',input:'',ok:'新建'});if(!name)return;
-            group=add(name).id;refresh();
-        }else if(e.target.closest('[data-group]')){group=e.target.closest('[data-group]').dataset.group;render();}
+        if(e.target.closest('#newVibe')){
+            const name=await ask({title:'新组',input:'',ok:'新建'});if(!name?.trim())return;
+            group=add(name.trim()).id;filter=$('#vq').value='';refresh();$('#vc [data-add]')?.scrollIntoView({block:'nearest'});
+        }
     };
-    longPress($('#vg'),'[data-group]',(_,b)=>groupEdit(b.dataset.group));
     $('#vf').onchange=async e=>{
         const files=[...e.target.files];e.target.value='';if(!files.length)return;
-        const target=groups().find(g=>g.id===group)||loose();
+        let target=groups().find(g=>g.id===group);
+        if(!target&&files.length>1){
+            const name=await ask({title:'新建氛围组',input:'氛围组 '+(groups().filter(g=>!g.loose).length+1),ok:'导入'});
+            if(!name?.trim())return;
+            target=add(name.trim());
+        }
+        target||=loose();group=target.id;
         for(const file of files){
             try{
                 const {path}=await db.putImage(file);
@@ -142,10 +206,20 @@ export function initVibes(){
         filter=$('#vq').value='';refresh();
     };
     $('#vc').onclick=e=>{
+        const btn=e.target.closest('button');if(!btn)return;
+        const gid=btn.dataset.useGroup||btn.dataset.group||btn.dataset.add;
+        if(gid){
+            const g=groups().find(x=>x.id===gid);
+            if(btn.dataset.add){group=gid;$('#vf').click();return;}
+            if(btn.dataset.useGroup&&!g.loose&&g.vibes.length)return choose(g);
+            group=group===gid?'':gid;render();
+            if(group)$('#vc [data-add]')?.scrollIntoView({block:'nearest'});
+            return;
+        }
         const groupBtn=e.target.closest('[data-group-edit]');if(groupBtn)return groupEdit(groupBtn.dataset.groupEdit);
         const adjust=e.target.closest('[data-adjust]');if(adjust)return edit(selected([adjust.dataset.adjust])[0]);
         const k=e.target.closest('[data-vibe]')?.dataset.vibe;if(!k)return;
-        A().vibeIds=ids().includes(k)?ids().filter(id=>id!==k):[...ids(),k];refresh();
+        D().vibeActive=null;A().vibeIds=ids().includes(k)?ids().filter(id=>id!==k):[...ids(),k];refresh();
     };
     longPress($('#vc'),'[data-vibe]',(_,b)=>edit(selected([b.dataset.vibe])[0]));
 }
