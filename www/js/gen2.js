@@ -188,7 +188,7 @@ async function ipGo() {
 
 export function initGen2() {
     // 画师串
-    $('#strEdit').onclick = openStr; $('#strLine').onclick = e => { if (!e.target.closest('#strEdit,#quickWear')) openStr(); };
+    $('#strEdit').onclick = openStr; $('#strLine').onclick = e => { if (!e.target.closest('#strEdit,#clearArt')) openStr(); };
     $('#stSwap').onclick = () => openSheet('arts');
     $('#stSave').onclick = () => saveStr(false); $('#stSaveAs').onclick = () => saveStr(true);
     // 看提示词
@@ -271,7 +271,7 @@ export function initGen2() {
         openSheet('neg');
     };
     // 垫图：点一下在卡片里展开快捷按钮
-    $('#entRefB').onclick = () => { const q = $('#refQ'); q.hidden = !q.hidden; $('#ipQ').hidden = true; drawRefQ(); };
+    $('#entRefB').onclick = () => { const q = $('#refQ'); q.hidden = !q.hidden; $('#ipQ').hidden = true;renderStrLine(); if(!q.hidden)$('.gen-scroll').scrollTop=$('.gen-scroll').scrollHeight; };
     // 重绘：挑一张图进局部重绘（和垫图分开）
     $('#entIpB').onclick = () => { const q = $('#ipQ'); q.hidden = !q.hidden; $('#refQ').hidden = true; renderStrLine(); };
     $('#ipQ').addEventListener('click', e => {
@@ -299,17 +299,37 @@ export function initGen2() {
     $('#refLast').onclick = () => { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } placeRef(p); closeSheet(); };
     // 自己画
     initDraw();
-    onPage.inpaint = ({ path }) => {
+    onPage.inpaint = ({ path,direct=false }) => {
+        const root=$('#directFit');
+        root.replaceChildren();root.hidden=!direct;
+        $('#inpaint .ttl').textContent=direct?'给这张换衣':'局部重绘';
+        $('#ipText').parentElement.hidden=direct;
+        $('#ipGo').parentElement.hidden=direct;
         const it = D().history.find(h => h.url === path);
         ip = { vers: [{ path, label: '原图', sent: it?.sent }], cur: 0, mode: 'draw', size: 40, str: 0.7, data: null, hist: [], busy: false };
         // 这张本身是重画出来的：把它的原图和别的版本也找回来
         if (it?.sent?.inpaintOf) { const chain = []; let p = it.sent.inpaintOf, guard = 0; while (p && guard++ < 20) { const h = D().history.find(x => x.url === p); if (!h) break; chain.unshift(h); p = h.sent?.inpaintOf; } if (chain.length) ip.vers = [...chain.map((h, i) => ({ path: h.url, label: i ? '第 ' + i + ' 次' : '原图', sent: h.sent })), { path, label: '第 ' + chain.length + ' 次', sent: it.sent }]; ip.cur = ip.vers.length - 1; }
-        $('#ipText').value = ''; $$('#ipMode button').forEach(x => x.classList.toggle('on', x.dataset.v === 'draw'));
+        $('#ipMask').style.opacity='';$('#ipText').value = ''; $$('#ipMode button').forEach(x => x.classList.toggle('on', x.dataset.v === 'draw'));
         drawVers(); ipLoad(ip.cur);
+        if(direct){
+            const session=ip;
+            fitClothes(session,()=>alignMask(session.data),()=>{
+                if(ip!==session)return;
+                drawVers();
+                if(!session.busy){
+                    if(session.vers.length>1){
+                        $('#ipClear').click();
+                        ipLoad(session.vers.length-1);
+                    }
+                    showHero(session.vers.at(-1).path);
+                    $('#ipMask').style.opacity='';
+                }
+            },root);
+        }
     };
     $('#ipVers').onclick = e => { const b = e.target.closest('[data-v]'); if (b && ip && !ip.busy) ipLoad(+b.dataset.v); };
     const mc = $('#ipMask');
-    mc.addEventListener('pointerdown', e => { if (!ip?.data||ip.busy) return; ip.drawing = true; mc.setPointerCapture(e.pointerId); ip.hist.push(ip.data.getContext('2d').getImageData(0, 0, ip.data.width, ip.data.height)); if (ip.hist.length > 30) ip.hist.shift(); ip.last = cpt(mc, e); ipStroke(ip.last, ip.last); });
+    mc.addEventListener('pointerdown', e => { if (!ip?.data||ip.busy) return; mc.style.opacity='';ip.drawing = true; mc.setPointerCapture(e.pointerId); ip.hist.push(ip.data.getContext('2d').getImageData(0, 0, ip.data.width, ip.data.height)); if (ip.hist.length > 30) ip.hist.shift(); ip.last = cpt(mc, e); ipStroke(ip.last, ip.last); });
     mc.addEventListener('pointermove', e => { if (!ip?.drawing) return; const p = cpt(mc, e); ipStroke(ip.last, p); ip.last = p; });
     for (const t of ['pointerup', 'pointercancel']) mc.addEventListener(t, () => { if (ip) ip.drawing = false; });
     $('#ipUndo').onclick = () => { const s = ip?.hist.pop(); if (s) { ip.data.getContext('2d').putImageData(s, 0, 0); redrawMask(); } };
@@ -331,7 +351,7 @@ export function initGen2() {
 }
 export function renderStrLine() {
     const d = D(), r = d.active, t = r && M.resolveTicket(d, r);
-    $('#strTxt').textContent = t ? M.ticketString(d, r) + (M.ticketNeg(d, r) ? '　负面：' + M.ticketNeg(d, r) : '') : '点「改」填写画师串';
+    $('#strTxt').textContent = t ? M.ticketString(d, r) + (M.ticketNeg(d, r) ? '　负面：' + M.ticketNeg(d, r) : '') : '填写画师串';
     const scOn = fixedOn().length > 0, cOn = G().comboOn && GC().some(x => x.it); $('#entFixed').textContent = '固定'; $('#entFixedB').classList.toggle('on', scOn || cOn);
     $$('#shpSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === orientOf(G().size)));
     drawRefQ();
@@ -345,11 +365,17 @@ export function drawRefQ() {
     const q = $('#refQ'); if (q.hidden) return;
     const r = A().ref;
     if (r) {
-        q.innerHTML = `<div class="refhead"><b>垫图</b><span>底图 ${orientOf(G().size)} ${sizeOf().join('×')}</span><button data-rq="x" aria-label="不用垫图">${ico('x',18)}</button></div><img id="rqImg"  alt="底图"><div class="flex1" style="display:flex;flex-direction:column;gap:0"><div class="knobrow"><button class="sub sm" id="refHelp">重绘强度${ico('info',14)}</button><div class="knob" id="rqK" role="slider" tabindex="0" aria-label="重绘强度，越大越不像底图" aria-valuemin="1" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqN">${Math.round((r.strength ?? 0.6) * 100)}</span></div><div class="knobrow"><span class="sub sm" style="width:56px">噪声</span><div class="knob" id="rqZ" role="slider" tabindex="0" aria-label="噪声，加一点多些细节" aria-valuemin="0" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqZN">${Math.round((r.noise ?? 0) * 100)}</span></div></div>`;
+        q.innerHTML = `<div class="refhead"><b>${r.drawn?'草图':'垫图'}</b><span>${sizeOf().join('×')}</span><button data-rq="draw">画板</button><button data-rq="x" aria-label="不用垫图">${ico('x',18)}</button></div><img id="rqImg"  alt="底图"><div class="flex1" style="display:flex;flex-direction:column;gap:0"><div class="poseChoices"><button data-power="45">贴近</button><button data-power="60">均衡</button><button data-power="85">自由</button></div><div class="knobrow"><button class="sub sm" id="refHelp">幅度${ico('info',14)}</button><div class="knob" id="rqK" role="slider" tabindex="0" aria-label="重绘强度，越大越不像底图" aria-valuemin="1" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqN">${Math.round((r.strength ?? 0.6) * 100)}</span></div><details ${r.noise?'open':''}><summary>噪声 <span id="noiseText">${Math.round((r.noise||0)*100)}</span></summary><div class="knobrow"><div class="knob" id="rqZ" role="slider" tabindex="0" aria-label="噪声，加一点多些细节" aria-valuemin="0" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqZN">${Math.round((r.noise ?? 0) * 100)}</span></div></details></div>`;
         db.thumbUrl(r.path).then(t => { const i = $('#rqImg'); if (i) i.src = t.url; }).catch(() => {});
         $('#refHelp').onclick=()=>toast('越小越像底图，照着草图构图用 45–60',{icon:'info'});
-        rqSet = knob($('#rqK'), 1, 99, Math.round((r.strength ?? 0.6) * 100), v => { if (A().ref) { A().ref.strength = v / 100; $('#rqN').textContent = v; save(); } });
-        knob($('#rqZ'), 0, 99, Math.round((r.noise ?? 0) * 100), v => { if (A().ref) { A().ref.noise = v / 100; $('#rqZN').textContent = v; save(); } });
+        const mark=v=>{
+            $('#entRef').textContent='垫图 '+v;
+            for(const b of q.querySelectorAll('[data-power]'))b.setAttribute('aria-pressed',String(+b.dataset.power===v));
+        };
+        mark(Math.round((r.strength??0.6)*100));
+        for(const b of q.querySelectorAll('[data-power]'))b.onclick=()=>rqSet(+b.dataset.power);
+        rqSet = knob($('#rqK'), 1, 99, Math.round((r.strength ?? 0.6) * 100), v => { if (A().ref) { A().ref.strength = v / 100; $('#rqN').textContent = v;mark(v); save(); } });
+        knob($('#rqZ'), 0, 99, Math.round((r.noise ?? 0) * 100), v => { if (A().ref) { A().ref.noise = v / 100; $('#rqZN').textContent = v;$('#noiseText').textContent=v;save(); } });
     } else {
         q.innerHTML = `<label class="rq">${ico('img', 20)}相册<input type="file" id="rqFile" accept="image/*" hidden></label><button class="rq" data-rq="draw">${ico('pen', 20)}画板</button><button class="rq" data-rq="his">${ico('clock', 20)}历史</button><button class="rq" data-rq="last">${ico('refresh', 20)}刚出的</button>`;
     }

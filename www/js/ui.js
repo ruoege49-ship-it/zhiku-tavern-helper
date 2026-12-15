@@ -158,26 +158,18 @@ export async function saveFile(name, blob) {
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-/** 图片存到相册：APP 里用系统相册插件，浏览器里下载 */
-export async function saveToAlbum(dataUrl, name, { quiet = false } = {}) {
-    dataUrl=await exportImage(dataUrl);
+// 所有图片出口共用同一条写入与验证路径。分享文件仍由 saveFile 单独处理。
+export async function saveToAlbum(dataUrl, name) {
+    const path = await exportImage(dataUrl);
     const cap = window.Capacitor;
-    const media = cap?.Plugins?.Media;
-    if (cap?.isNativePlatform?.() && media?.savePhoto && !saveToAlbum.broken) {
-        try {
-            let album;
-            try { const r = await media.getAlbums(); album = r.albums?.find(a => a.name === '智库'); if (!album) { await media.createAlbum({ name: '智库' }); album = (await media.getAlbums()).albums?.find(a => a.name === '智库'); } } catch { /* 没有相册也能存 */ }
-            await media.savePhoto({ path: dataUrl, albumIdentifier: album?.identifier, fileName: name.replace(/\.png$/, '') });
-            return 'album';
-        } catch (e) {
-            // 相册权限没给（0.2.7 及以前的 APK 清单里少写了权限，或者被拒了）：改用系统分享面板，不再一直报英文
-            console.warn('[智库] 存相册失败', e);
-            saveToAlbum.broken = true;
-        }
+    const fileName = name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g,'_') + '_' + Date.now() + '_' + crypto.getRandomValues(new Uint32Array(1))[0];
+    if (cap?.isNativePlatform?.()) {
+        const result = await cap.Plugins.ZhikuAlbum.savePhoto({ path, fileName });
+        if (!result?.uri?.startsWith('content://') || !(result.bytes > 0))
+            throw new Error('相册未确认保存，请重试');
+        return 'album';
     }
-    if (quiet && cap?.isNativePlatform?.()) throw new Error('APP 没拿到相册权限，存不进相册');
-    const blob = await (await fetch(dataUrl)).blob();
-    await saveFile(name, blob);
-    return 'share';
+    await saveFile(fileName+'.png', await (await fetch(path)).blob());
+    return 'download';
 }
 export { M, db };

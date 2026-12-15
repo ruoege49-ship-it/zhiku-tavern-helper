@@ -51,7 +51,7 @@ export function projectBoard(stack,canvas){
         await stack.load(w,h,current.id,current.legacy);
         $('#projects').title=current.name;
         $('#dwPos').value=current.description??G().pos;
-        $('#follow').value=current.follow||55;$('#followVal').textContent=(+$('#follow').value/100).toFixed(2);
+        $('#follow').value=current.follow||55;$('#followVal').textContent=$('#follow').value+'%';
     }
     async function checkpoint(){
         sync();await stack.persist();

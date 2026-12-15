@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>智库</title>
 <link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="css/update.css"><link rel="stylesheet" href="css/studio.css">
-</head>
+<link rel="stylesheet" href="css/quick.css"></head>
 <body>
 <div id="phone">
 
@@ -20,14 +20,14 @@
   </div>
   <button class="qstrip" id="qStrip" hidden><span class="pbar"><i id="qBar"></i></span><span id="qTxt"></span></button>
   <div class="scroll gen-scroll">
-    <button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty"></span><span id="heroDownload" class="hero-save" role="button" tabindex="0" aria-label="下载" data-ic="download" hidden></span><span id="heroSave" class="hero-save" role="button" tabindex="0" aria-label="存成例图" hidden></span></button>
+    <div id="previewBox"><button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty"></span><span id="heroDownload" class="hero-save" role="button" tabindex="0" aria-label="下载" data-ic="download" hidden></span><span id="heroSave" class="hero-save" role="button" tabindex="0" aria-label="存成例图" hidden></span></button><button class="act" id="fitCurrent" data-ic="shirt" hidden>给这张换衣</button></div>
     <div class="card pc">
-      <div class="strline" id="strLine"><span class="mono2" id="strTxt"></span><button class="act" id="quickWear" data-ic="shirt">换衣</button><button class="act" id="strEdit" data-ic="edit">改</button></div>
-      <div class="pcbar"><button class="ib sm" id="posUndo" aria-label="撤销" data-ic="undo" data-is="20"></button><button class="ib sm" id="posRedo" aria-label="重做" data-ic="redo" data-is="20"></button><button class="ib sm" id="posBig" aria-label="展开编辑和常用片段" data-ic="expand" data-is="20"></button><button class="ib sm" id="promptBtn" aria-label="看提示词" data-ic="eye"></button><button id="genPalette" aria-label="色调"></button><button class="ib sm" data-page="draw" id="openDraw" aria-label="画板" data-ic="pen" data-is="20"></button><button class="act" id="toTags" aria-label="写成标签" data-ic="wand" style="margin-left:auto">标签</button></div>
+      <div class="strline" id="strLine"><span class="mono2" id="strTxt"></span><button class="act" id="clearArt" hidden>移除</button><button class="act" id="strEdit" data-ic="edit">编辑</button></div>
+      <div class="castWear"><button data-sheet="cast"><span id="castIcon"></span><span id="whoNow">选择角色</span></button><button id="quickWear" data-ic="shirt"><span id="wearNow">下一张穿搭</span></button></div>
+      <div class="pcbar"><button class="ib sm" id="posUndo" aria-label="撤销" data-ic="undo" data-is="20"></button><button class="ib sm" id="posRedo" aria-label="重做" data-ic="redo" data-is="20"></button><button class="ib sm" id="posBig" aria-label="展开编辑和常用片段" data-ic="expand" data-is="20"></button><button class="ib sm" id="promptBtn" aria-label="看提示词" data-ic="eye"></button><button id="genPalette" aria-label="色调"></button><button class="ib sm" data-page="draw" id="openDraw" aria-label="画板">画板</button><button class="act" id="toTags" aria-label="写成标签" data-ic="wand" style="margin-left:auto">标签</button></div>
       <textarea id="pos" class="line" rows="3" placeholder="画什么，中文英文都行"></textarea>
       <div class="ents ents4">
-        <button class="ent" data-sheet="cast"><span class="ei" data-ic="user"></span><span class="et" id="entCast"></span></button>
-        <button class="ent" data-sheet="fixed2" id="entFixedB"><span class="ei" data-ic="book"></span><span class="et" id="entFixed"></span></button>
+        <button class="ent" id="pickStyle" data-ic="grid">画师</button><button class="ent" data-sheet="fixed2" id="entFixedB"><span class="ei" data-ic="book"></span><span class="et" id="entFixed"></span></button>
         <button class="ent" data-sheet="neg" id="entNegB"><span class="ei" data-ic="neg"></span><span class="et" id="entNeg">负面</span></button>
         <button class="ent" id="entRefB"><span class="ei" data-ic="img"></span><span class="et" id="entRef"></span></button>
         <button class="ent" id="entVibe"><span class="ei" data-ic="palette"></span><span class="et">氛围</span></button>
@@ -185,9 +185,15 @@
   <div class="scroll" id="trBody"></div>
 </section>
 
+<section class="page" id="artistImport">
+  <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><b>导入画师</b><label class="act" style="margin-left:auto">选择文件<input hidden type="file" accept=".txt,.csv,.json,text/plain,application/json" id="artistFile"></label></div>
+  <div class="scroll"><textarea class="line" rows="6" id="artistText" placeholder="粘贴画师名，用逗号或换行分隔"></textarea>
+  <p class="sub" id="artistStats"></p><div id="artistPreview"></div></div>
+  <div class="gobar"><button class="prim" id="artistApply" disabled>加入本批</button></div>
+</section>
 <section class="page" id="batchArt" aria-label="批量出例图">
   <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><span class="ttl">批量出例图</span></div>
-  <div class="seg2 mx16 mt12" id="baMode"><button class="on" data-v="sel">选中的串</button><button data-v="one">单个画师</button><button data-v="rnd">随机串</button></div>
+  <button class="act" id="importArtists" data-ic="plus">导入画师</button><div class="seg2 mx16 mt12" id="baMode"><button class="on" data-v="sel">选中的串</button><button data-v="one">单个画师</button><button data-v="rnd">随机串</button></div>
   <div class="scroll" id="baBody"></div>
   <div class="gobar"><button class="prim" id="baGo" data-ic="play">开始</button></div>
 </section>
@@ -233,7 +239,7 @@
 </section>
 
 <section class="page" id="draw" aria-label="自己画">
-  <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><button id="projects" class="ttl" data-ic="layers">作品</button><button class="ib" id="dwUndo" aria-label="撤销" data-ic="undo"></button><button class="ib" id="dwRedo" aria-label="重做" data-ic="redo"></button><button class="ib" id="dwClear" aria-label="清空" data-ic="trash"></button><button class="pbtn sm" id="dwUse" data-ic="check">使用</button></div>
+  <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><button id="projects" class="ttl" data-ic="layers">作品</button><button class="ib" id="dwUndo" aria-label="撤销" data-ic="undo"></button><button class="ib" id="dwRedo" aria-label="重做" data-ic="redo"></button><button class="ib" id="dwClear" aria-label="清空" data-ic="trash"></button><button class="pbtn sm" id="dwUse" data-ic="check">用作垫图</button></div>
   <div id="workspace">
   <aside id="rail"><div id="tools"></div>
   <div class="rails"><div class="rail" id="dwSize" role="slider" aria-label="笔宽" aria-valuemin="1" aria-valuemax="120" tabindex="0"><b></b><i>S</i></div>
@@ -242,8 +248,8 @@
   <div id="adjust" hidden><i id="dot"></i><output id="pixels"></output><output id="percent"></output></div>
   <div id="editBar" hidden></div></div></div>
   <div id="brush">
-  <div id="sizes"><button id="localEdit" data-ic="scissors">局部</button><button id="brushList" data-ic="pen">笔刷</button><button data-px="4">细 4</button><button data-px="12">中 12</button><button data-px="32">粗 32</button></div>
-  <details id="mini"><summary>描述 / 快捷词 / 强度 <span id="followVal">0.55</span></summary><textarea id="dwPos" rows="2" placeholder="画什么"></textarea><div id="phrases"></div><label>跟草图<input id="follow" type="range" min="1" max="99" value="55"></label><button class="pbtn" id="dwGo" data-ic="star">生成</button></details></div>
+  <div id="sizes"><button id="drawMore" aria-expanded="false">更多</button><button id="localEdit" data-ic="scissors">局部</button><button id="brushList" data-ic="pen">笔刷</button><button data-px="4">细 4</button><button data-px="12">中 12</button><button data-px="32">粗 32</button></div>
+  <details id="mini"><summary>画面描述 · 重绘幅度 <span id="followVal">55%</span></summary><textarea id="dwPos" rows="2" placeholder="画什么"></textarea><div id="phrases"></div><label>贴近草图<input id="follow" type="range" min="1" max="99" value="55">自由发挥</label><button class="pbtn" id="dwGo" data-ic="star">生成 · 会花 Anlas</button></details></div>
 </section>
 
 <section class="page" id="inpaint" aria-label="局部重绘">
@@ -251,7 +257,7 @@
   <div class="ver" id="ipVers"></div>
   <div class="ipstage" id="ipStage"><canvas id="ipImg"></canvas><canvas id="ipMask"></canvas></div>
   <div class="rowc gap8 mx16 mt8"><div class="seg2 flat" id="ipMode" style="flex:0 0 160px"><button class="on" data-v="draw">涂</button><button data-v="erase">擦</button></div><div class="knob" id="ipSize" role="slider" tabindex="0" aria-label="笔刷" aria-valuemin="8" aria-valuemax="160"><i></i><b></b><span></span></div></div>
-  <div class="mx16 mt8"><input class="line" id="ipText" placeholder="想改成什么，比如：手里拿一杯奶茶"></div>
+  <div id="directFit" hidden></div><div class="mx16 mt8"><input class="line" id="ipText" placeholder="想改成什么，比如：手里拿一杯奶茶"></div>
   <div class="gobar"><button class="sbtn" id="ipStr" data-ic="sliders">强度</button><button class="sbtn" id="tryOn" data-ic="user">换装</button><button class="prim flex1" id="ipGo" data-ic="wand">重画</button></div>
 </section>
 

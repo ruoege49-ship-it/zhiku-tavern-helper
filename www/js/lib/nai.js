@@ -519,6 +519,8 @@ async function generateRequest(opts) {
     if (!r.ok) throw Object.assign(new Error(explain(r.status, new TextDecoder().decode(buf))), { status: r.status, retryAfter: r.headers.get('Retry-After') });
     const info = { want: { w: Number(params.width) || 0, h: Number(params.height) || 0 } };
     const image = await imageFromResponse(buf, info);
+    if(opts.i2i?.image && image.slice(image.indexOf(',')+1)===opts.i2i.image)
+        throw new Error('接口原样返回了垫图，已保留草稿，请检查接口或调整重绘幅度');
     anlasSoon();
     return { image, sent };
 }

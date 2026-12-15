@@ -71,5 +71,5 @@ export function initComic(){
     $('#comicRead').onclick=()=>{if(!book.pages.length){toast('还没有漫画页');return;}pageIndex=0;push('comicReader');};onPage.comicReader=reader;
     $('#readerPrev').onclick=()=>{pageIndex=Math.max(0,pageIndex-1);reader();};$('#readerNext').onclick=()=>{pageIndex=Math.min(book.pages.length-1,pageIndex+1);reader();};
     $('#readerEdit').onclick=async()=>{const p=book.pages[pageIndex],v=await ask({title:'改对白',input:p.dialogue||'',ok:'保存'});if(v!==null){p.dialogue=v;save();reader();}};
-    $('#readerSave').onclick=async()=>{const p=book.pages[pageIndex];if(!p?.image)return;try{await saveToAlbum((await comicFrame(p)).toDataURL(),`${book.name}-${pageIndex+1}.png`);toast('已保存');}catch(e){toast(errText(e));}};
+    $('#readerSave').onclick=async()=>{const p=book.pages[pageIndex];if(!p?.image)return;try{const result=await saveToAlbum((await comicFrame(p)).toDataURL(),`${book.name}-${pageIndex+1}.png`);toast(result==='album'?'已存到相册「智库」':'已开始下载');}catch(e){toast(errText(e));}};
 }

@@ -1,0 +1,82 @@
+*{scrollbar-width:none}
+*::-webkit-scrollbar{display:none}
+#previewBox{position:relative;flex:none}
+#previewBox #hero{aspect-ratio:auto!important;display:flex;align-items:center;justify-content:center}
+#previewBox #fitCurrent{position:absolute;right:68px;bottom:12px;background:var(--card);border-radius:10px;min-height:44px;padding:8px 12px}
+#gen .pc{padding:8px 12px;margin:8px 12px 4px}
+.castWear{display:grid;grid-template-columns:1fr 1.55fr;gap:8px}
+.castWear button,#pickStyle,#directChoices button,.artistList button{display:flex;gap:6px;align-items:center;justify-content:center;overflow-wrap:anywhere;min-height:44px}
+.castWear button{border-radius:8px;font-size:15px;min-width:0}
+.castWear svg{flex:none;width:19px}
+#quickWear,#directChoices button,.artistList button{background:var(--bg);padding:6px 8px}
+#pickStyle{flex-direction:column;font-size:15px;gap:4px}
+#strLine{margin:0 0 4px;padding:0 4px 0 8px;min-height:40px}
+#gen #pos{height:60px;min-height:60px;padding:8px}
+#gen .pcbar{margin:0}
+#gen .gen-scroll{padding-bottom:4px}
+#gen .par{margin-top:4px}
+#directFit{flex:none;padding:8px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card)}
+#directFit p{margin:0 0 6px;font-size:14px}
+#directChoices,.artistList{display:flex;gap:8px;overflow:auto}
+#directChoices button,.artistList button{border-radius:8px;flex:none;max-width:80%;font-size:15px}
+#directChoices i:not(:empty),#directChoices i[style]{width:32px;height:40px;background:center/cover;border-radius:4px}
+#directChoices [aria-pressed=true]{color:var(--btnInk);background:var(--btn)}
+#directRun{margin-top:8px;width:100%}
+#directFit:has(#directRun:disabled) #directRun{opacity:.6}
+#directChoices button:disabled{opacity:.5}
+#artistImport .scroll{padding:8px 16px}
+#artistText{min-height:125px;padding:12px;resize:none;width:100%}
+#artistStats{margin:12px 0}
+#artistPreview label{display:flex;align-items:center;gap:12px;min-height:48px}
+#artistPreview span{overflow-wrap:anywhere;flex:1}
+#artistPreview input{width:20px;height:20px;accent-color:var(--ink)}
+#artistPreview small{color:var(--sub)}
+#importArtists{background:var(--card);margin:0 16px;min-height:44px;justify-content:center}
+.artistList{margin:8px 16px;flex-wrap:wrap;max-height:25dvh}
+.artistList button{background:var(--card)}
+.artWrap{position:relative}
+.artWrap .quickDel{position:absolute;right:0;bottom:0;display:grid;place-items:center;width:44px;height:44px;color:var(--sub)}
+.artWrap:has(.quickDel) .art :is(b,small){padding-right:40px;overflow-wrap:anywhere}
+#lib.picking .quickDel{display:none}
+@media(max-height:560px){#previewBox #hero{height:160px}}
+
+.artWrap .art,.quickDel{touch-action:manipulation}
+#gen .ents [hidden],#previewBox [hidden],#strLine [hidden],#directFit[hidden]{display:none!important}
+#gen #hero{max-height:none}
+#gen .pcbar{min-height:40px}
+#directChoices button{white-space:normal}
+#artistImport #artistApply{width:100%}
+
+#castIcon i{display:block;width:28px;height:28px;border-radius:50%;background:center/cover}
+#castIcon{flex:none}
+#gen #pickStyle{font-size:14px}
+#gen #previewBox.emptyPreview #hero{height:116px}
+#gen:has(#qStrip:not([hidden])) #previewBox:not(.emptyPreview) #hero{height:clamp(150px,calc(100dvh - 578px),55dvh)}
+.wearKinds{flex-wrap:wrap}
+#whoNow,#wearNow{overflow-wrap:anywhere}
+
+#phone #gen .pcbar button#openDraw{width:auto;min-width:40px;gap:2px;font-size:14px;white-space:nowrap}
+#gen #entRef{font-size:13px;white-space:normal;line-height:1.25}
+#phone #sizes{grid-template-columns:repeat(6,1fr)}
+#phone .simpleDraw #sizes{grid-template-columns:repeat(4,1fr)}
+#phone .simpleDraw :is(#localEdit,#brushList,.rails,[data-tool="1"],[data-tool="2"],[data-tool="4"]){display:none}
+#phone .simpleDraw #tools button{height:64px;flex-direction:column;font-size:14px;gap:4px}
+#phone #draw #sizes button{min-height:44px}
+#phone #draw #sizes [aria-pressed=true],.poseChoices [aria-pressed=true]{background:var(--btn);color:var(--btnInk);border-radius:8px}
+#draw #mini label{display:flex;align-items:center;gap:8px}
+#draw #follow{flex:1;min-width:0}
+#draw #dwUse{white-space:nowrap;font-size:14px;padding-inline:8px}
+#refQ .refhead button{min-width:40px;min-height:36px;font-size:14px}
+#refQ .refhead button[data-rq=draw]{width:auto}
+.poseChoices{display:flex;gap:4px}
+.poseChoices button{flex:1;min-height:40px;background:var(--card);border-radius:8px;font-size:14px}
+#refQ details summary{font-size:14px;padding:6px 0}
+#refQ #rqImg{width:60px;height:94px;object-fit:contain}
+
+.poseChoices button{text-align:center}
+#phone #gen .pcbar button#openDraw{color:var(--ink);font-size:15px}
+#gen .gen-scroll{padding-bottom:0}
+#gen .par{margin-bottom:0}
+#gen #previewBox #hero{height:clamp(158px,calc(100dvh - 534px),60dvh)}
+#refQ .refhead{gap:6px}
+#refQ .refhead button[data-rq=draw]{color:var(--ink);padding:0 4px;text-align:center}

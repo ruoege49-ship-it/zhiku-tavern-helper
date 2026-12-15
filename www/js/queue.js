@@ -4,14 +4,16 @@ import { POOLS, poolByKey, allItems } from './pools.js';
 import { pcfg, poolItems, cats, isOn, setOn, CHAR_CATS, onCats, rollSet, randDraw, deckDraw, shuffle } from './combo.js';
 import { ico, row, boxEl, sleep } from './kit.js';
 import * as N from './lib/nai.js';
-import { renderGen, showHero, snapshot, genOne, hasKey, generate, G, SIZE_LIST, sizeName } from './app.js';
+import { renderGen, showHero, snapshot, consumeLooks, genOne, hasKey, generate, G, SIZE_LIST, sizeName } from './app.js';
 import { renderLib } from './lib.js';
 import { addLog } from './log.js';
 import { skipIn, artistSkip, expandWild, hasWild, paintThumbs } from './extra.js';
 
-let Q = null, running = false, ctl = null, wake = null;
-const persist = () => db.kvSet('queue', Q ? JSON.parse(JSON.stringify(Q)) : null).catch(() => {});
+let savingAlbum = false, Q = null, running = false, ctl = null, wake = null;
+const persist = () => db.kvSet('queue', Q ? JSON.parse(JSON.stringify(Q)) : null).catch(() => toast('队列未保存，关闭应用可能丢失进度'));
 export const queueBusy = () => !!Q && Q.jobs.some(j => j.st === 'wait' || j.st === 'run');
+const albumErrors = () => Q.jobs.filter(j=>j.st==='ok' && j.albumError).length;
+const albumSummary = () => albumErrors() ? '　未存相册 '+albumErrors()+' 张' : '';
 const done = () => Q.jobs.filter(j => j.st === 'ok').length, fail = () => Q.jobs.filter(j => j.st === 'err').length, total = () => Q.jobs.filter(j => j.st !== 'skip').length;
 
 // ═════ 跑队列 ═════
@@ -46,8 +48,8 @@ async function runQueue() {
 function finish() {
     if (!Q || Q.finished) { draw(); return; }
     Q.finished = true; persist(); draw();
-    const msg = `${Q.title}出完 ${done()} 张${fail() ? '　失败 ' + fail() : ''}`;
-    addLog({ kind: 'batch', title: msg, ok: !fail(), detail: Q.jobs.filter(j => j.st === 'err').map(j => j.label + '  ' + j.err).join('\n') });
+    const msg = `${Q.title}出完 ${done()} 张${fail() ? '　失败 ' + fail() : ''}` + albumSummary();
+    addLog({ kind: 'batch', title: msg, ok: !fail() && !albumErrors(), detail: Q.jobs.filter(j => j.st === 'err').map(j => j.label + '  ' + j.err).join('\n') });
     notifyEnd(msg);
     if (!$('#batchRun').classList.contains('on')) toast(msg, { action: '去看看', actionIcon: 'go', onAction: () => push('batchRun') });
     renderLib(); renderGen();
@@ -58,7 +60,8 @@ async function runJob(j, signal) {
     if (Q.kind === 'gen') {
         const seed = o.seedMode === 'inc' ? Q.seed + Q.jobs.indexOf(j) : undefined;
         const it = await genOne(Q.snap, { posText: p.posText, charExtra: p.charExtra, scene: p.scene, seed, from: '批量', signal });
-        if (o.album) saveToAlbum(await db.imageDataUrl(it.url), `智库_${Date.now()}.png`, { quiet: true }).catch(() => {});
+        if(Q.snap.looks)consumeLooks(Q.snap);
+        if (o.album) await storeBatchPhoto(j, it.url);
         return it;
     }
     // 出例图
@@ -82,7 +85,19 @@ async function runJob(j, signal) {
     }
     return it;
 }
+async function storeBatchPhoto(job, path) {
+    try {
+        await saveToAlbum(await db.imageDataUrl(path), '智库批量.png');
+        delete job.albumError;
+        return true;
+    } catch (e) {
+        job.albumError = errText(e);
+        addLog({kind:'batch',title:'图片未存入相册',ok:false,detail:job.albumError});
+        return false;
+    }
+}
 function startQueue(kind, title, jobs, opts, snap) {
+    if(savingAlbum){toast('正在存相册，请稍候');return false;}
     if (queueBusy()) { toast('上一批还没出完'); push('batchRun'); return false; }
     if (!jobs.length) { toast('没有要出的'); return false; }
     Q = { id: M.uid('q'), kind, title, jobs: jobs.map((p, i) => ({ id: i, label: p.label, st: 'wait', p })), opts, snap: snap || null, seed: Math.floor(Math.random() * 4294967000) + 1, at: Date.now(), paused: false, finished: false };
@@ -114,7 +129,7 @@ function draw() {
     Q.seen = Q.finished || Q.seen;
     $('#brTitle').textContent = Q.title;
     $('#brBar').style.width = (done() + fail()) / Math.max(1, total()) * 100 + '%';
-    $('#brTxt').textContent = `${done()} / ${total()}${fail() ? '　失败 ' + fail() : ''}`;
+    $('#brTxt').textContent = `${done()} / ${total()}${fail() ? '　失败 ' + fail() : ''}` + albumSummary();
     $('#brPause').innerHTML = ico(Q.paused || !queueBusy() && !Q.finished ? 'play' : 'pause', 16) + (Q.paused ? '继续' : '暂停');
     $('#brPause').hidden = Q.finished; $('#brStop').hidden = Q.finished;
     const g = $('#brGrid');
@@ -127,8 +142,8 @@ function draw() {
         if (j.st === 'ok' && j.path) db.thumbUrl(j.path).then(t => { el.style.backgroundImage = `url("${t.url}")`; }).catch(() => {});
     }
     $('#brRetry').hidden = !fail();
-    $('#brMain').innerHTML = Q.kind === 'art' ? ico('compare', 20) + '并排对比' : ico('download', 20) + '全部存进相册';
-    $('#brMain').disabled = done() < (Q.kind === 'art' ? 2 : 1);
+    $('#brMain').hidden=false;$('#brMain').innerHTML = Q.kind === 'art' ? ico('compare', 20) + '并排对比' : ico('download', 20) + (albumErrors()?'重存失败的图片':'全部存进相册');
+    $('#brMain').disabled = savingAlbum || (Q.opts?.album && !Q.finished) || done() < (Q.kind === 'art' ? 2 : 1);
 }
 
 // ═════ 批量出图（生图页点「1 张」）：同一句 / 每张换（构图 姿势 动作 表情 背景 光线 衣服 词卡） / 一行一张 ═════
@@ -255,10 +270,69 @@ function tagChips() {
     const cnt = id => Object.values(d.artists).filter(a => (a.collections || []).includes(id)).length;
     return `<div class="tagrow mx16" style="flex-wrap:wrap"><button data-tagc=""${ba.tags.length ? '' : ' class="on"'}>全部画师</button>${cols.map(c => `<button data-tagc="${esc(c.id)}"${ba.tags.includes(c.id) ? ' class="on"' : ''}>#${esc(c.name)} ${cnt(c.id)}</button>`).join('')}</div>`;
 }
+function initArtistImport(){
+    const input=$('#artistText'),file=$('#artistFile'),apply=$('#artistApply');
+    let rows=[],draft='',omitted=new Set();
+    function preview(){
+        draft=input.value;
+        const tags=new Map(),d=D();
+        let repeats=0,existing=0,eligible=0;
+        const known=new Map(Object.values(d.artists).map(a=>[M.artistKey(a.tag),a]));
+        for(const {tag} of draft.split(/[，,、;；\n\r]+/).flatMap(x=>M.parseArtistList(x))){
+            const key=M.artistKey(tag);
+            if(!key || M.fakeArtistName(tag))continue;
+            if(tags.has(key)){repeats++;continue;}
+            tags.set(key,tag);
+        }
+        rows=[];
+        $('#artistPreview').innerHTML=[...tags].map(([key,tag],i)=>{
+            const a=known.get(key);
+            const reason=artistSkip(tag,'batch')?'已拉黑':ba.skipHave&&a?.images?.length?'有例图，跳过':'';
+            const yes=!omitted.has(key)&&!reason;
+            if(yes){rows.push(tag);if(a)existing++;eligible++;}
+            return `<label><input type="checkbox" data-key="${esc(key)}" ${yes?'checked':''} ${reason?'disabled':''}><span>${esc(tag)}</span><small>${reason||(a?'已在库中':'新增')}</small></label>`;
+        }).join('');
+        $('#artistStats').textContent=`去重 ${repeats} 项，已选 ${rows.length} 位，新增 ${rows.length-existing} 位，预计 ${eligible*ba.per} 张`;
+        apply.disabled=!rows.length;
+        apply.textContent='导入画师库并选用 '+rows.length+' 位';
+    }
+    $('#importArtists').onclick=()=>{push('artistImport');input.value=draft;preview();};
+    input.oninput=()=>{omitted.clear();preview();};
+    $('#artistPreview').onchange=e=>{
+        const key=e.target.dataset.key;
+        if(e.target.checked)omitted.delete(key);else omitted.add(key);
+        preview();
+    };
+    file.onchange=async()=>{
+        const f=file.files[0];file.value='';if(!f)return;
+        try{
+            let text=await f.text();
+            if(/\.json$/i.test(f.name)){
+                const data=JSON.parse(text),list=Array.isArray(data)?data:Object.values(data.artists||{});
+                text=list.map(x=>typeof x==='string'?x:x?.tag||x?.name).filter(Boolean).join('\n');
+                if(!text)throw Error();
+            }else if(/\.csv$/i.test(f.name)){
+                const lines=text.trim().split(/\r?\n/);
+                const idx=lines[0].split(',').findIndex(x=>/^(artist|tag|name|画师|画师名)$/i.test(x.replaceAll('"','').trim()));
+                if(idx>=0)text=lines.slice(1).map(l=>l.split(',')[idx]).join('\n');
+                text=text.replaceAll('"','');
+            }
+            input.value=[input.value,text].filter(Boolean).join('\n');preview();
+        }catch{toast('无法读取画师名单，请检查文件格式');}
+    };
+    apply.onclick=async()=>{
+        if(!rows.length||apply.disabled)return;
+        apply.disabled=true;
+        const d=D(),refs=rows.map(tag=>({type:'artist',id:M.ensureArtist(d,tag).id}));
+        if(await save({flush:true})===false){apply.disabled=false;return toast('未存入画师库，请重试');}
+        ba.mode='one';ba.tags=[];ba.imported=true;ba.refs=refs;
+        draft='';omitted.clear();back();drawBa();renderLib();$('#baBody').scrollTop=0;
+    };
+}
 function baList() {
     const d = D();
     if (ba.mode === 'sel') return ba.refs.filter(r => M.resolveTicket(d, r) && !(ba.skipHave && M.resolveTicket(d, r).item.images.length));
-    if (ba.mode === 'one') { const base = ba.refs.length && ba.refs.every(r => r.type === 'artist') ? ba.refs : Object.values(d.artists).map(a => ({ type: 'artist', id: a.id })); return base.filter(r => { const a = d.artists[r.id]; return a && inTags(a) && !artistSkip(a.tag, 'batch') && !(ba.skipHave && a.images.length); }); }
+    if (ba.mode === 'one') { const base = ba.imported ? ba.refs : ba.refs.length && ba.refs.every(r => r.type === 'artist') ? ba.refs : Object.values(d.artists).map(a => ({ type: 'artist', id: a.id })); return base.filter(r => { const a = d.artists[r.id]; return a && inTags(a) && !artistSkip(a.tag, 'batch') && !(ba.skipHave && a.images.length); }); }
     return Array.from({ length: ba.rndN }, () => null);
 }
 function tplName(t) { const d = D(); if (t?.type === 'own') return t.text.slice(0, 16); if (t?.type === 'scene') return t.n || t.text.slice(0, 12); if (t?.type === 'srand') return '按标签随机 ' + t.label; if (t?.type === 'fixed') return '固定提示词 ' + (A().fixed.find(f => f.id === t.id)?.n || ''); const x = d.templates[t?.key]; return x?.name || ({ head: '头像', bust: '胸像', full: '立绘' }[t?.key]) || t?.key || '默认'; }
@@ -269,9 +343,10 @@ function drawBa() {
     if (ba.mode === 'sel') {
         top = `<div class="sec"><h2>选了 ${ba.refs.length} 串</h2><button class="act" id="baPick">${ico('plus', 16)}再选</button></div>` + (ba.refs.length ? `<div class="pks">${ba.refs.map((r, i) => M.resolveTicket(d, r) ? `<button class="pk" data-rm="${i}"><i data-cv="${esc(M.ticketCover(d, r)?.path || '')}"></i><span>${esc(M.ticketName(d, r))}</span>${ico('x', 16)}</button>` : '').join('')}</div>` : '<p class="ctr sub">点「再选」挑几串，或者在画师库长按多选</p>');
     } else if (ba.mode === 'one') {
-        const all = ba.refs.length && ba.refs.every(r => r.type === 'artist');
+        const all = ba.imported || ba.refs.length && ba.refs.every(r => r.type === 'artist');
         top = all ? `<div class="sec"><h2>选了 ${ba.refs.length} 位画师</h2></div>` : `<div class="sec"><h2>从哪些画师里出</h2></div>${tagChips()}`;
-        top += `<p class="ctr sub">一位画师出一张，拉黑的跳过，要出 ${L.length} 位</p>`;
+        if(all)top+='<div class="artistList">'+ba.refs.map((r,i)=>`<button data-rm="${i}">${esc(d.artists[r.id]?.tag||'已移除')}${ico('x',16)}</button>`).join('')+'</div>';
+        top+=`<p class="ctr sub">已排除黑名单${ba.skipHave?'和已有例图的画师':''}，本次 ${L.length} 位</p>`;
     } else {
         const pool = Object.values(d.artists).filter(a => inTags(a) && !artistSkip(a.tag, 'batch'));
         top = `<div class="sec"><h2>从哪些画师里抽</h2></div>${tagChips()}<p class="ctr sub">能抽的画师 ${pool.length} 位</p>
@@ -290,7 +365,7 @@ function drawBa() {
       </div>
       <div class="sec"><h2>怎么出</h2></div><div class="list">
         ${stat('gauge', '权重', wseg)}
-        ${stat('img', '每串几张', `<span class="stp"><button data-per="-1" aria-label="减">${ico('neg', 18)}</button><b>${ba.per}</b><button data-per="1" aria-label="加">${ico('plus', 18)}</button></span>`)}
+        ${stat('img', ba.mode==='one'?'每位几张':'每串几张', `<span class="stp"><button data-per="-1" aria-label="减">${ico('neg', 18)}</button><b>${ba.per}</b><button data-per="1" aria-label="加">${ico('plus', 18)}</button></span>`)}
         ${row({ ic: 'seed', t: '同一个种子', go: false, tail: boxEl(ba.sameSeed), attrs: ' data-tg="sameSeed"' })}
         ${ba.mode === 'rnd' ? '' : row({ ic: 'check', t: '已有例图的跳过', go: false, tail: boxEl(ba.skipHave), attrs: ' data-tg="skipHave"' })}
         ${row({ ic: 'book', t: ba.mode === 'rnd' ? '出完收进画师库并挂例图' : '出完自动挂例图', go: false, tail: boxEl(ba.attach), attrs: ' data-tg="attach"' })}
@@ -311,7 +386,7 @@ function multiPick(title, items, sel) {
     });
 }
 function startBa() {
-    const d = D(), L = baList(); A().baOpts = { ...ba, refs: undefined }; save();
+    const d = D(), L = baList(); A().baOpts = { ...ba, refs: undefined, imported:undefined, mode:ba.imported?"sel":ba.mode }; save();
     const jobs = [];
     const pool = () => Object.values(d.artists).filter(a => inTags(a) && !artistSkip(a.tag, 'batch'));
     const [lo, hi] = (ba.range || '3-5').split('-').map(Number);
@@ -332,7 +407,7 @@ export async function initQueue() {
     if (Q?.jobs) { for (const j of Q.jobs) if (j.st === 'run') j.st = 'wait'; } else Q = null;
     draw();
     $('#qStrip').onclick = () => push('batchRun');
-    onPage.batchRun = () => { $('#brGrid').innerHTML = ''; if (!Q) { $('#brTitle').textContent = '批量'; $('#brGrid').innerHTML = '<div class="empty" style="grid-column:1/-1"><p>现在没有在出的批量</p></div>'; $('#brTxt').textContent = ''; $('#brBar').style.width = 0; return; } draw(); };
+    onPage.batchRun = () => { $('#brGrid').innerHTML = ''; if (!Q) { for(const id of ['brPause','brStop','brMain','brRetry'])$('#'+id).hidden=true; $('#brTitle').textContent = '批量'; $('#brGrid').innerHTML = '<div class="empty" style="grid-column:1/-1"><p>现在没有在出的批量</p></div>'; $('#brTxt').textContent = ''; $('#brBar').style.width = 0; return; } draw(); };
     $('#brPause').onclick = () => { if (!Q) return; if (Q.paused || !running) { Q.paused = false; runQueue(); } else { Q.paused = true; persist(); draw(); toast('出完这张就停'); } };
     $('#brStop').onclick = async () => { if (!Q) return; if (!(await ask({ title: '停止这一批？', desc: '已经出好的图都留着', ok: '停止', danger: true }))) return; Q.stopped = true; Q.paused = true; for (const j of Q.jobs) if (j.st === 'wait') j.st = 'skip'; ctl?.abort(); N.stopQueue(); if (!running) finish(); persist(); draw(); };
     $('#brRetry').onclick = () => { if (!Q) return; for (const j of Q.jobs) if (j.st === 'err') { j.st = 'wait'; delete j.err; } Q.finished = false; Q.seen = false; Q.stopped = false; persist(); draw(); runQueue(); };
@@ -340,7 +415,15 @@ export async function initQueue() {
     $('#brMain').onclick = async () => {
         if (!Q) return; const ok = Q.jobs.filter(j => j.st === 'ok');
         if (Q.kind === 'art') { push('compare', ok); return; }
-        toast('在存…'); let n = 0; for (const j of ok) { try { await saveToAlbum(await db.imageDataUrl(j.path), `智库_${j.id}.png`, { quiet: true }); n++; } catch { } } toast(n ? `已存 ${n} 张到相册` : 'APP 没拿到相册权限，存不进相册。装 0.2.8 的新 APK 就好');
+        if(savingAlbum || !ok.length)return;
+        const targets=albumErrors()?ok.filter(j=>j.albumError):ok;
+        savingAlbum=true;draw();
+        let n=0;
+        try {
+            for(const j of targets) if(await storeBatchPhoto(j,j.path)) n++;
+            persist();
+            toast(n===targets.length ? '已保存 '+n+' 张' : '成功 '+n+' 张，失败 '+(targets.length-n)+' 张，可重存');
+        } finally { savingAlbum=false;draw(); }
     };
     onPage.compare = list => { $('#cmpBody').innerHTML = list.map(j => `<figure data-p="${esc(j.path)}"><img data-p="${esc(j.path)}" alt=""><figcaption>${esc(j.label)}</figcaption></figure>`).join(''); for (const i of $$('#cmpBody img')) db.imageUrl(i.dataset.p).then(u => { i.src = u; }).catch(() => {}); };
     $('#cmpBody').onclick = async e => {
@@ -383,12 +466,13 @@ export async function initQueue() {
     };
     $('#bgGo').onclick = startBg;
     onSheet.batchGen = drawBg;
+    initArtistImport();
     // 批量出例图
     onPage.batchArt = () => { ba ||= baDefaults(); drawBa(); };
-    $('#baMode').onclick = e => { const b = e.target.closest('button'); if (!b) return; ba.mode = b.dataset.v; if (ba.mode === 'sel') ba.refs = ba.refs.filter(r => r.type === 'group'); drawBa(); };
+    $('#baMode').onclick = e => { const b = e.target.closest('button'); if (!b) return; ba.mode = b.dataset.v; if (ba.mode === 'sel') {ba.imported=false;ba.refs = ba.refs.filter(r => r.type === 'group');} drawBa(); };
     $('#baBody').onclick = async e => {
         const d = D();
-        const rm = e.target.closest('[data-rm]'); if (rm) { ba.refs.splice(+rm.dataset.rm, 1); drawBa(); return; }
+        const rm = e.target.closest('[data-rm]'); if (rm) { if(ba.mode==='one')ba.imported=true;ba.refs.splice(+rm.dataset.rm, 1); drawBa(); return; }
         if (e.target.closest('#baPick')) { const items = Object.values(d.groups).sort((a, b) => (b.usedAt || b.createdAt || 0) - (a.usedAt || a.createdAt || 0)).map(g => ({ v: 'group:' + g.id, t: g.name, cover: M.ticketCover(d, { type: 'group', id: g.id })?.path })); const sel = new Set(ba.refs.map(r => r.type + ':' + r.id)); await multiPick('挑画师串', items, sel); ba.refs = [...sel].map(k => { const [type, id] = k.split(':'); return { type, id }; }); drawBa(); return; }
         const tc = e.target.closest('[data-tagc]'); if (tc) { const id = tc.dataset.tagc; if (!id) ba.tags = []; else ba.tags = ba.tags.includes(id) ? ba.tags.filter(x => x !== id) : [...ba.tags, id]; drawBa(); return; }
         const rg = e.target.closest('[data-rg]'); if (rg) { ba.range = rg.dataset.rg; drawBa(); return; }

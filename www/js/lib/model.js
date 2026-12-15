@@ -307,7 +307,11 @@ function unwrapBrackets(tok) {
  * 把一段提示词拆成词，每个词带权重和是否是画师。
  * 支持 1.2::a, b:: 写法、{} [] 写法。
  */
+function cleanArtistPrefixes(text) {
+    return String(text || '').replace(/\b(?:artist\s*:\s*){2,}/gi,'artist:');
+}
 function tokenize(text) {
+    text=cleanArtistPrefixes(text);
     const tokens = [];
     const src = String(text || '');
     const re = /(-?\d+(?:\.\d+)?)::([\s\S]*?)::/g;
@@ -364,7 +368,7 @@ const fakeArtistName = text => {
 };
 
 /** 清理误加的画师前缀，保留原有权重及真正的画师名。 */
-const cleanFakeArtists = text => String(text || '').replace(/\bartist\s*:\s*([^,:{}\[\]()\n]+(?:\([^()\n]*\))?)/gi, (m, n) => fakeArtistName(n) ? n.trim() : m);
+const cleanFakeArtists = text => cleanArtistPrefixes(text).replace(/\bartist\s*:\s*([^,:{}\[\]()\n]+(?:\([^()\n]*\))?)/gi, (m, n) => fakeArtistName(n) ? n.trim() : m);
 
 /** 把一串画师名（换行或逗号隔开）拆成一个个画师 */
 function parseArtistList(text) {
@@ -548,7 +552,8 @@ function rawStillValid(data, g) {
     if (sig === undefined) { const p = parseArtistString(g.raw); sig = groupSig(p.members, p.extra); rawSigCache.set(g.raw, sig); }
     return sig === groupSig(g.members.map(m => ({ tag: data.artists[m.artistId]?.tag || '', weight: m.weight })), g.extra);
 }
-function ticketString(data, ref) {
+function ticketString(data,ref) { return cleanArtistPrefixes(renderTicket(data,ref)); }
+function renderTicket(data, ref) {
     const t = resolveTicket(data, ref);
     if (!t) return '';
     if (t.type === 'artist') return t.item.tag;
@@ -686,4 +691,4 @@ function groupBanned(data, g) {
     return (g.members || []).map(m => data.artists[m.artistId]).filter(a => a && banInfo(data, a.tag));
 }
 
-export { DATA_VERSION, fakeArtistName, cleanFakeArtists, SHOTS, DEFAULT_TEMPLATES, shotOf, emptyData, normalizeData, uid, artistKey, normalizeArtistTag, fmtWeight, tokenize, parseArtistString, stripArtists, parseArtistList, parseBatchLines, findArtistByTag, ensureArtist, createFromString, overwriteGroup, groupsContaining, deleteArtist, deleteGroup, resolveTicket, ticketName, ticketString, ticketNeg, ticketCover, touchRecent, sameRef, rotationPool, nextInRotation, replaceArtists, findTicketForString, mergeTags, banInfo, setBan, unBan, bannedIn, groupBanned };
+export { cleanArtistPrefixes, DATA_VERSION, fakeArtistName, cleanFakeArtists, SHOTS, DEFAULT_TEMPLATES, shotOf, emptyData, normalizeData, uid, artistKey, normalizeArtistTag, fmtWeight, tokenize, parseArtistString, stripArtists, parseArtistList, parseBatchLines, findArtistByTag, ensureArtist, createFromString, overwriteGroup, groupsContaining, deleteArtist, deleteGroup, resolveTicket, ticketName, ticketString, ticketNeg, ticketCover, touchRecent, sameRef, rotationPool, nextInRotation, replaceArtists, findTicketForString, mergeTags, banInfo, setBan, unBan, bannedIn, groupBanned };

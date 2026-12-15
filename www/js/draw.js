@@ -22,7 +22,7 @@ export function initDraw(){
     const brush=()=>A().brush||={sizes:[12,32,12,32,32],color:'#1E1B18',recent:[],palettes:[]};
     let cfg=brush();
     const stack=layerStack(c),pts=new Map();
-    let mode=0,z=1,tx=0,ty=0,angle=0,gesture,stroke,picking=false,frame=0,ready=false;
+    let entryPrompt='',entryProject='',mode=0,z=1,tx=0,ty=0,angle=0,gesture,stroke,picking=false,frame=0,ready=false;
     const region=editRegion(stage,c,stack,point,()=>cfg.color);
     $('#draw').addEventListener('leaving',()=>{if(ready)region.reset();});
     const projects=projectBoard(stack,c);
@@ -35,6 +35,7 @@ export function initDraw(){
         }
         $('#percent').textContent=Math.round(opacity()*100)+'%';
         $('#pixels').textContent=px()+' px';
+        document.querySelectorAll('#sizes [data-px]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.px===px())));
         $('#dot').style.cssText=`--px:${px()}px;color:${mode===3?'var(--sub)':cfg.color}`;
         $('#brushList').innerHTML=ico('pen',16)+(mode>5?presets[mode].name:'笔刷');
         save();
@@ -57,7 +58,8 @@ export function initDraw(){
         cfg=brush();cfg.opacity||={};
         ready=false;pts.clear();gesture=stroke=null;cancelAnimationFrame(frame);frame=0;
         z=1;tx=ty=angle=0;picking=false;
-        region.reset();await projects.load(arg?.project);
+        layout(!!A().advancedDraw);region.reset();await projects.load(arg?.project);
+        entryPrompt=$('#dwPos').value;entryProject=A().projectId;
         const scale=Math.min((stage.clientWidth-16)/c.width,(stage.clientHeight-8)/c.height);
         c.style.width=c.width*scale+'px';c.style.height=c.height*scale+'px';position();ready=true;
 
@@ -71,12 +73,27 @@ export function initDraw(){
         }
         if(t)$('#dwPos').value=[$('#dwPos').value,t].filter(Boolean).join(', ');
     };
-    $('#follow').oninput=e=>$('#followVal').textContent=(e.target.value/100).toFixed(2);
+    $('#follow').oninput=e=>$('#followVal').textContent=e.target.value+'%';
+    function layout(expanded){
+        $('#draw').classList.toggle('simpleDraw',!expanded);
+        $('#drawMore').textContent=expanded?'精简':'更多';
+        $('#drawMore').setAttribute('aria-expanded',String(expanded));
+        if(!expanded && mode!==3)mode=0;
+        paintTools();
+    }
+    $('#drawMore').onclick=()=>{A().advancedDraw=$('#draw').classList.contains('simpleDraw');layout(A().advancedDraw);};
     async function apply(run){
         if(!ready)return;region.reset();const im=await db.putImage(c.toDataURL());await projects.checkpoint();
         if(!await placeRef(im.path,true,+$('#follow').value/100))return;
-        if(G().pos!==$('#dwPos').value)setPos($('#dwPos').value);
-        back();if(run)generate();
+        const prompt=$('#dwPos').value;
+        if((prompt!==entryPrompt||entryProject!==A().projectId||!G().pos) && G().pos!==prompt)setPos(prompt);
+        back();
+        if(run)generate();
+        else {
+            $('#refQ').hidden=false;$('#ipQ').hidden=true;
+            (await import('./gen2.js')).renderStrLine();
+            $('.gen-scroll').scrollTop=$('.gen-scroll').scrollHeight;
+        }
     }
     $('#dwUse').onclick=()=>apply(false).catch(e=>toast(errText(e)));
     $('#dwGo').onclick=()=>apply(true).catch(e=>toast(errText(e)));
@@ -133,7 +150,7 @@ export function initDraw(){
         if(v==='mark')return editWatermark(null,c);
         if(v==='save')try{
             const result=await saveToAlbum(c.toDataURL(),'画板_'+Date.now()+'.png');
-            if(result==='album')toast('已保存');
+            toast(result==='album'?'已存到相册「智库」':'已开始下载');
         }catch(e){toast(errText(e));}
     };
     function center(){

@@ -2,7 +2,7 @@ name: 打包智库 APK
 
 on:
   push:
-    branches: [main, master, app-android-0.2, app-android-0.2.6, app-android-0.2.7, app-android-0.2.22]
+    branches: [main, master, app-android-0.2, app-android-0.2.6, app-android-0.2.7, app-android-0.2.23]
   workflow_dispatch:
 
 jobs:
@@ -23,9 +23,6 @@ jobs:
       - name: 装依赖
         run: npm install --no-audit --no-fund
 
-      - name: 装存相册的插件（装不上也照样打包，只是「下载到相册」会改成分享）
-        run: npm install --no-audit --no-fund @capacitor-community/media@^6.0.0 || echo "media 插件没装上"
-
       - name: 装批量时保持亮屏的插件
         run: npm install --no-audit --no-fund @capacitor-community/keep-awake@^5.0.0 || echo "keep-awake 插件没装上"
 
@@ -38,20 +35,13 @@ jobs:
       - name: 生成安卓工程
         run: npx cap add android
 
-      - name: 设置 0.2.22 版本
+      - name: 设置 0.2.23 版本
         run: |
-          sed -i 's/versionCode 1/versionCode 222/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "0.2.22"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 223/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "0.2.23"/' android/app/build.gradle
 
-      - name: 最低 Android 8，加上存相册要的权限
-        run: |
-          sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 26/' android/variables.gradle
-          M=android/app/src/main/AndroidManifest.xml
-          # 存相册插件会检查这四个权限有没有写进清单，少一个就报「Missing the following permissions」
-          sed -i 's#<application#<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n    <application#' $M
-          sed -i 's#<application#<application android:largeHeap="true"#' $M
-          cat android/variables.gradle | grep minSdk
-          cat $M
+      - name: 接入系统相册
+        run: node native/install.mjs
 
       - name: 生成图标和启动图
         run: npx capacitor-assets generate --android --iconBackgroundColor "#1E1B18" --iconBackgroundColorDark "#1E1B18" --splashBackgroundColor "#F3F2EF" --splashBackgroundColorDark "#161513"
@@ -82,7 +72,7 @@ jobs:
       - name: 校验包名版本和旧版签名
         run: |
           APK=zhiku-app-$(node -p "require('./package.json').version").apk
-          $ANDROID_HOME/build-tools/34.0.0/aapt dump badging "$APK" | grep "package: name='com.iflove.zhiku' versionCode='222' versionName='0.2.22'"
+          $ANDROID_HOME/build-tools/34.0.0/aapt dump badging "$APK" | grep "package: name='com.iflove.zhiku' versionCode='223' versionName='0.2.23'"
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | tee signer.txt | grep -i 'c659a30e5ae8f99de8e5eeaa5cd79edbefcc4b278652209bc46f5e362fbad153'
 
       - uses: actions/upload-artifact@v4

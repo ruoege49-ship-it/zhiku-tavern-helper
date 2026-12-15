@@ -2,7 +2,7 @@ import {worn,wear,isAccessory} from './wardrobe.js';
 import {chooseGender,genderChoice} from './controls.js';
 import { $, $$, esc, D, A, save, toast, errText, onPage, onTab, openSheet, closeSheet, push, back, tab, ask, menu, seg, segSet, longPress, M, db } from './ui.js';
 import { trashPut, trashRestore, shareSheet } from './extra.js';
-import { renderGen, genderOf } from './app.js';
+import { renderGen, genderOf, nextLook } from './app.js';
 import * as AI from './lib/ai.js';
 
 const C = () => D().characters ||= {};
@@ -173,20 +173,21 @@ function quickWear(){
     const chars=[...new Set([...a.cast,...Object.keys(C())])].map(k=>C()[k]||a.projectCast?.[k]).filter(Boolean);
     let c=chars[0],part=false;
     function draw(){
-        const current=c&&(a.projectCast?.[c.key]||c);
+        const current=c&&nextLook(a.projectCast?.[c.key]||c);
         const active=current?worn(current,O()):new Map();
         const choices=new Map([...(current?.outfits||[]),...Object.values(O())].map(o=>[o.id,o]));
         const options=[...choices.values()].filter(o=>isAccessory(o)===part);
-        root.innerHTML=`<header><b>快捷换衣</b><button id="wearDone">完成</button></header>
+        root.innerHTML=`<header><b>下一张穿搭</b><button id="wearDone">完成</button></header>
         <div class="wearPeople">${chars.map(x=>`<button data-person="${esc(x.key)}" aria-pressed="${x===c}"><i data-image="${esc(charImage(x)||'')}">${esc(x.name?.[0]||'人')}</i>${esc(x.name||'角色')}${a.cast.includes(x.key)?' ✓':''}</button>`).join('')}</div>
-        ${c?`<div class="wearKinds"><button data-piece="0" aria-pressed="${!part}">整套</button><button data-piece="1" aria-pressed="${part}">配饰</button><button data-closet>衣柜</button></div>
+        ${c?`<div class="wearKinds">${a.nextLooks?.[c.key]?'<button id="resetWear">恢复默认</button>':''}<button data-piece="0" aria-pressed="${!part}">整套</button><button data-piece="1" aria-pressed="${part}">配饰</button><button data-closet>衣柜</button></div>
         <div class="wearChoices">${options.map(o=>`<button data-dress="${esc(o.id)}" aria-pressed="${active.has(o.id)}"><i data-image="${esc(o.image||'')}">${esc(o.name?.[0]||'衣')}</i><span>${esc(o.name||'未命名')}</span>${active.has(o.id)?'<b>✓</b>':''}</button>`).join('')||'<p>衣柜里还没有这一类</p>'}</div>
-        <p>${a.cast.includes(c.key)?'再点一次脱下，下一张生图生效':'换衣后会把这个角色加入生图'}</p>`:'<button id="wearNew" class="prim">新建角色</button>'}`;
+        <p>${a.cast.includes(c.key)?'仅用于下次生成，不改角色默认穿搭':'换衣后会把这个角色加入生图'}</p>`:'<button id="wearNew" class="prim">新建角色</button>'}`;
         paintImages(root);
         root.querySelector('[data-person][aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
         root.onclick=e=>{
             const b=e.target.closest('button');if(!b)return;
             if(b.id==='wearDone')return closeSheet();
+            if(b.id==='resetWear'){delete a.nextLooks[c.key];save({flush:true});renderGen();draw();return;}
             if(b.id==='wearNew'||b.hasAttribute('data-closet')){
                 closeSheet();tab('char');$('#charTabs [data-t="'+(c?'outfits':'characters')+'"]').click();
                 if(!c)$('#charNew').click();return;
@@ -195,14 +196,18 @@ function quickWear(){
             if(b.dataset.piece!=null){part=b.dataset.piece==='1';draw();return;}
             const o=choices.get(b.dataset.dress);if(!o)return;
             const y=root.querySelector('.wearChoices').scrollTop;
-            if(current!==c){
-                for(const k of ['outfits','outfitMode','outfitId','accessoryIds','mutedAccessories'])c[k]=structuredClone(current[k]);
-                delete a.projectCast[c.key];
-            }
-            if(!C()[c.key])delete c.projectPrompt;
-            wear(c,o,O());if(!a.cast.includes(c.key))a.cast.push(c.key);
-            save({flush:true});renderGen();draw();root.querySelector('.wearChoices').scrollTop=y;
-            if(!o.tags?.length&&worn(c,O()).has(o.id))toast('这件衣服还没有标签，请到衣柜补充');
+            const draft=structuredClone(current);
+            wear(draft,o,O());
+            if(!o.tags?.length&&worn(draft,O()).has(o.id))return toast('这件衣服还没有标签，请到衣柜补充');
+            a.nextLooks||={};
+            const look={token:M.uid('look')};
+            for(const k of ['outfits','outfitMode','outfitId','accessoryIds','mutedAccessories'])
+                look[k]=draft[k]??(k==='outfitId'?'':k==='outfitMode'?'story':[]);
+            a.nextLooks[c.key]=look;
+            if(!a.cast.includes(c.key))a.cast.push(c.key);
+            save({flush:true});renderGen();
+            if(!part&&a.cast.length===1)return closeSheet();
+            draw();root.querySelector('.wearChoices').scrollTop=y;
         };
     }
     openSheet('quickWear');draw();

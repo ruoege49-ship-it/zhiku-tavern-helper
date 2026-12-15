@@ -19,7 +19,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, useVibe, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.22';
+export const VERSION = '0.2.23';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -80,7 +80,16 @@ const G = () => A().gen;
 export const sizeOf = (g = G()) => { if (g.size === '自定') return [Math.max(64, Math.round((+g.cw || 1024) / 64) * 64), Math.max(64, Math.round((+g.ch || 1536) / 64) * 64)]; return SIZES[sizeKey(g.size)] || SIZES['832x1216']; };
 export const SIZE_OF = SIZES;
 const fixedOn = () => { const sc = A().scene; return sc?.on && String(sc.t || '').trim() ? [sc] : []; };
-const castList = (keys = A().cast) => keys.map(k => A().projectCast?.[k]||D().characters?.[k]).filter(Boolean);
+export function nextLook(c, looks=A().nextLooks) {
+    const look=looks?.[c?.key];
+    return look && c ? {...c,...look,projectPrompt:null} : c;
+}
+const castList = (keys=A().cast,looks=A().nextLooks) => keys.map(k => nextLook(A().projectCast?.[k]||D().characters?.[k],looks)).filter(Boolean);
+export function consumeLooks(snap) {
+    const a=A();
+    for(const k of snap.cast) if(snap.looks?.[k] && a.nextLooks?.[k]?.token===snap.looks[k].token)delete a.nextLooks[k];
+    save();renderGen();
+}
 export function currentModel(snap=G()) {
     const ref=snap===G()?D().active:snap.active;
     const bound=ref && M.resolveTicket(D(),ref)?.item?.model;
@@ -108,10 +117,13 @@ export function renderGen() {
     sw.style.backgroundImage = '';
     if (cov) db.thumbUrl(cov.path).then(x => { sw.style.backgroundImage = `url("${x.url}")`; }).catch(() => {});
     const cs = castList();
-    $('#entCast').textContent='角色';
-    $('#entCast').previousElementSibling.innerHTML=cs.length?`<i data-av="${esc(cs[0].key)}"></i>`:ico('user',20);
-    paintAvatars($('#entCast').parentElement);
-    $('#entRef').textContent='垫图';
+    $('#clearArt').hidden=!d.active;
+    $('#whoNow').textContent=cs.length?cs.map(c=>c.name).join('、'):'选择角色';
+    const outfit=cs.map(c=>[...worn(c,d.outfits||{}).values()].map(o=>o.name).join('、')||'随提示词');
+    $('#wearNow').textContent=cs.length?'下张 · '+outfit.join(' / '):'下一张穿搭';
+    $('#castIcon').innerHTML=cs.length&&(cs[0].avatar||cs[0].image)?`<i data-av="${esc(cs[0].key)}"></i>`:ico('user',20);
+    paintAvatars($('#castIcon'));
+    $('#entRef').textContent=A().ref?'垫图 '+Math.round((A().ref.strength??.6)*100):'垫图';
     $('#entRef').previousElementSibling.innerHTML=A().ref?'<img id="entRefImg" alt="">':ico('img',20);
     renderStrLine();
     if (A().ref) db.thumbUrl(A().ref.path).then(t => { const i = $('#entRefImg'); if (i) i.src = t.url; });
@@ -139,6 +151,8 @@ export async function showHero(path) {
     const img = $('#heroImg');
     $('#heroEmpty').hidden = !!path;
     $('#heroDownload').hidden=!path;
+    $('#fitCurrent').hidden=!path;
+    $('#previewBox').classList.toggle('emptyPreview',!path);
     const hs = $('#heroSave');
     if (hs) { const it = path && D().history.find(h => h.url === path||db.historyPath(h)===path); const done = !!(path && [...Object.values(D().groups), ...Object.values(D().artists)].some(x => (x.images || []).some(i => i.path === path))); hs.hidden = !path; hs.classList.toggle('done', done); hs.innerHTML = ico(done ? 'check' : 'book', 18); hs.setAttribute('aria-label', done ? '已是例图' : '存成例图'); hs.title = done ? '已是例图' : '存成例图'; void it; }
     if (!path) { img.classList.remove('on'); img.removeAttribute('src'); renderGen(); return; }
@@ -165,6 +179,16 @@ function initGen() {
         catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
     $('#go').onclick = () => generate();
+    $('#pickStyle').onclick=()=>$('#artBtn').click();
+    $('#fitCurrent').onclick=()=>{if(heroPath)push('inpaint',{path:heroPath,direct:true});};
+    $('#clearArt').onclick=()=>{
+        const ref=D().active,model=G().model;
+        if(!ref)return;
+        setActive(null,{quiet:true});
+        toast('已移除画师，库中仍保留',{action:'撤销',onAction:()=>{
+            if(!D().active && M.resolveTicket(D(),ref)){setActive(ref,{quiet:true});G().model=model;save();renderGen();}
+        }});
+    };
     $('#cntBtn').onclick = () => openBatchGen();
     const downloadHero=()=>{if(heroPath)viewerAct('album',heroPath,D().history.find(h=>db.historyPath(h)===heroPath));};
     longPress($('#hero'),'#heroImg',downloadHero,520);
@@ -286,7 +310,7 @@ async function viewerAct(a, path, item,owner) {
         if (a === 'inpaint') { push('inpaint', { path }); return; }
         if (a === 'i2i' && await placeRef(path)) { back(); tab('gen'); }
         if (a === 'save') { await saveAsExample(path, owner?{ref:owner,sent:item?.sent}:item); return; }
-        if (a === 'album') { const how = await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast(how === 'share' ? '在弹出的面板里选「保存到相册」或者存到文件夹' : '已存到相册', { icon: how === 'share' ? 'download' : undefined }); }
+        if (a === 'album') { const how = await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast(how === 'album' ? '已存到相册「智库」' : '已开始下载'); }
         if (a === 'again') { if (item?.sent?.prompt) { back(); generate({ raw: item.sent }); } else toast('这张没有记下提示词'); }
         if (a === 'copy') { const { copyText } = await import('./log.js'); await copyText(item?.sent?.prompt || ''); toast('已复制'); }
         if (a === 'find') { push('findArt', { path }); }
@@ -349,15 +373,15 @@ async function fixedEnglish(f) { const t = expandWild(f.t); if (!AI.hasChinese(t
 /** 生图页现在的设置拍一份（批量用：排队时就定下来，中途改生图页不影响） */
 export function snapshot() {
     const g = G();
-    return { palette:structuredClone(g.palette),projectId:A().projectId,model:g.model, vibes:selected().map(v=>v.id), active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
+    return { looks:structuredClone(A().nextLooks||{}),palette:structuredClone(g.palette),projectId:A().projectId,model:g.model, vibes:selected().map(v=>v.id), active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
 }
 /** 拼出要发给 NovelAI 的提示词。snap 不给就用生图页现在的 */
 export async function composeNow(snap = snapshot(), { posText, charExtra = {}, scene } = {}) {
     const sc = scene !== undefined ? scene : snap.scene;
     const d = D(), s = {...naiCfg(),novelaimode:currentModel(snap)};
-    const artist = snap.artistText ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketString(d, snap.active) : '');
+    const artist = M.cleanArtistPrefixes(snap.artistText ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketString(d, snap.active) : ''));
     const aneg = snap.artistNeg ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketNeg(d, snap.active) : '');
-    const cs = castList(snap.cast);
+    const cs = castList(snap.cast,snap.looks||{});
     const pos = joinTags([await toEnglish(expandWild(String(posText ?? snap.pos).trim()),s.novelaimode),palettePrompt(snap.palette)]);
     const fixed = sc?.t ? [await sceneEnglish(sc,s.novelaimode)] : [];
     const q = qualityPresets({ ...s, UCP_novelai: N.ucpValue(s) });
@@ -383,7 +407,7 @@ export async function placeRef(path,drawn=false,strength=drawn ? .55 : .6) {
         const diff=x=>Math.abs(Math.log((x.w/x.h)/(im.width/im.height)));
         const best=SIZE_LIST.filter(x=>small===(x.o==='小')).sort((a,b)=>diff(a)-diff(b))[0];
         G().size=best.k; A().ref={path,strength,noise:0,drawn}; save(); renderGen();
-        toast('已放进垫图　'+orientOf(best.k)+' '+best.w+'×'+best.h);
+        if(!drawn)toast('已放进垫图　'+orientOf(best.k)+' '+best.w+'×'+best.h);
         return true;
     }catch(e){toast('底图打不开，保留原设置');return false;}
 }
@@ -420,8 +444,11 @@ export async function generate({ raw } = {}) {
     if (busy) { ctl?.abort(); N.stopQueue(); return; }
     if (!hasKey()) { toast('先到设置 → NovelAI 填 key'); push('nai'); return; }
     const g = G();
-    if (!raw && !g.pos.trim() && !castList().length && !D().active) { toast('先写画什么'); return; }
+    if (!raw && !g.pos.trim() && !castList().length && !D().active && !fixedOn().length) { toast('先写画什么'); return; }
     if (!raw && D().active && isBlocked(D().active)) { /* 拉黑的也照样能生图，不拦 */ }
+    if(!raw && A().ref?.drawn && !g.pos.trim() && !fixedOn().length && !castList().length){
+        $('#pos').focus();toast('先写想画的人物和动作，或选角色');return;
+    }
     const hero = $('#hero');
     busy = true; ctl = new AbortController(); hero.classList.add('busy'); $('#goTxt').textContent = '停止';
     try {
@@ -432,8 +459,10 @@ export async function generate({ raw } = {}) {
             const r = await N.withModel(currentModel(),()=>N.generate({ refs,positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal }));
             if(raw.palette)r.sent.palette=raw.palette;
             item = await storeResult(r, '生图');
-        } else item = await genOne(snapshot(), { signal: ctl.signal });
+        } else { const snap=snapshot();item=await genOne(snap,{signal:ctl.signal});consumeLooks(snap); }
+        if(item.sent?.i2i)$('#refQ').hidden=true;
         showHero(item.url);
+        $('.gen-scroll').scrollTop=0;
         { const sc = fixedOn()[0]; if (sc) { const r = A().recentScenes.filter(x => x.t !== sc.t); r.unshift({ n: sc.n, t: sc.t, neg: sc.neg || '', tags: sc.tags || [], at: Date.now() }); A().recentScenes = r.slice(0, 30); } }
         A().castRecent = [...A().cast, ...A().castRecent.filter(k => !A().cast.includes(k))].slice(0, 20);
         if (D().active) M.touchRecent(D(), D().active);
@@ -552,7 +581,7 @@ function initCast() {
     $('#refToggle').onclick = () => { A().useRef = !A().useRef; $('#refToggle .box').classList.toggle('on', A().useRef); save(); renderGen(); };
     const body = $('#castBody');
     body.addEventListener('click', e => {
-        const t = e.target.closest('.ct'); if (t) { const k = t.dataset.c, a = A(); a.cast = a.cast.includes(k) ? a.cast.filter(x => x !== k) : [...a.cast, k]; t.classList.toggle('sel', a.cast.includes(k)); t.setAttribute('aria-pressed', a.cast.includes(k)); $('#castN').textContent = a.cast.length; save(); return; }
+        const t = e.target.closest('.ct'); if (t) { const k = t.dataset.c, a = A(); a.cast = a.cast.includes(k) ? a.cast.filter(x => x !== k) : [...a.cast, k]; if(!a.cast.includes(k)&&a.nextLooks)delete a.nextLooks[k];renderGen();t.classList.toggle('sel', a.cast.includes(k)); t.setAttribute('aria-pressed', a.cast.includes(k)); $('#castN').textContent = a.cast.length; save(); return; }
         const f = e.target.closest('[data-addfan]'); if (f) { addCanon(canonHits[+f.dataset.addfan]); return; }
         if (e.target.closest('[data-newc]')) newChar(castQ);
     });
