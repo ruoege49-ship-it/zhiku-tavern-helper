@@ -18,6 +18,16 @@ function add(name){
     return (D().vibeGroups||={})[id]={id,name,vibes:[]};
 }
 function loose(){return groups().find(g=>g.loose)||Object.assign(add('没分组'),{loose:true});}
+export function useVibe(path){
+    const target=loose();
+    let v=pictures().find(t=>t.path===path);
+    if(!v){
+        v={id:M.uid('v'),name:'生图 '+new Date().toLocaleDateString(),path,strength:.6,info:1};
+        target.vibes.unshift(v);
+    }
+    A().vibeIds=[v.id,...ids().filter(k=>k!==v.id)];
+    group='';filter=$('#vq').value='';refresh();
+}
 function hydrate(){
     const seen=new Set();
     for(const [key,g] of Object.entries(D().vibeGroups||{})){

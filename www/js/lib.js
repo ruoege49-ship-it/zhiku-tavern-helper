@@ -170,6 +170,7 @@ async function sampleFor(r) {
 // ── 新建 / 编辑画师串 ──
 let editing = null;
 function initEdit() {
+    onPage['artEdit:back']=drawImgs;
     onPage.artEdit = r => {
         editing = r; const d = D(), t = r && M.resolveTicket(d, r);
         $('#aeTitle').textContent = r ? (r.type === 'group' ? t.item.name || '画师串' : '单个画师') : '新建画师串';
@@ -208,7 +209,7 @@ async function drawImgs() {
     box.onclick = async e => {
         const b = e.target.closest('[data-p]'); if (!b) return;
         const i = await menu('这张例图', [{ t: '看大图', ic: 'expand' }, { t: '设为封面', ic: 'img' }, { t: '删掉', ic: 'trash', danger: true }]);
-        if (i === 0) push('viewer', { path: b.dataset.p });
+        if (i === 0) push('viewer', { path: b.dataset.p, owner:editing });
         if (i === 1) { item.cover = b.dataset.p; save(); renderLib(); toast('已设为封面'); }
         if (i === 2) { if (item.cover === b.dataset.p) delete item.cover; const im = item.images.find(x => x.path === b.dataset.p); item.images = item.images.filter(x => x !== im); save(); drawImgs(); renderLib(); toast('已删掉', { action: '撤销', onAction: () => { item.images.push(im); save(); drawImgs(); renderLib(); } }); }
     };

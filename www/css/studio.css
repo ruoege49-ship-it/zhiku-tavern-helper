@@ -91,7 +91,12 @@
 .colorGrid .spectrum{height:50px;border-radius:8px}
 .colorGrid button[aria-pressed=true] span:last-child:before{content:'✓ ';font-weight:700}
 .colorGrid button[aria-pressed=true] .spectrum{outline:2px solid var(--ink);outline-offset:2px}
-#mainColors{display:flex;overflow:auto;scrollbar-width:none;border-radius:8px}
-#mainColors button{flex:1 0 43px;height:72px;display:grid;place-items:center}
+#mainColors{display:grid;grid-template-columns:repeat(var(--cols,6),minmax(0,1fr));overflow:auto;scrollbar-width:none;border-radius:8px}
+#mainColors button{height:56px;display:grid;place-items:center}
 #mainColors [aria-pressed=true]:after{content:'';width:20px;height:20px;border-radius:50%;border:3px solid white;box-shadow:0 0 0 1px #0005,inset 0 0 0 1px #0005}
 #schemeDone{width:100%;margin:24px 0 0;min-height:48px}
+
+#viewerQuick{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 12px);left:8px;right:8px;display:flex;justify-content:space-evenly;align-items:center;background:#111d;border-radius:12px;color:white}
+#viewerQuick[hidden]{display:none}
+#viewerQuick button{padding:0 4px;min-height:48px;white-space:nowrap;font-size:clamp(14px,4vw,17px);font-weight:500}
+#viewerQuick button:active{color:#93dafe}

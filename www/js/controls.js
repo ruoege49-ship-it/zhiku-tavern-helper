@@ -91,12 +91,17 @@ export function chooseGender(c,done){
 
 export function viewer(act){
     const root=$('#viewer'),img=$('#vImg'),title=$('#vTitle'),pts=new Map();
-    let paths,index,item,path,z,x,y,start,pinch,tap,hold,fade,moved,last=0;
+    let owner,paths,index,item,path,z,x,y,start,pinch,tap,hold,fade,moved,last=0;
+    const bar=document.createElement('div');bar.id='viewerQuick';root.append(bar);
+    bar.innerHTML=[['grade','一键调色'],['vibe','氛围'],['artist','调画师串'],['save','设为例图']].map(([id,t])=>`<button data-quick="${id}">${t}</button>`).join('');
+    bar.onpointerdown=e=>{e.stopPropagation();clearTimeout(tap);last=0;};
+    bar.onclick=e=>{const b=e.target.closest('button');if(b&&path)act(b.dataset.quick,path,item,index===0&&owner);};
     const reveal=()=>{title.style.opacity=1;clearTimeout(fade);fade=setTimeout(()=>title.style.opacity=0,2800);};
     function paint(){
         const k=Math.min(root.clientWidth/img.naturalWidth,root.clientHeight/img.naturalHeight);
         const bound=(v,d)=>Math.sign(v)*Math.min(Math.abs(v),Math.max(0,d/2));
         if(img.naturalWidth){x=bound(x,k*img.naturalWidth*z-root.clientWidth);y=bound(y,k*img.naturalHeight*z-root.clientHeight);}
+        bar.hidden=z>1;
         img.style.transform=`translate(${x}px,${y}px) scale(${z})`;
     }
     async function show(i){
@@ -107,7 +112,7 @@ export function viewer(act){
     }
     onPage.viewer=arg=>{
         pts.clear();clearTimeout(tap);last=0;
-        paths=D().history.map(h=>h.url);if(!paths.includes(arg.path))paths.unshift(arg.path);
+        owner=arg.owner;paths=owner?[arg.path]:D().history.map(h=>h.url);if(!paths.includes(arg.path))paths.unshift(arg.path);
         show(paths.indexOf(arg.path));
     };
     async function actions(){
@@ -119,7 +124,7 @@ export function viewer(act){
         if(a==='watermark')return editWatermark(null,img);
         if(a==='share'){
             try{await saveFile('智库_'+Date.now()+'.png',await (await fetch(await exportImage(await db.imageDataUrl(path)))).blob());}catch(e){toast(errText(e));}
-        }else if(a && a!=='cancel')act(a,path,item);
+        }else if(a && a!=='cancel')act(a,path,item,owner);
     }
     const distance=()=>{const [a,b]=pts.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1;};
     root.oncontextmenu=e=>e.preventDefault();

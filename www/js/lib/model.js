@@ -572,7 +572,7 @@ function ticketCover(data, ref) {
     const t = resolveTicket(data, ref);
     if (!t) return null;
     const pick = imgs => imgs.find(i => !i.nsfw && shotOf(data, i) === 'head') || imgs.find(i => !i.nsfw) || imgs[0];
-    return pick(t.item.images) || null;
+    return t.item.images.find(i=>i.path===t.item.cover) || pick(t.item.images) || null;
 }
 
 function touchRecent(data, ref) {

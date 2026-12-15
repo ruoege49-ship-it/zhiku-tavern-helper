@@ -1,4 +1,4 @@
-import {palettePrompt,initPalette,strip} from './palette.js';
+import {palettePrompt,initPalette,strip,extract,keepPalette} from './palette.js';
 import {worn} from './wardrobe.js';
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
 import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, pick, saveToAlbum, saveFile, M, db } from './ui.js';
@@ -17,9 +17,9 @@ import { initComic } from './comic.js';
 import { initShare } from './share.js';
 import { migrateLegacyData } from './legacy-merge.js';
 
-import { initVibes, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
+import { initVibes, useVibe, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.17';
+export const VERSION = '0.2.18';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -201,18 +201,50 @@ export async function saveAsExample(path, item, { pickOther = false } = {}) {
     }
     const t = M.resolveTicket(d, ref);
     if (!t) { toast('这串已经删掉了，换一串存'); return; }
-    if ((t.item.images || []).some(i => i.path === path)) { toast('已经是「' + M.ticketName(d, ref) + '」的例图了'); return; }
-    (t.item.images ||= []).push({ id: M.uid('i'), path, nsfw: /\bnsfw\b/i.test(item?.sent?.prompt || ''), template: '', createdAt: Date.now() });
+    const images=t.item.images||=[],prev=images.find(i=>i.path===path),oldCover=t.item.cover;
+    t.item.images=images.filter(i=>i.path!==path);
+    t.item.images.unshift(prev||{id:M.uid('i'),path,nsfw:/\bnsfw\b/i.test(item?.sent?.prompt||''),template:'',createdAt:Date.now()});
+    t.item.cover=path;
     if (item) item.savedTo = { type: ref.type, id: ref.id };
-    save(); renderLib(); showHero(heroPath);
-    toast('已存成「' + M.ticketName(d, ref) + '」的例图', { icon: 'book', action: '换一串', actionIcon: 'swap', onAction: async () => { t.item.images = t.item.images.filter(i => i.path !== path); if (item) delete item.savedTo; save(); renderLib(); await saveAsExample(path, item, { pickOther: true }); } });
+    save(); renderLib(); renderGen(); showHero(heroPath);
+    toast('已设为「'+M.ticketName(d,ref)+'」首张例图',{icon:'book',action:'换一串',actionIcon:'swap',onAction:async()=>{
+        const next=await saveAsExample(path,item,{pickOther:true});
+        if(!next||M.sameRef(ref,next)||prev)return;
+        t.item.images=t.item.images.filter(i=>i.path!==path);
+        if(t.item.cover===path)t.item.cover=oldCover;
+        save();renderLib();renderGen();
+    }});
+    return ref;
 }
-async function viewerAct(a, path, item) {
+async function viewerAct(a, path, item,owner) {
     try {
+        if(a==='grade'){
+            const im=new Image();im.src=await db.imageDataUrl(path);await im.decode();
+            const p=keepPalette('生图 '+new Date().toLocaleTimeString(),extract(im),true);
+            if(!p)return toast('没读到颜色');
+            back();tab('gen');toast('已提色，下一张按这组颜色生成');return;
+        }
+        if(a==='vibe'){
+            useVibe(path);back();tab('gen');
+            toast(currentModel().includes('diffusion-4')?'已选为第一张氛围':'已存入氛围，换 NAI 4 或 4.5 后生效');return;
+        }
+        if(a==='artist'){
+            if(owner){back();return;}
+            const d=D(),ref=[item?.ref,item?.savedTo,d.active].find(r=>r&&M.resolveTicket(d,r));
+            back();tab('gen');
+            if(item?.artText&&!item.ref)setActive(null,{quiet:true});
+            else if(ref)setActive(ref,{quiet:true});
+            $('#strEdit').click();
+            if(item?.artText&&!item.ref){
+                $('#stName').value=item.artName||'随机串';$('#stText').value=item.artText;$('#stNeg').value='';
+                $('#stSaveAs').hidden=true;
+            }
+            return;
+        }
         if(a==='project'){back();push('draw',{project:item.projectId});return;}
         if (a === 'inpaint') { push('inpaint', { path }); return; }
         if (a === 'i2i' && await placeRef(path)) { back(); tab('gen'); }
-        if (a === 'save') { await saveAsExample(path, item); return; }
+        if (a === 'save') { await saveAsExample(path, owner?{ref:owner,sent:item?.sent}:item); return; }
         if (a === 'album') { const how = await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast(how === 'share' ? '在弹出的面板里选「保存到相册」或者存到文件夹' : '已存到相册', { icon: how === 'share' ? 'download' : undefined }); }
         if (a === 'again') { if (item?.sent?.prompt) { back(); generate({ raw: item.sent }); } else toast('这张没有记下提示词'); }
         if (a === 'copy') { const { copyText } = await import('./log.js'); await copyText(item?.sent?.prompt || ''); toast('已复制'); }
