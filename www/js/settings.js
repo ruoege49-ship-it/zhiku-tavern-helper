@@ -40,11 +40,12 @@ function renderSettings() {
         row({ ic: 'palette', t: '外观', v: { light: '浅色', dark: '夜间' }[A().theme] || '跟着系统', attrs: ' data-go="theme"' }),
     ].join('');
     $('#setList2').innerHTML = [
-        row({ ic: 'braces', t: '随机词卡', v: Object.keys(A().wild || {}).length || '', attrs: ' data-go="wild"' }),
+        row({ ic: 'braces', t: '随机词库', v: Object.keys(A().wild || {}).length || '', attrs: ' data-go="wild"' }),
         row({ ic: 'layers', t: '批量进行中', attrs: ' data-go="batchRun"' }),
+        row({ ic:'info', t:'关于智库', v:VERSION, attrs:' data-go="about"' }),
         row({ ic: 'info', t: '开始用的引导', attrs: ' data-go="welcome"' }),
     ].join('');
-    $('#verTxt').textContent = '智库 ' + VERSION;
+    $('#aboutVersion').textContent = 'v' + VERSION + '　if love';
 }
 const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI Diffusion ', 'NAI ');
 
@@ -218,7 +219,7 @@ const CATS = [
 let pend = null, diMode = 'skip', diSel = new Set();
 function catCount(k, inc) {
     const d = D();
-    if (k === 'lib') { const g = Object.keys(inc.groups || {}), a = Object.keys(inc.artists || {}); return { n: g.length + a.length, add: g.filter(x => !d.groups[x]).length + a.filter(x => !d.artists[x]).length, v: `${g.length} 串　${a.length} 位` }; }
+    if (k === 'lib') { const g = Object.keys(inc.groups || {}), a = Object.keys(inc.artists || {}); return { n: g.length + a.length+Object.keys(inc.templates||{}).length, add: g.filter(x => !d.groups[x]).length + a.filter(x => !d.artists[x]).length, v: `${g.length} 串　${a.length} 位　${Object.keys(inc.templates||{}).length} 模板` }; }
     if (k === 'chars') { const c = Object.keys(inc.characters || {}); return { n: c.length + Object.keys(inc.outfits || {}).length, add: c.filter(x => !d.characters?.[x]).length, v: `${c.length} 个` }; }
     if (k === 'comics') { const b = inc.comicStudio?.books || [], have = new Set((d.comicStudio?.books || []).map(x => x.id)); return { n: b.length, add: b.filter(x => !have.has(x.id)).length, v: `${b.length} 本` }; }
     if (k === 'vibe') { const v = Object.keys(inc.vibeGroups || {}); return { n: v.length, add: v.filter(x => !d.vibeGroups?.[x]).length, v: `${v.length} 组` }; }
@@ -282,10 +283,10 @@ async function applyImport(p, mode, sel) {
     if (p.files) {
         const want = new Set();
         if (sel.has('lib')) for (const k of ['groups', 'artists']) for (const it of Object.values(inc[k] || {})) for (const i of it.images || []) want.add(i.path);
-        if (sel.has('history')) for (const h of inc.history || []) {want.add(h.url);if(h.thumb)want.add(h.thumb);}
+        if (sel.has('history')) for (const h of inc.history || []) {want.add(h.url);if(h.thumb)want.add(h.thumb);if(h.recipe?.ref?.path)want.add(h.recipe.ref.path);}
         if (sel.has('chars')) for (const c of Object.values(inc.characters || {})) { if (c.avatar) want.add(c.avatar); if (c.image) want.add(c.image); }
         if (sel.has('chars')) { for (const o of Object.values(inc.outfits || {})) if (o.image) want.add(o.image); for (const c of Object.values(inc.characters || {})) for (const o of c.outfits || []) if (o.image) want.add(o.image); for (const g of Object.values(inc.charRefGroups || {})) for (const r of g.refs || []) if (r.path) want.add(r.path); }
-        if (sel.has('comics')) for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) want.add(pg.image);
+        if (sel.has('comics')) for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) for(const frame of [pg,...(pg.versions||[])])if(frame.image) want.add(frame.image);
         if (sel.has('vibe')) for (const g of Object.values(inc.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) want.add(v.path); if (v.thumb) want.add(v.thumb); }
         if(sel.has('app'))for(const a of inc.app?.brush?.palettes||[])if(a.path)want.add(a.path);
         if(sel.has('app'))for(const project of inc.app?.projects||[])projectPaths(project,x=>{want.add(x);return x;});
@@ -326,12 +327,12 @@ async function applyImport(p, mode, sel) {
         }
         const re=x=>mapped.get(canonical(x))||x;
         for (const k of ['groups', 'artists']) for (const it of Object.values(inc[k] || {})) { for (const i of it.images || []) i.path = re(i.path); if (it.cover) it.cover = re(it.cover); }
-        for (const h of inc.history || []) { h.url = re(h.url); h.thumb = re(h.thumb); }
+        for (const h of inc.history || []) { h.url = re(h.url); h.thumb = re(h.thumb);if(h.recipe?.ref?.path)h.recipe.ref.path=re(h.recipe.ref.path); }
         for (const c of Object.values(inc.characters || {})) { if (c.avatar) c.avatar = re(c.avatar); if (c.image) c.image = re(c.image); }
         for (const o of Object.values(inc.outfits || {})) if (o.image) o.image = re(o.image);
         for (const c of Object.values(inc.characters || {})) for (const o of c.outfits || []) if (o.image) o.image = re(o.image);
         for (const g of Object.values(inc.charRefGroups || {})) for (const r of g.refs || []) if (r.path) r.path = re(r.path);
-        for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) pg.image = re(pg.image);
+        for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) for(const frame of [pg,...(pg.versions||[])])if(frame.image) frame.image = re(frame.image);
         for (const g of Object.values(inc.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) v.path = re(v.path); if (v.thumb) v.thumb = re(v.thumb); }
         for(const a of inc.app?.brush?.palettes||[])if(a.path)a.path=re(a.path);
         for(const project of inc.app?.projects||[])projectPaths(project,re);
@@ -379,6 +380,7 @@ async function applyImport(p, mode, sel) {
                 if (['__proto__', 'prototype', 'constructor'].includes(id)) continue;
                 if (!to[id]) { to[id] = structuredClone(it); add++; continue; }
                 if (mode === 'over') { to[id] = structuredClone(it); continue; }
+                if(key==='groups'||key==='artists')to[id].collections=[...new Set([...(to[id].collections||[]),...(it.collections||[])])];
                 if(key==='vibeGroups' && Array.isArray(it?.vibes) && Array.isArray(to[id]?.vibes))
                     for(const v of it.vibes){
                         if(!v)continue;
@@ -412,7 +414,7 @@ async function applyImport(p, mode, sel) {
     }
     if (sel.has('app') && inc.app) {
         const a = A(), ia = inc.app;
-        if (mode === 'replace') { a.fixed = []; a.wild = {}; a.snips = []; }
+        if (mode === 'replace') { a.templateLinks={};a.fixed = []; a.wild = {}; a.snips = []; }
         for (const f of ia.fixed || []) { const i = a.fixed.findIndex(x => x.id === f.id); if (i < 0) a.fixed.push(f); else if (mode === 'over') a.fixed[i] = f; }
         a.wild ||= {}; for (const [id, w] of Object.entries(ia.wild || {})) if (!a.wild[id] || mode === 'over') a.wild[id] = w;
         a.snips ||= []; for (const s of ia.snips || []) { const i = a.snips.findIndex(x => x.id === s.id); if (i < 0) a.snips.push(s); else if (mode === 'over') a.snips[i] = s; }
@@ -441,7 +443,9 @@ async function applyImport(p, mode, sel) {
         if (ia.versions) { a.versions ||= {}; for (const [k, v] of Object.entries(ia.versions)) a.versions[k] ||= v; }
     }
     for (const [k, v] of Object.entries(inc)) if (!(k in d) && !['app','genders'].includes(k)) d[k] = v; // 不认识的字段原样留着
+    if(sel.has('lib'))M.syncFixed(d,inc.templates);
     S.data = { ...d, ...M.normalizeData(structuredClone(d)), app: d.app };
+    if(sel.has('lib'))renderLib();
     if(await db.saveData(S.data,{flush:true})===false)throw Error('导入保存失败，请检查存储空间'); afterDataChange();
     return `已导入：新增 ${add} 项${nImg ? `、${nImg} 张图` : ''}${absent?'，包内缺 '+absent+' 张':''}${failed?'，损坏 '+failed+' 张':''}`;
 }
@@ -513,12 +517,12 @@ async function exportZip() {
     toast('在打包…', { icon: 'zip' });
     const d = D(), paths = new Set();
     for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) paths.add(i.path);
-    for (const h of d.history){paths.add(h.url);if(h.thumb)paths.add(h.thumb);}
+    for (const h of d.history){paths.add(h.url);if(h.thumb)paths.add(h.thumb);if(h.recipe?.ref?.path)paths.add(h.recipe.ref.path);}
     for (const c of Object.values(d.characters || {})) { if (c.avatar) paths.add(c.avatar); if (c.image) paths.add(c.image); }
     for (const o of Object.values(d.outfits || {})) if (o.image) paths.add(o.image);
     for (const c of Object.values(d.characters || {})) for (const o of c.outfits || []) if (o.image) paths.add(o.image);
     for (const g of Object.values(d.charRefGroups || {})) for (const r of g.refs || []) if (r.path) paths.add(r.path);
-    for (const b of d.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) paths.add(pg.image);
+    for (const b of d.comicStudio?.books || []) for (const pg of b.pages || []) for(const frame of [pg,...(pg.versions||[])])if(frame.image) paths.add(frame.image);
     for (const g of Object.values(d.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) paths.add(v.path); if (v.thumb) paths.add(v.thumb); }
     if (A().ref?.path) paths.add(A().ref.path);
     const out = structuredClone(d); if (out.app?.nai) { delete out.app.nai.naiKey; delete out.app.nai.naiSiteKey; } for (const a of out.options?.apis || []) a.key = ''; delete out.app?.trash;

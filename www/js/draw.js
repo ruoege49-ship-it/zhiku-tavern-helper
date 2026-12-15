@@ -29,15 +29,14 @@ export function initDraw(){
     const px=()=>cfg.sizes[mode]??presets[mode].size;
     const opacity=()=>cfg.opacity?.[mode]??presets[mode].opacity??1;
     function paintTools(){
-        $('#tools').innerHTML=tools.map((t,i)=>`<button data-tool="${i}" aria-label="${t}" title="${t}" class="${mode===i?'chosen':''}">${i===5?`<i style="background:${cfg.color}"></i>`:`<svg class="i" width="20" height="20" viewBox="0 0 24 24"><path d="${paths[i]}"/></svg>`}${t}</button>`).join('');
-        for(const [id,v,n] of [['dwSize',Math.sqrt((px()-1)/119),px()],['dwAlpha',opacity(),Math.round(opacity()*100)]]){
-            const el=$('#'+id);el.style.setProperty('--v',v);el.setAttribute('aria-valuenow',n);
-        }
-        $('#percent').textContent=Math.round(opacity()*100)+'%';
-        $('#pixels').textContent=px()+' px';
-        document.querySelectorAll('#sizes [data-px]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.px===px())));
+        $('#tools').innerHTML=tools.map((t,i)=>i<3?'':`<button data-tool="${i}" aria-label="${t}" title="${t}" class="${mode===i?'chosen':''}">${i===5?`<i style="background:${cfg.color}"></i>`:`<svg class="i" width="20" height="20" viewBox="0 0 24 24"><path d="${paths[i]}"/></svg>`}${t}</button>`).join('');
+        $('#dwSize').value=px();$('#dwAlpha').value=Math.round(opacity()*100);
+        $('#sizeValue').textContent=$('#pixels').textContent=px()+' px';
+        $('#alphaValue').textContent=$('#percent').textContent=Math.round(opacity()*100)+'%';
         $('#dot').style.cssText=`--px:${px()}px;color:${mode===3?'var(--sub)':cfg.color}`;
-        $('#brushList').innerHTML=ico('pen',16)+(mode>5?presets[mode].name:'笔刷');
+        $('#brushList').innerHTML=ico('pen',20)+'<span>笔刷</span>';
+        $('#brushList').classList.toggle('chosen',mode!==3&&mode!==4);
+        $('#brushList').title=presets[mode]?.name||'笔刷';
         save();
     }
     function position(){
@@ -58,7 +57,7 @@ export function initDraw(){
         cfg=brush();cfg.opacity||={};
         ready=false;pts.clear();gesture=stroke=null;cancelAnimationFrame(frame);frame=0;
         z=1;tx=ty=angle=0;picking=false;
-        layout(!!A().advancedDraw);region.reset();await projects.load(arg?.project);
+        paintTools();region.reset();await projects.load(arg?.project);
         entryPrompt=$('#dwPos').value;entryProject=A().projectId;
         const scale=Math.min((stage.clientWidth-16)/c.width,(stage.clientHeight-8)/c.height);
         c.style.width=c.width*scale+'px';c.style.height=c.height*scale+'px';position();ready=true;
@@ -74,14 +73,6 @@ export function initDraw(){
         if(t)$('#dwPos').value=[$('#dwPos').value,t].filter(Boolean).join(', ');
     };
     $('#follow').oninput=e=>$('#followVal').textContent=e.target.value+'%';
-    function layout(expanded){
-        $('#draw').classList.toggle('simpleDraw',!expanded);
-        $('#drawMore').textContent=expanded?'精简':'更多';
-        $('#drawMore').setAttribute('aria-expanded',String(expanded));
-        if(!expanded && mode!==3)mode=0;
-        paintTools();
-    }
-    $('#drawMore').onclick=()=>{A().advancedDraw=$('#draw').classList.contains('simpleDraw');layout(A().advancedDraw);};
     async function apply(run){
         if(!ready)return;region.reset();const im=await db.putImage(c.toDataURL());await projects.checkpoint();
         if(!await placeRef(im.path,true,+$('#follow').value/100))return;
@@ -98,31 +89,19 @@ export function initDraw(){
     $('#dwUse').onclick=()=>apply(false).catch(e=>toast(errText(e)));
     $('#dwGo').onclick=()=>apply(true).catch(e=>toast(errText(e)));
     for(const id of ['dwSize','dwAlpha']){
-        const el=$('#'+id),size=id==='dwSize';let y,v;
-        function adjust(t){
-            v=clamp(t);
-            if(size)cfg.sizes[mode]=Math.round(1+119*v*v);
-            else cfg.opacity[mode]=Math.max(.01,Math.round(v*100)/100);
-            paintTools();$('#adjust').hidden=false;$('#dot').hidden=!size;
-        }
-        el.onpointerdown=e=>{
+        const el=$('#'+id),size=id==='dwSize';
+        el.oninput=()=>{
             if(!ready)return;
-            el.setPointerCapture(e.pointerId);y=e.clientY;
-            const r=el.getBoundingClientRect();adjust((r.bottom-y-15)/(r.height-30));
+            if(size)cfg.sizes[mode]=+el.value;
+            else cfg.opacity[mode]=+el.value/100;
+            paintTools();$('#adjust').hidden=false;$('#dot').hidden=!size;
         };
-        el.onpointermove=e=>{
-            if(!el.hasPointerCapture(e.pointerId))return;
-            const fine=Math.max(1,(e.clientX-el.getBoundingClientRect().right)/20);
-            adjust(v+(y-e.clientY)/((el.clientHeight-30)*fine));y=e.clientY;
-        };
-        el.onlostpointercapture=()=>$('#adjust').hidden=true;
-        el.onkeydown=e=>{
-            if(!['ArrowDown','ArrowUp'].includes(e.key))return;
-            e.preventDefault();adjust(+el.style.getPropertyValue('--v')+(e.key==='ArrowUp' ? .01:-.01));
-        };
-        el.onblur=()=>$('#adjust').hidden=true;
+        el.onchange=el.onblur=el.onpointercancel=()=>$('#adjust').hidden=true;
     }
-    $('#sizes').onclick=e=>{if(e.target.dataset.px){cfg.sizes[mode]=+e.target.dataset.px;paintTools();}};
+    $('#sizeValue').onclick=async()=>{
+        const n=await pick('常用大小',[4,12,32,64,120].map(v=>({v,t:v+' px'})),px());
+        if(n){cfg.sizes[mode]=n;paintTools();}
+    };
     $('#tools').onclick=e=>{
         const i=e.target.closest('button')?.dataset.tool;if(i==null)return;
         if(+i===5)return colors(c,cfg,paintTools,()=>{picking=true;toast('点画面吸色');});
@@ -139,8 +118,8 @@ export function initDraw(){
             b.onclick=()=>{mode=+b.dataset.pen;paintTools();closeSheet();};
         });
         $('#brushDone').onclick=closeSheet;
-        $('#brushAlpha').oninput=e=>{cfg.opacity[mode]=e.target.value/100;e.target.nextElementSibling.value=e.target.value+'%';save();};
-        $('#brushSmooth').oninput=e=>{cfg.smooth=e.target.value/100;e.target.nextElementSibling.value=e.target.value+'%';save();};
+        $('#brushAlpha').oninput=e=>{cfg.opacity[mode]=e.target.value/100;e.target.nextElementSibling.value=e.target.value+'%';paintTools();};
+        $('#brushSmooth').oninput=e=>{cfg.smooth=e.target.value/100;e.target.nextElementSibling.value=e.target.value+'%';paintTools();};
         openSheet('editor');
     }
     $('#brushList').onclick=brushPanel;
@@ -251,7 +230,7 @@ export function initDraw(){
             const t=await ask({title:'文字',input:'',ok:'写上'});
             if(t){
                 stack.begin();const ctx=stack.ctx();ctx.fillStyle=cfg.color;
-                ctx.font=px()*c.width/c.clientWidth/z+'px "Noto Sans SC",sans-serif';
+                ctx.font=px()*c.width/c.clientWidth/z+'px "Source Han Sans CN",sans-serif';
                 ctx.fillText(t,a,b);stack.commit();
             }
         }

@@ -65,7 +65,7 @@ nav#tabs{box-shadow:none}
 #addGender{border:1px dashed var(--soft);text-align:center;background:transparent}
 #charGender{height:auto;white-space:normal;text-align:left;padding:10px}
 .wardrobe-tile{position:relative}
-.wardrobe-tile em{position:absolute;z-index:2;left:6px;top:6px;color:white;background:#282521ce;border-radius:6px;padding:3px 7px;font:normal 14px 'Noto Sans SC'}
+.wardrobe-tile em{position:absolute;z-index:2;left:6px;top:6px;color:white;background:#282521ce;border-radius:6px;padding:3px 7px;font:normal 14px 'Source Han Sans CN'}
 #outfitWearers .srow{display:flex;align-items:center;gap:10px;background:var(--card);margin-bottom:6px;border-radius:12px;padding:8px;box-shadow:none}
 #outfitWearers i{width:40px;height:40px;flex:none}
 #outfitWearers b{flex:1;text-align:left}
@@ -162,7 +162,6 @@ nav#tabs{box-shadow:none}
 #phone #wardrobeFilters button{gap:4px}
 #phone #wardrobeFilters button.on:before{content:none}
 #phone #wardrobeFilters button.on svg{stroke-width:2.4}
-@media(max-width:379px){#phone #wardrobeFilters button span{display:none}#phone #wardrobeFilters button{width:44px}#phone #wardrobeFilters{gap:2px}}
 #wmPreview{display:block;max-width:100%;max-height:30vh;margin:auto;border-radius:6px}
 #wmToggle{font-size:16px;color:var(--sub)}
 #phone #zoom{pointer-events:auto;height:38px;padding:0 10px;background:var(--card);box-shadow:var(--sh1)}

@@ -165,6 +165,7 @@ function normalizeData(raw) {
     for (const set of [OLD_TEMPLATE_TEXT, OLD_TEMPLATE_TEXT2, OLD3]) for (const [k, old] of Object.entries(set)) if (rawT[k] && rawT[k].positive === old.positive && rawT[k].negative === old.negative) rawT[k] = { ...rawT[k], positive: DEFAULT_TEMPLATES[k].positive, negative: DEFAULT_TEMPLATES[k].negative };
     for (const t of Object.values(rawT)) t.shot ||= 'bust';
     d.templates = { ...structuredClone(DEFAULT_TEMPLATES), ...rawT };
+    normalizeCollections(d);
     for (const a of Object.values(d.artists)) { a.images ||= []; a.note ||= ''; a.collections ||= []; a.tag = normalizeArtistTag(a.tag); }
     // 保留每个原始 ID，重名和异常标签交给用户处理。
     for (const g of Object.values(d.groups)) { g.images ||= []; g.members ||= []; g.collections ||= []; g.note ||= ''; g.extra ||= ''; g.neg ||= ''; }
@@ -567,10 +568,10 @@ function renderTicket(data, ref) {
     return parts.join(', ');
 }
 
-/** 画师串带的负面（只有画师组有） */
+/** 画师与画师串各自保存的默认负面 */
 function ticketNeg(data, ref) {
     const t = resolveTicket(data, ref);
-    return t && t.type === 'group' ? String(t.item.neg || '') : '';
+    return String(t?.item?.neg || '');
 }
 
 function ticketCover(data, ref) {
@@ -692,3 +693,52 @@ function groupBanned(data, g) {
 }
 
 export { cleanArtistPrefixes, DATA_VERSION, fakeArtistName, cleanFakeArtists, SHOTS, DEFAULT_TEMPLATES, shotOf, emptyData, normalizeData, uid, artistKey, normalizeArtistTag, fmtWeight, tokenize, parseArtistString, stripArtists, parseArtistList, parseBatchLines, findArtistByTag, ensureArtist, createFromString, overwriteGroup, groupsContaining, deleteArtist, deleteGroup, resolveTicket, ticketName, ticketString, ticketNeg, ticketCover, touchRecent, sameRef, rotationPool, nextInRotation, replaceArtists, findTicketForString, mergeTags, banInfo, setBan, unBan, bannedIn, groupBanned };
+
+// 酒馆以 collections ID 保存画师标签，旧备份也会用名字、对象或映射。
+function normalizeCollections(d){
+    const byId=Object.create(null),alias=new Map();
+    function add(key,value){
+        const id=String(value?.id||key);
+        if(!id||['constructor','prototype','__proto__'].includes(id))return;
+        const name=String(value?.name||value?.label||(typeof value==='string'?value:id)).trim();
+        byId[id]??={...(typeof value==='object'?value:{}),id,name};
+        alias.set(String(key),id);alias.set(id,id);alias.set(name,id);
+        return id;
+    }
+    for(const [key,v] of Object.entries(d.collections||{}))add(key,v);
+    for(const item of [...Object.values(d.groups),...Object.values(d.artists)]){
+        let src=item.collections??item.collectionIds??item.labels??item.tags??[];
+        if(typeof src==='string')src=src.split(/[,，]/);
+        if(!Array.isArray(src))src=Object.keys(src).filter(k=>src[k]);
+        item.collections=[...new Set(src.map(v=>{
+            const id=String(v?.id||v?.name||v||'').trim();
+            return alias.get(id)||add(id,v);
+        }).filter(Boolean))];
+    }
+    d.collections={...byId};
+}
+export function syncFixed(d,templates=d.templates){
+    const a=d.app||={};a.fixed||=[];
+    const seen=a.templateLinks||={};
+    for(const [key,t] of Object.entries(templates||{})){
+        const pos=String(t?.positive||'').trim(),neg=String(t?.negative||'').trim();
+        const def=DEFAULT_TEMPLATES[key];
+        if(!pos||def&&pos===def.positive&&neg===def.negative)continue;
+        const fp=JSON.stringify([key,pos,neg]);
+        if(Object.hasOwn(seen,fp))continue;
+        let f=a.fixed.find(f=>f.t===pos&&(f.neg||'')===neg);
+        if(!f){
+            f={id:uid('f'),n:String(t.name||key),t:pos,neg,tags:Array.isArray(t.tags)?t.tags.filter(x=>typeof x==='string'):[]};
+            a.fixed.push(f);a.fixedImported=true;
+        }
+        seen[fp]=f.id;
+    }
+}
+
+export function tagPool(d,keys){
+    const all=Object.values(d.artists);
+    if(!keys?.length)return all;
+    const matches=it=>it.collections?.some(id=>keys.includes(id));
+    const members=new Set(Object.values(d.groups).filter(matches).flatMap(g=>g.members.map(m=>m.artistId)));
+    return all.filter(a=>matches(a)||members.has(a.id));
+}

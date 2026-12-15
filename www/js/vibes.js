@@ -1,6 +1,6 @@
-import {$,D,A,db,esc,save,toast,errText,M,tab,onTab,ask,longPress,openSheet,closeSheet} from './ui.js';
+import {$,D,A,db,esc,save,toast,errText,M,tab,onTab,ask,pick,longPress,openSheet,closeSheet} from './ui.js';
 import {ico} from './kit.js';
-import {renderGen} from './app.js';
+import {renderGen,currentModel} from './app.js';
 import {encodeVibe} from './lib/nai.js';
 
 let group='', filter='';
@@ -94,7 +94,7 @@ function refresh(){syncGroup();save();render();renderGen();}
 function render(){
     hydrate();
     const gs=groups(), chosen=selected(),active=fullGroup();
-    const visible=gs.filter(g=>!filter||[g.name,...g.vibes.flatMap(v=>[label(v),v.name])].join(' ').toLowerCase().includes(filter));
+    const visible=gs.filter(g=>!g.loose||g.vibes.length).filter(g=>!filter||[g.name,...g.vibes.flatMap(v=>[label(v),v.name])].join(' ').toLowerCase().includes(filter));
     $('#vg').innerHTML=`<strong>氛围组 ${gs.filter(g=>!g.loose).length}</strong><button id="newVibe">${ico('plus',20)}新组</button>`;
     const row=v=>{
         const n=chosen.indexOf(v)+1,id=esc(v.id);
@@ -169,39 +169,87 @@ function edit(v){
     };
     $('#vd').onclick=async()=>{
         if(!await ask({title:'删掉这张氛围？',ok:'删除',danger:true}))return;
-        from.vibes.splice(from.vibes.indexOf(v),1);A().vibeIds=ids().filter(k=>k!==v.id);refresh();
+        const at=from.vibes.indexOf(v),old=ids().slice();
+        from.vibes.splice(at,1);A().vibeIds=old.filter(k=>k!==v.id);refresh();
+        toast('已移除参考图',{action:'撤销',onAction:()=>{from.vibes.splice(at,0,v);A().vibeIds=old;refresh();}});
     };
 }
 function groupEdit(id){
     const g=groups().find(g=>g.id===id);if(!g||g.loose)return;
     $('#editor').innerHTML=`<div id="vEdit"><header><h2>编辑分组</h2><button id="vGroupSave">保存</button></header>
       <section><label>${ico('layers',21)}组名<input id="vGroupName" value="${esc(g.name)}"></label></section>
-      <button id="vd">${ico('trash',21)}删除分组</button><p>删除分组后，图片会移到「没分组」。</p></div>`;
+      <button id="vd">${ico('trash',21)}删除分组</button><p>删除后可撤销，原始相册不受影响。</p></div>`;
     openSheet('editor');
     $('#vGroupSave').onclick=()=>{g.name=$('#vGroupName').value.trim()||g.name;closeSheet();refresh();};
     $('#vd').onclick=async()=>{
-        if(!await ask({title:'删除分组？',desc:'图片会保留',danger:true,ok:'删除'}))return;
-        loose().vibes.push(...g.vibes);delete D().vibeGroups[Object.keys(D().vibeGroups).find(k=>D().vibeGroups[k]===g)];group='';refresh();
+        if(!await ask({title:'删除「'+g.name+'」？',desc:'同时移除组内 '+g.vibes.length+' 张参考图，不影响手机相册。',danger:true,ok:'删除'}))return;
+        const key=Object.keys(D().vibeGroups).find(k=>D().vibeGroups[k]===g);
+        const old=ids().slice(),removed=new Set(g.vibes.map(v=>v.id));
+        A().vibeIds=old.filter(id=>!removed.has(id));delete D().vibeGroups[key];group='';refresh();
+        toast('已删除氛围组',{action:'撤销',onAction:()=>{D().vibeGroups[key]=g;A().vibeIds=old;refresh();}});
     };
 }
-export function initVibes(){
-    hydrate();if(!A().vibeIds)syncGroup();else D().vibeActive=fullGroup()?.id||null;onTab.vibe=()=>{if(!groups().some(g=>g.id===group))group='';render();};$('#entVibe').onclick=()=>tab('vibe');
-    $('#vq').oninput=e=>{filter=e.target.value.trim().toLowerCase();render();};
-    $('#vg').onclick=async e=>{
-        if(e.target.closest('#newVibe')){
-            const name=await ask({title:'新组',input:'',ok:'新建'});if(!name?.trim())return;
-            group=add(name.trim()).id;filter=$('#vq').value='';refresh();$('#vc [data-add]')?.scrollIntoView({block:'nearest'});
+function quickVibe(){
+    const root=$('#sh-vibeQuick');
+    const draw=()=>{
+        const y=root.scrollTop,gs=groups().filter(g=>g.vibes.length);
+        root.innerHTML=`<header><b>氛围</b><button data-done>完成</button></header>
+        ${ids().length&&!key(currentModel())?'<button class="vModel" data-switch>氛围需使用 NAI 4 或 4.5<strong>选择模型</strong></button>':''}
+        <div class="vibeActions"><label>${ico('plus',18)}从相册添加<input id="quickVibeFile" type="file" accept="image/*" multiple hidden></label>
+        ${ids().length?'<button data-off>清除选择</button>':''}</div>
+        ${gs.map((g,j)=>`<section><h3>${esc(g.loose?'单张参考':g.name||'未命名组')}${g.loose?'':`<button data-set="${j}" aria-pressed="${g===fullGroup()}">${g===fullGroup()?'已选整组':'使用整组'}</button>`}</h3>
+        <div class="quickRefs">${g.vibes.map((v,i)=>`<button data-ref-index="${j}:${i}" aria-pressed="${ids().includes(v.id)}"><i>${ico('layers',24)}</i><span>${esc(label(v))}</span>${ids().includes(v.id)?ico('check',18):''}</button>`).join('')}</div></section>`).join('')}
+        <button class="vManage" data-manage>管理氛围组 ${ico('go',16)}</button>`;
+        for(const b of root.querySelectorAll('[data-ref-index]')){
+            const [j,i]=b.dataset.refIndex.split(':');
+            thumb(b.firstElementChild,gs[j].vibes[i]);
         }
+        root.scrollTop=y;
+        root.onclick=e=>{
+            const b=e.target.closest('button');if(!b)return;
+            if(b.hasAttribute('data-switch')){closeSheet();$('#modelBtn').click();return;}
+            if(b.hasAttribute('data-done'))return closeSheet();
+            if(b.hasAttribute('data-manage')){closeSheet();tab('vibe');return;}
+            if(b.dataset.set!=null)choose(gs[b.dataset.set]);
+            else{
+                D().vibeActive=null;
+                if(b.dataset.refIndex){
+                    const [j,i]=b.dataset.refIndex.split(':'),id=gs[j].vibes[i].id;
+                    A().vibeIds=ids().includes(id)?ids().filter(k=>k!==id):[...ids(),id];
+                }else A().vibeIds=[];
+                refresh();
+            }
+            draw();
+        };
+        $('#quickVibeFile').onchange=async e=>{
+            const files=[...e.target.files];
+            for(const file of files){
+                try{
+                    const {path}=await db.putImage(file);
+                    const v={id:M.uid('v'),name:file.name.replace(/\.[^.]+$/,''),path,strength:.6,info:1};
+                    loose().vibes.push(v);D().vibeActive=null;ids().push(v.id);
+                }catch(err){toast(errText(err));}
+            }
+            refresh();draw();
+        };
     };
+    openSheet('vibeQuick');draw();root.scrollTop=0;
+}
+export function initVibes(){
+    hydrate();if(!A().vibeIds)syncGroup();else D().vibeActive=fullGroup()?.id||null;onTab.vibe=()=>{if(!groups().some(g=>g.id===group))group='';render();};$('#entVibe').onclick=quickVibe;
+    $('#vq').oninput=e=>{filter=e.target.value.trim().toLowerCase();render();};
+    let adding='';
+    $('#vg').onclick=e=>{if(e.target.closest('#newVibe')){adding='';$('#vf').click();}};
+    $('#vf').addEventListener('cancel',()=>adding='');
     $('#vf').onchange=async e=>{
         const files=[...e.target.files];e.target.value='';if(!files.length)return;
-        let target=groups().find(g=>g.id===group);
-        if(!target&&files.length>1){
+        let target=adding&&groups().find(g=>g.id===adding);adding="";const fresh=!target;
+        if(!target){
             const name=await ask({title:'新建氛围组',input:'氛围组 '+(groups().filter(g=>!g.loose).length+1),ok:'导入'});
             if(!name?.trim())return;
             target=add(name.trim());
         }
-        target||=loose();group=target.id;
+        group=target.id;
         for(const file of files){
             try{
                 const {path}=await db.putImage(file);
@@ -209,6 +257,7 @@ export function initVibes(){
                 save();
             }catch(error){toast(errText(error));}
         }
+        if(fresh&&!target.vibes.length){delete D().vibeGroups[target.id];group='';}
         filter=$('#vq').value='';refresh();
     };
     $('#vc').onclick=e=>{
@@ -216,7 +265,7 @@ export function initVibes(){
         const gid=btn.dataset.useGroup||btn.dataset.group||btn.dataset.add;
         if(gid){
             const g=groups().find(x=>x.id===gid);
-            if(btn.dataset.add){group=gid;$('#vf').click();return;}
+            if(btn.dataset.add){adding=gid;$('#vf').click();return;}
             if(btn.dataset.useGroup&&!g.loose&&g.vibes.length)return choose(g);
             group=group===gid?'':gid;render();
             if(group)$('#vc [data-add]')?.scrollIntoView({block:'nearest'});

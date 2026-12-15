@@ -1,5 +1,6 @@
 // 批量：批量出例图、批量出图共用一个队列。排队的内容存在本地，关掉 APP 再打开接着出
 import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, pick, menu, longPress, saveToAlbum, M, db } from './ui.js';
+import { isAccessory } from './wardrobe.js';
 import { POOLS, poolByKey, allItems } from './pools.js';
 import { pcfg, poolItems, cats, isOn, setOn, CHAR_CATS, onCats, rollSet, randDraw, deckDraw, shuffle } from './combo.js';
 import { ico, row, boxEl, sleep } from './kit.js';
@@ -58,8 +59,9 @@ const reweight = (text, w) => Math.abs(w - 1) < 0.001 ? text : M.tokenize(text).
 async function runJob(j, signal) {
     const d = D(), o = Q.opts, p = j.p;
     if (Q.kind === 'gen') {
-        const seed = o.seedMode === 'inc' ? Q.seed + Q.jobs.indexOf(j) : undefined;
-        const it = await genOne(Q.snap, { posText: p.posText, charExtra: p.charExtra, scene: p.scene, seed, from: '批量', signal });
+        const seed = o.seedMode === 'inc' ? Q.seed + Q.jobs.indexOf(j) : o.seedMode==='same'?Q.seed:undefined;
+        const base=p.override?{...Q.snap,...p.override}:Q.snap;
+        const it = await genOne(base, { posText: p.posText, charExtra: p.charExtra, scene: p.scene, seed, from: '批量', signal });
         if(Q.snap.looks)consumeLooks(Q.snap);
         if (o.album) await storeBatchPhoto(j, it.url);
         return it;
@@ -69,11 +71,13 @@ async function runJob(j, signal) {
     if (p.ref) { const t = M.resolveTicket(d, p.ref); if (!t) throw new Error('这串已经删掉了'); text = M.ticketString(d, p.ref); neg = M.ticketNeg(d, p.ref) || ''; }
     let pos = '', tneg = '';
     if (o.tpl?.type === 'tpl') { const t = d.templates[o.tpl.key]; pos = t?.positive || ''; tneg = t?.negative || ''; }
-    if (o.tpl?.type === 'fixed') { const f = A().fixed.find(f => f.id === o.tpl.id); pos = f?.t || ''; tneg = [tneg, f?.neg].filter(Boolean).join(', '); }
+    if (o.tpl?.type === 'fixed') { const f = A().fixed.find(f => f.id === o.tpl.id);if(!f)throw Error('这条固定提示词已删除，请重新选择'); pos = f?.t || ''; tneg = [tneg, f?.neg].filter(Boolean).join(', '); }
     if (o.tpl?.type === 'own') pos = o.tpl.text || '';
     if (o.tpl?.type === 'scene') { pos = o.tpl.text || ''; tneg = o.tpl.neg || ''; }
     if (o.tpl?.type === 'srand') { const sc = p.scene || o.tpl.list[Math.floor(Math.random() * o.tpl.list.length)]; pos = sc?.t || ''; tneg = sc?.neg || ''; }
-    const snap = { active:p.ref||null, model:G().model, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], fixed: [], pos, size: o.size || '竖', steps: G().steps > 28 && G().free ? 28 : G().steps, free: G().free, useRef: false, ref: null };
+    const group=p.ref?.type==='group'?d.groups[p.ref.id]:null;
+    const param=A().paramSets.find(x=>x.id===group?.paramId);
+    const snap = { active:p.ref||null, model:group?.model||param?.gen?.model||param?.nai?.novelaimode||G().model,params:param?.nai, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], fixed: [], pos, size: o.size || '竖', steps: Math.min(G().free?28:50,param?.gen?.steps||G().steps), free: G().free, useRef: false, ref: null };
     const it = await genOne(snap, { seed: o.sameSeed ? Q.seed : undefined, from: '例图', signal });
     // 记下这张是哪串出的：之后在大图、对比页点「存成例图」直接存对地方；随机串没收进画师库的，记下串的内容，存的时候能一键新建
     if (p.ref) it.ref = { type: p.ref.type, id: p.ref.id }; else { it.artText = text; it.artName = p.label; }
@@ -199,7 +203,7 @@ function drawBg() {
         } else {
             $('#bgCatsT').textContent = '每张换什么';
             const on = onCats();
-            $('#bgCats').innerHTML = `<div class="srow static" style="flex-wrap:wrap;padding:8px 16px;gap:8px">${on.length ? on.map(c => `<span class="cchip">${ico(c.ic, 16)}${esc(c.n)}</span>`).join('') : '<span class="sub">还没点亮要换的</span>'}</div>` + row({ ic: 'edit', t: '改换哪几样', v: '在随机 tag 组合里', attrs: ' data-o="goCombo"' })
+            $('#bgCats').innerHTML = `<div class="srow static" style="flex-wrap:wrap;padding:8px 16px;gap:8px">${on.length ? on.map(c => `<span class="cchip">${ico(c.ic, 16)}${esc(c.n)}</span>`).join('') : '<span class="sub">还没点亮要换的</span>'}</div>` + row({ ic: 'edit', t: '改换哪几样', v: '随机搭配', attrs: ' data-o="goCombo"' })
                 + (cs > 1 ? row({ ic: 'user', t: '每个角色分开换', v: '姿势 动作 表情 衣服', go: false, tail: boxEl(bg.perChar), attrs: ' data-o="perChar"' }) : '');
         }
         $$('#bgHow button').forEach(b => b.classList.toggle('on', b.dataset.v === bg.how));
@@ -216,6 +220,7 @@ function drawBg() {
     }
     $('#bgN').textContent = bg.n; $$('#bgQuick button').forEach(b => b.classList.toggle('on', +b.textContent === bg.n));
     $('#bgOpts').innerHTML = [
+        bg.mode!=='lines'&&(hasWild(G().pos)||hasWild(A().scene?.on?A().scene.t:''))?row({ic:'braces',t:'随机词库每张重抽',go:false,tail:boxEl(bg.rerollWild),attrs:' data-o="rerollWild"'}):'',
         bg.mode === 'lines' ? row({ ic: 'list', t: '正面有几行', v: lines + ' 行', go: false }) : '',
         row({ ic: 'seed', t: '种子', v: bg.seedMode === 'inc' ? '固定后每张加 1' : '每张随机', attrs: ' data-o="seed"' }),
         row({ ic: 'download', t: '出完存进相册', go: false, tail: boxEl(bg.album), attrs: ' data-o="album"' }),
@@ -227,15 +232,19 @@ function drawBg() {
     $('#cntN').textContent = Math.max(1, n || 1);
 }
 function startBg() {
-    A().bgOpts = { mode: bg.mode, src: bg.src, n: bg.n, how: bg.how, perChar: bg.perChar, seedMode: bg.seedMode, album: bg.album, gap: bg.gap }; save();
+    A().bgOpts = { mode: bg.mode, rerollWild:!!bg.rerollWild, src: bg.src, n: bg.n, how: bg.how, perChar: bg.perChar, seedMode: bg.seedMode, album: bg.album, gap: bg.gap }; save();
     const snap = snapshot();
     if (bg.mode === 'same' && bg.n <= 1) { closeSheet(); generate(); return; }
+    if(!bg.rerollWild&&bg.mode!=='lines'){
+        snap.pos=expandWild(snap.pos);
+        if(snap.scene)snap.scene.t=expandWild(snap.scene.t);
+    }
     let jobs;
     if (bg.mode === 'lines') { const L = snap.pos.split('\n').map(s => s.trim()).filter(Boolean); if (!L.length) { toast('正面是空的'); return; } jobs = L.map(l => ({ label: l.slice(0, 12), posText: l })); }
-    else if (bg.mode === 'same') { const fixedPos = expandWild(snap.pos); jobs = Array.from({ length: bg.n }, (_, i) => ({ label: '第 ' + (i + 1) + ' 张', posText: fixedPos })); }
+    else if (bg.mode === 'same') { const fixedPos = snap.pos; jobs = Array.from({ length: bg.n }, (_, i) => ({ label: '第 ' + (i + 1) + ' 张', posText: fixedPos })); }
     else {
         if (!plan.length) { toast(bg.src === 'scene' ? '选的标签下没有固定提示词' : '先点亮要换的那几类'); return; }
-        const base = expandWild(snap.pos).trim().replace(/[,，]\s*$/, '');
+        const base = snap.pos.trim().replace(/[,，]\s*$/, '');
         jobs = plan.map(r => {
             const glob = r.filter(x => !x.sl.who && x.it).map(x => x.it[1]);
             const charExtra = {}; for (const x of r) if (x.sl.who && x.it) charExtra[x.sl.who.key] = [charExtra[x.sl.who.key], x.it[1]].filter(Boolean).join(', ');
@@ -261,13 +270,17 @@ function drawPool() {
 }
 // ═════ 批量出例图 ═════
 let ba = null;
+function storeBatchPrefs(){
+    const {refs,imported,...prefs}=ba;
+    A().baOpts=structuredClone({...prefs,mode:imported?'sel':ba.mode});save();
+}
 function baDefaults() { const d = D(); return { mode: 'sel', refs: [], rndN: 6, tpl: { type: 'tpl', key: d.templates.bust ? 'bust' : Object.keys(d.templates)[0] }, char: '', size: '竖', weight: 1, per: 1, sameSeed: true, skipHave: true, attach: true, onlyNoImg: true, tags: [], range: '3-5', negExtra: '', ...(A().baOpts || {}) }; }
 export function openBatchArt(refs) { ba = baDefaults(); ba.refs = refs?.length ? refs : (ba.refs || []).filter(r => M.resolveTicket(D(), r)); if (refs?.length) ba.mode = refs.every(r => r.type === 'artist') ? 'one' : 'sel'; push('batchArt'); }
-const inTags = a => !ba.tags?.length || (a.collections || []).some(c => ba.tags.includes(c));
+
 function tagChips() {
     const d = D(), cols = Object.values(d.collections || {});
     if (!cols.length) return '<p class="ctr sub" style="font-size:14px">还没有画师标签：在画师库长按画师多选，点「⋯」→「加到标签」</p>';
-    const cnt = id => Object.values(d.artists).filter(a => (a.collections || []).includes(id)).length;
+    const cnt=id=>M.tagPool(d,[id]).length;
     return `<div class="tagrow mx16" style="flex-wrap:wrap"><button data-tagc=""${ba.tags.length ? '' : ' class="on"'}>全部画师</button>${cols.map(c => `<button data-tagc="${esc(c.id)}"${ba.tags.includes(c.id) ? ' class="on"' : ''}>#${esc(c.name)} ${cnt(c.id)}</button>`).join('')}</div>`;
 }
 function initArtistImport(){
@@ -332,28 +345,38 @@ function initArtistImport(){
 function baList() {
     const d = D();
     if (ba.mode === 'sel') return ba.refs.filter(r => M.resolveTicket(d, r) && !(ba.skipHave && M.resolveTicket(d, r).item.images.length));
-    if (ba.mode === 'one') { const base = ba.imported ? ba.refs : ba.refs.length && ba.refs.every(r => r.type === 'artist') ? ba.refs : Object.values(d.artists).map(a => ({ type: 'artist', id: a.id })); return base.filter(r => { const a = d.artists[r.id]; return a && inTags(a) && !artistSkip(a.tag, 'batch') && !(ba.skipHave && a.images.length); }); }
+    if (ba.mode === 'one') { const base = ba.imported ? ba.refs : ba.refs.length && ba.refs.every(r => r.type === 'artist') ? ba.refs : Object.values(d.artists).map(a => ({ type: 'artist', id: a.id })); const allowed=new Set(M.tagPool(d,ba.tags));return base.filter(r => { const a = d.artists[r.id]; return a && allowed.has(a) && !artistSkip(a.tag, 'batch') && !(ba.skipHave && a.images.length); }); }
     return Array.from({ length: ba.rndN }, () => null);
 }
-function tplName(t) { const d = D(); if (t?.type === 'own') return t.text.slice(0, 16); if (t?.type === 'scene') return t.n || t.text.slice(0, 12); if (t?.type === 'srand') return '按标签随机 ' + t.label; if (t?.type === 'fixed') return '固定提示词 ' + (A().fixed.find(f => f.id === t.id)?.n || ''); const x = d.templates[t?.key]; return x?.name || ({ head: '头像', bust: '胸像', full: '立绘' }[t?.key]) || t?.key || '默认'; }
+function tplName(t) { const d = D(); if(t?.type==='none')return '未设置'; if (t?.type === 'own') return t.text.slice(0, 16); if (t?.type === 'scene') return t.n || t.text.slice(0, 12); if (t?.type === 'srand') return '按标签随机 ' + t.label; if (t?.type === 'fixed') return '固定提示词 ' + (A().fixed.find(f => f.id === t.id)?.n || ''); const x = d.templates[t?.key]; return x?.name || ({ head: '头像', bust: '胸像', full: '立绘' }[t?.key]) || t?.key || '默认'; }
 function drawBa() {
-    const d = D(), L = baList(), n = L.length * ba.per;
+    const d=D();
+    ba.tags=(ba.tags||[]).filter(k=>d.collections[k]);
+    if(ba.tpl?.type==='tpl'){
+        const k=ba.tpl.key,t=d.templates[k];
+        const id=A().templateLinks?.[JSON.stringify([k,String(t?.positive||'').trim(),String(t?.negative||'').trim()])];
+        if(id)ba.tpl={type:'fixed',id};
+        else if(!t)ba.tpl={type:'none'};
+    }
+    if(ba.tpl?.type==='fixed'&&!A().fixed.some(f=>f.id===ba.tpl.id))ba.tpl={type:'none'};
+    if(ba.char&&!d.characters?.[ba.char])ba.char='';
+    const L=baList(),n=L.length*ba.per;storeBatchPrefs();
     $$('#baMode button').forEach(b => b.classList.toggle('on', b.dataset.v === ba.mode));
     let top = '';
     if (ba.mode === 'sel') {
-        top = `<div class="sec"><h2>选了 ${ba.refs.length} 串</h2><button class="act" id="baPick">${ico('plus', 16)}再选</button></div>` + (ba.refs.length ? `<div class="pks">${ba.refs.map((r, i) => M.resolveTicket(d, r) ? `<button class="pk" data-rm="${i}"><i data-cv="${esc(M.ticketCover(d, r)?.path || '')}"></i><span>${esc(M.ticketName(d, r))}</span>${ico('x', 16)}</button>` : '').join('')}</div>` : '<p class="ctr sub">点「再选」挑几串，或者在画师库长按多选</p>');
+        top = `<div class="sec"><h2>选了 ${ba.refs.length} 串</h2><button class="act" id="baPick">${ico('plus', 16)}选择画师串</button></div>` + (ba.refs.length ? `<div class="pks">${ba.refs.map((r, i) => M.resolveTicket(d, r) ? `<button class="pk" data-rm="${i}"><i data-cv="${esc(M.ticketCover(d, r)?.path || '')}"></i><span>${esc(M.ticketName(d, r))}</span>${ico('x', 16)}</button>` : '').join('')}</div>` : '<p class="ctr sub">选择要生成例图的画师串</p>');
     } else if (ba.mode === 'one') {
         const all = ba.imported || ba.refs.length && ba.refs.every(r => r.type === 'artist');
         top = all ? `<div class="sec"><h2>选了 ${ba.refs.length} 位画师</h2></div>` : `<div class="sec"><h2>从哪些画师里出</h2></div>${tagChips()}`;
         if(all)top+='<div class="artistList">'+ba.refs.map((r,i)=>`<button data-rm="${i}">${esc(d.artists[r.id]?.tag||'已移除')}${ico('x',16)}</button>`).join('')+'</div>';
         top+=`<p class="ctr sub">已排除黑名单${ba.skipHave?'和已有例图的画师':''}，本次 ${L.length} 位</p>`;
     } else {
-        const pool = Object.values(d.artists).filter(a => inTags(a) && !artistSkip(a.tag, 'batch'));
+        const pool = M.tagPool(d,ba.tags).filter(a=>!artistSkip(a.tag,'batch'));
         top = `<div class="sec"><h2>从哪些画师里抽</h2></div>${tagChips()}<p class="ctr sub">能抽的画师 ${pool.length} 位</p>
           <div class="sec"><h2>每串几位</h2></div><div class="seg2 mx16" id="baRange">${['2-4', '3-5', '3-7', '5-8'].map(r => `<button data-rg="${r}"${ba.range === r ? ' class="on"' : ''}>${r.replace('-', ' 到 ')} 位</button>`).join('')}</div>
           <div class="list mt12"><div class="srow static">${ico('dice', 22)}<span class="t">组几串</span><span class="stp"><button data-st="-1" aria-label="减">${ico('neg', 18)}</button><b>${ba.rndN}</b><button data-st="1" aria-label="加">${ico('plus', 18)}</button></span></div></div>`;
     }
-    const wseg = `<span class="wseg">${[1, 1.2, 1.5, 2].map(w => `<button data-w="${w}"${ba.weight === w ? ' class="on"' : ''}>×${w}</button>`).join('')}</span>`;
+    const wseg = `<input class="batchNum" aria-label="权重" type="number" inputmode="decimal" id="baWeight" step="any" min="0.01" max="100" value="${Number(ba.weight)}">`;
     const stat = (ic, t, tail, attrs = '') => `<div class="srow static"${attrs}>${ico(ic, 22)}<span class="t">${t}</span>${tail}</div>`;
     const chName = ba.char ? D().characters?.[ba.char]?.name || '不要' : '不要';
     $('#baBody').innerHTML = top + `
@@ -365,7 +388,7 @@ function drawBa() {
       </div>
       <div class="sec"><h2>怎么出</h2></div><div class="list">
         ${stat('gauge', '权重', wseg)}
-        ${stat('img', ba.mode==='one'?'每位几张':'每串几张', `<span class="stp"><button data-per="-1" aria-label="减">${ico('neg', 18)}</button><b>${ba.per}</b><button data-per="1" aria-label="加">${ico('plus', 18)}</button></span>`)}
+        ${stat('img',ba.mode==='one'?'每位张数':'每串张数',`<input class="batchNum" aria-label="每串张数" type="number" inputmode="numeric" id="baNumber" min="1" max="100" step="1" value="${Number(ba.per)}">`)}
         ${row({ ic: 'seed', t: '同一个种子', go: false, tail: boxEl(ba.sameSeed), attrs: ' data-tg="sameSeed"' })}
         ${ba.mode === 'rnd' ? '' : row({ ic: 'check', t: '已有例图的跳过', go: false, tail: boxEl(ba.skipHave), attrs: ' data-tg="skipHave"' })}
         ${row({ ic: 'book', t: ba.mode === 'rnd' ? '出完收进画师库并挂例图' : '出完自动挂例图', go: false, tail: boxEl(ba.attach), attrs: ' data-tg="attach"' })}
@@ -386,23 +409,68 @@ function multiPick(title, items, sel) {
     });
 }
 function startBa() {
-    const d = D(), L = baList(); A().baOpts = { ...ba, refs: undefined, imported:undefined, mode:ba.imported?"sel":ba.mode }; save();
+    const d = D(), L = baList(); storeBatchPrefs();
     const jobs = [];
-    const pool = () => Object.values(d.artists).filter(a => inTags(a) && !artistSkip(a.tag, 'batch'));
+    const pool = () => M.tagPool(d,ba.tags).filter(a=>!artistSkip(a.tag,'batch'));
     const [lo, hi] = (ba.range || '3-5').split('-').map(Number);
     for (const r of L) {
+        let shared;
         for (let k = 0; k < ba.per; k++) {
+            if(shared){jobs.push({...shared});continue;}
             if (r) { jobs.push({ label: M.ticketName(d, r) + (ba.per > 1 ? ' ' + (k + 1) : ''), ref: r }); continue; }
             const P = pool(); if (P.length < 2) { toast('画师太少了，先导入或新建几位'); return; }
             const pk = [...P].sort(() => Math.random() - .5).slice(0, Math.min(P.length, lo + Math.floor(Math.random() * (hi - lo + 1)))).map(a => a.tag);
-            jobs.push({ label: '随机 ' + pk.slice(0, 2).map(t => t.replace(/^artist:/, '')).join(' + '), text: pk.join(', ') });
+            jobs.push(shared={ label: '随机 ' + pk.slice(0, 2).map(t => t.replace(/^artist:/, '')).join(' + '), text: pk.join(', ') });
         }
     }
     if (ba.tpl?.type === 'srand') { let d = []; for (const j of jobs) { if (!d.length) d = shuffle(ba.tpl.list); j.scene = d.pop(); j.label += ' ' + (j.scene.n || ''); } }
     startQueue('art', '批量出例图', jobs, { negExtra: ba.negExtra, tpl: ba.tpl, char: ba.char, size: ba.size, weight: ba.weight, sameSeed: ba.sameSeed, attach: ba.attach, gap: 2 });
 }
 
+async function compareBatch(styles){
+    const d=D(),snap=snapshot(),options=[];
+    if(styles){
+        for(const [type,items] of [['group',d.groups],['artist',d.artists]]){
+            for(const id of Object.keys(items)){
+                const active={type,id};
+                options.push({label:M.ticketName(d,active),override:{active,artistText:M.ticketString(d,active),artistNeg:M.ticketNeg(d,active)}});
+            }
+        }
+    }else{
+        if(!snap.cast.length)return toast('先在生图页选择一个角色');
+        const actors=snap.cast.map(k=>A().projectCast?.[k]||d.characters[k]).filter(Boolean);
+        const k=actors.length===1?actors[0].key:await pick('给谁试穿',actors.map(c=>({v:c.key,t:c.name})));
+        if(!k)return;
+        const c=actors.find(x=>x.key===k);
+        for(const o of new Map([...(c.outfits||[]),...Object.values(d.outfits||{})].map(x=>[x.id,x])).values()){
+            if(isAccessory(o)||!o.tags?.length)continue;
+            options.push({label:o.name,override:{looks:{...snap.looks,[k]:{...snap.looks[k],outfitId:o.id,outfitMode:'fixed'}}}});
+        }
+    }
+    if(!options.length)return toast(styles?'画师库为空':'衣柜里没有带标签的服装');
+    const title=styles?'画师对比':'批量试穿';
+    $('#panelTitle').textContent=title+' 同一种子';
+    const fields=$('#panelFields'),done=$('#panelDone');
+    fields.innerHTML='<input id="cmpFind" class="line" placeholder="搜索">'+options.map((o,i)=>'<label class="checkC"><input type="checkbox" value="'+i+'">'+esc(o.label)+'</label>').join('');
+    const selected=()=>Array.from(fields.querySelectorAll('input:checked'),el=>options[+el.value]);
+    const update=()=>done.textContent='生成 '+selected().length+' 张';
+    fields.onchange=update;update();
+    $('#cmpFind').oninput=e=>fields.querySelectorAll('label').forEach(el=>el.hidden=!el.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase()));
+    done.onclick=async()=>{
+        const jobs=selected();
+        if(!jobs.length||jobs.length>100)return toast('请选择 1 到 100 项');
+        const posText=expandWild(snap.pos);
+        for(const j of jobs)j.posText=posText;
+        closeSheet();
+        if(!snap.free&&!await ask({title:'生成 '+jobs.length+' 张？',desc:'可能消耗 Anlas',ok:'生成'}))return;
+        startQueue('gen',title,jobs,{seedMode:'same',gap:2},snap);
+    };
+    openSheet('panel');fields.scrollTop=0;
+    $('#sh-panel').addEventListener('closed',()=>{fields.onchange=null;done.textContent='保存';},{once:true});
+}
 export async function initQueue() {
+    $('#tryStyles').onclick=()=>compareBatch(true);
+    $('#tryClothes').onclick=()=>compareBatch(false);
     try { Q = await db.kvGet('queue'); } catch { Q = null; }
     if (Q?.jobs) { for (const j of Q.jobs) if (j.st === 'run') j.st = 'wait'; } else Q = null;
     draw();
@@ -459,6 +527,7 @@ export async function initQueue() {
     $('#ppDone').onclick = () => { back(); if (window.__poolBack === 'fixed') { window.__poolBack = null; import('./gen2.js').then(m => m.openFixed('combo')); } else openBatchGen(); };
     $('#bgOpts').onclick = async e => {
         const b = e.target.closest('[data-o]'); if (!b) return; const k = b.dataset.o;
+        if(k==='rerollWild')bg.rerollWild=!bg.rerollWild;
         if (k === 'album') bg.album = !bg.album;
         if (k === 'seed') { const v = await pick('种子', [{ v: 'rand', t: '每张随机', ic: 'dice' }, { v: 'inc', t: '固定后每张加 1', ic: 'seed' }], bg.seedMode); if (v) bg.seedMode = v; openSheet('batchGen'); }
         if (k === 'gap') { const v = await pick('每张间隔', [0, 1, 3, 5, 10].map(s => ({ v: s, t: s + ' 秒', ic: 'clock' })), bg.gap); if (v != null) bg.gap = v; openSheet('batchGen'); }
@@ -481,11 +550,11 @@ export async function initQueue() {
         const w = e.target.closest('[data-w]'); if (w) { ba.weight = +w.dataset.w; drawBa(); return; }
         const tg = e.target.closest('[data-tg]'); if (tg) { ba[tg.dataset.tg] = !ba[tg.dataset.tg]; drawBa(); return; }
         const b = e.target.closest('[data-ba]'); if (!b) return;
-        if (b.dataset.ba === 'tpl') { const items = [...Object.entries(d.templates).map(([k, t]) => ({ v: 'tpl:' + k, t: t.name || ({ head: '头像', bust: '胸像', full: '立绘' }[k]) || k, ic: 'book' })), ...A().fixed.map(f => ({ v: 'fixed:' + f.id, t: '固定提示词 ' + f.n, ic: 'book' }))]; const sf = (await import('./gen2.js')).sceneFilter(); const cur = A().scene;
+        if (b.dataset.ba === 'tpl') { const items = [...Object.entries(d.templates).filter(([k,t])=>!Object.hasOwn(A().templateLinks||{},JSON.stringify([k,String(t.positive||'').trim(),String(t.negative||'').trim()]))).map(([k, t]) => ({ v: 'tpl:' + k, t: t.name || ({ head: '头像', bust: '胸像', full: '立绘' }[k]) || k, ic: 'book' })), ...A().fixed.map(f => ({ v: 'fixed:' + f.id, t: '固定提示词 ' + f.n, ic: 'book' }))]; const sf = (await import('./gen2.js')).sceneFilter(); const cur = A().scene;
             items.unshift({ v: 'srand:', t: `按固定提示词的标签随机换（${[sf.tab, ...sf.tags].join(' ')}，${sf.list.length} 条）`, ic: 'dice' });
             if (cur?.t) items.unshift({ v: 'scur:', t: '用现在这段固定提示词' + (cur.n ? '「' + cur.n + '」' : ''), ic: 'book' });
-            items.push({ v: 'own:', t: '自己写一段', ic: 'edit' }); const v = await pick('固定正面', items, ba.tpl.type + ':' + (ba.tpl.key || ba.tpl.id || ''));
-            if (v === 'scur:') ba.tpl = { type: 'scene', n: cur.n || '', text: cur.t, neg: cur.neg || '' };
+            items.unshift({v:'none:',t:'不加固定正面',ic:'x'});items.push({ v: 'own:', t: '自己写一段', ic: 'edit' }); const v = await pick('固定正面', items, ba.tpl.type + ':' + (ba.tpl.key || ba.tpl.id || ''));
+            if(v==='none:')ba.tpl={type:'none'};else if (v === 'scur:') ba.tpl = { type: 'scene', n: cur.n || '', text: cur.t, neg: cur.neg || '' };
             else if (v === 'srand:') { if (!sf.list.length) { toast('固定提示词库里选的标签下没有内容'); } else ba.tpl = { type: 'srand', label: [sf.tab, ...sf.tags].join(' '), list: sf.list.map(p => ({ n: p.n, t: p.t, neg: p.neg || '' })) }; }
             else if (v === 'own:') { const t = await ask({ title: '固定正面', ok: '用这段', input: ba.tpl.type === 'own' ? ba.tpl.text : '', placeholder: '1boy, upper body, simple background' }); if (t) ba.tpl = { type: 'own', text: t }; } else if (v) { const [type, k] = v.split(/:(.*)/); ba.tpl = type === 'tpl' ? { type, key: k } : { type, id: k }; } }
         if (b.dataset.ba === 'char') { const cs = Object.values(d.characters || {}); const v = await pick('角色', [{ v: '', t: '不要', ic: 'x' }, ...cs.map(c => ({ v: c.key, t: c.name, ic: 'user' }))], ba.char); if (v !== undefined) ba.char = v; }
@@ -493,7 +562,26 @@ export async function initQueue() {
         drawBa();
     };
     $('#baGo').onclick = startBa;
-    $('#baBody').addEventListener('change', e => { if (e.target.id === 'baNeg') ba.negExtra = e.target.value.trim(); });
+    longPress($('#baBody'),'[data-ba=tpl]',()=>{
+        const prev=ba.tpl;ba.tpl={type:'none'};drawBa();
+        toast('已移除本批正面',{action:'撤销',onAction:()=>{ba.tpl=prev;drawBa();}});
+    });
+    $('#baBody').addEventListener('input',e=>{
+        const el=e.target;
+        if(el.id==='baNeg')ba.negExtra=el.value.trim();
+        else if(el.matches('#baWeight,#baNumber')){
+            if(el.value&&el.validity.valid)ba[el.id==='baWeight'?'weight':'per']=+el.value;
+            const n=baList().length*ba.per;
+            $('#baGo').disabled=!n||[...$('#baBody').querySelectorAll('.batchNum')].some(x=>!x.value||!x.validity.valid);
+            $('#baGo').innerHTML=ico('play',20)+'开始出 '+n+' 张'+(G().free?'':' 会花 Anlas');
+        }else return;
+        storeBatchPrefs();
+    });
+    $('#baBody').addEventListener('change',e=>{
+        if(e.target.matches('.batchNum')&&(!e.target.validity.valid||!e.target.value)){
+            toast(e.target.id==='baNumber'?'请填 1 到 100 的整数':'权重范围 0.01 到 100');drawBa();
+        }
+    });
     // 通知点开回到进行中
     LN()?.addListener?.('localNotificationActionPerformed', a => {
         if (a?.actionId === 'pause' && Q) { Q.paused = true; persist(); draw(); toast('出完这张就停'); return; }

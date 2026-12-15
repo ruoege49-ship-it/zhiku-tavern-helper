@@ -132,6 +132,14 @@ export function analyze(p){
 export const palettePrompt=p=>analyze(p).tags.join(', ');
 export const strip=colors=>colors.filter(valid).slice(0,24).map(c=>`<i style="background:${c}"></i>`).join('');
 const library=()=>A().brush.palettes||=[];
+const tones=[
+    ['青瓷',['#F3F7F2','#CDDCD2','#8EBAAC','#518780','#214F50']],
+    ['晴空',['#EFF7FF','#BDDDF3','#7FB4E2','#4E82B6','#28456F']],
+    ['暮樱',['#FFF2F3','#F3D1D8','#DA939F','#A66079','#673A57']],
+    ['藤紫',['#F3F1FF','#D2C8EB','#ABA0D4','#7862AB','#493B72']],
+    ['夕照',['#FFF0E6','#FAC9AE','#F29874','#C75B45','#733C48']],
+    ['墨色',['#F4F6F5','#CCD2D0','#939B9E','#596369','#232B32']]
+].map(([name,colors])=>({name,colors}));
 const saved=()=>library().filter(p=>!p.picked&&(p.imported||!['画面','基本'].includes(p.name))&&p.colors?.some(valid));
 function choose(p){
     const {name,colors,weights,path}=p;
@@ -163,22 +171,24 @@ export function initPalette(){
 export function panel(onGrade){
     const el=$('#sh-colorRef');
     const draw=()=>{
-        const list=saved(),p=onGrade?null:G().palette;
+        const list=[...saved(),...tones],p=onGrade?null:G().palette;
         const matches=a=>a.name===p?.name&&a.colors.join()===p.colors.join();
         const supported=currentModel().includes('diffusion-4');
         el.innerHTML=`<div class="refTitle"><b>${onGrade?'AI 调色':'色调'}</b><label>＋ 导入<input id="genColors" hidden type="file" accept="image/*,.gpl,.txt,.json"></label></div>
         ${onGrade?'<p>点色卡用 AI 重绘，结果另存到历史，可能消耗点数。</p>':''}
+        ${!onGrade?`<div class="toneHead"><span>${p?esc(p.name):'跟随画面'}</span>${p?'<button id="toneClear">清除色调</button>':''}</div>`:''}
         ${list.length?`<div class="toneList">${list.map((a,i)=>`<button data-palette="${i}" aria-pressed="${matches(a)}">
             <span class="spectrum">${strip(a.colors)}</span><span>${esc(a.name)}</span><b>${matches(a)?'✓':''}</b></button>`).join('')}</div>`:'<p>导入色卡图片，自动识别色块。</p>'}
-        ${p?`<div class="toneDetails"><b>识别到 ${p.colors.length} 色</b><div class="spectrum">${strip(p.colors)}</div><div class="toneText">${palettePrompt(p)}</div>
-            <label>同时用色卡当 Vibe<input type="checkbox" role="switch" id="toneVibe" ${p.vibe?'checked':''} ${!p.path?'disabled':''}></label>
-            <p>${!p.path?'请重新导入色卡图片以启用 Vibe':!supported?'当前模型仅用标签，Vibe 支持 NAI 4 / 4.5':'强度 0.5　信息提取 0.15　首次编码可能扣点'}</p></div>`:''}
+        ${p?`<details class="toneDetails"><summary>查看色调提示词</summary><div class="toneText">${esc(palettePrompt(p))}</div>
+            ${p.path?`<label>同时用作氛围参考<input type="checkbox" id="toneVibe" ${p.vibe?'checked':''} ${supported?'':'disabled'}></label>
+            <p>${supported?'强度 0.5 提取 0.15 首次编码可能扣点':'氛围参考支持 NAI 4 / 4.5'}</p>`:''}</details>`:''}
         <button class="prim" id="schemeDone">${onGrade?'取消':'完成'}</button>`;
         const change=()=>{save({flush:true});renderGen();draw();};
-        if(p)$('#toneVibe').onchange=e=>{p.vibe=e.target.checked;change();};
+        if($('#toneVibe'))$('#toneVibe').onchange=e=>{p.vibe=e.target.checked;change();};
         el.onclick=e=>{
             const b=e.target.closest('button');if(!b)return;
             if(b.id==='schemeDone')return closeSheet();
+            if(b.id==='toneClear'){delete G().palette;change();return;}
             const a=list[b.dataset.palette];if(!a)return;
             if(onGrade){closeSheet();return onGrade(a);}
             if(matches(a))delete G().palette;else choose(a);

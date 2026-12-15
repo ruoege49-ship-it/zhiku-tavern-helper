@@ -1,11 +1,12 @@
 // 画师库：画师串 / 单个画师 / 收藏，两列瀑布流；新建、编辑、随机一串、长按多选组成画师串、例图
-import { $, $$, esc, D, A, save, toast, errText, onPage, onTab, push, back, tab, ask, menu, pick, longPress, M, db } from './ui.js';
+import { $, $$, esc, D, A, save, toast, errText, onPage, onTab, openSheet,closeSheet,push, back, tab, ask, menu, pick, longPress, M, db } from './ui.js';
 import * as N from './lib/nai.js';
-import { renderGen } from './app.js';
+import { renderGen,applyParamSet } from './app.js';
 import { ico, row } from './kit.js';
 import { isBlocked, blockSheet, unblock, artistSkip, trashPut, trashRestore, recordVersion, shareSheet, checkClipboardCode } from './extra.js';
 import { openBatchArt } from './queue.js';
 
+let filterTag='';
 let kind = 'str', q = '', shown = 0, list = [], hA = 0, hB = 0, obs = null, gen = 0, loading = false;
 const sel = new Set(); let selecting = false,deleting=false;
 let covers;
@@ -41,7 +42,13 @@ function watchCovers(){
 }
 
 export function setActive(ref, { quiet = false } = {}) {
-    const d = D(); if (!ref || !d.active || !M.sameRef(ref,d.active)) delete A().gen.model; d.active = ref; if (ref) M.touchRecent(d, ref); save(); renderGen();
+    const d = D(); if (!ref || !d.active || !M.sameRef(ref,d.active)) delete A().gen.model; d.active = ref;
+    if(ref?.type==='group'){
+        const g=d.groups[ref.id],p=A().paramSets.find(p=>p.id===g?.paramId);
+        if(p)applyParamSet(p);
+        if(g?.model)A().gen.model=g.model;
+    }
+    if (ref) M.touchRecent(d, ref); save(); renderGen();
     $$('#lib .art').forEach(b => b.classList.toggle('cur', !!ref && b.dataset.t === ref.type && b.dataset.id === ref.id));
     if (!quiet && ref) toast('已换成 ' + M.ticketName(d, ref));
 }
@@ -53,6 +60,7 @@ function itemsFor() {
     if (kind === 'one') out = Object.values(d.artists).map(a => ({ type: 'artist', id: a.id, it: a })).sort((x, y) => x.it.tag.localeCompare(y.it.tag));
     else if (kind === 'fav') out = [...Object.values(d.groups).filter(g => g.fav).map(g => ({ type: 'group', id: g.id, it: g })), ...Object.values(d.artists).filter(a => a.fav).map(a => ({ type: 'artist', id: a.id, it: a }))];
     else out = Object.values(d.groups).map(g => ({ type: 'group', id: g.id, it: g })).sort((x, y) => (y.it.usedAt || y.it.createdAt || 0) - (x.it.usedAt || x.it.createdAt || 0));
+    if(filterTag)out=out.filter(x=>x.it.collections?.includes(filterTag));
     return ql ? out.filter(x => hay(x, x.it).includes(ql)) : out;
 }
 function counts() {
@@ -62,9 +70,12 @@ function counts() {
     a.textContent = `画师串 ${Object.keys(d.groups).length}`; b.textContent = `单个画师 ${Object.keys(d.artists).length}`; c.textContent = `收藏 ${fav}`;
 }
 export function renderLib() {
+    const tags=Object.values(D().collections||{});
+    if(!tags.some(c=>c.id===filterTag))filterTag='';
+    $('#tagFilters').innerHTML=[{id:'',name:'全部'},...tags].map(c=>'<button data-tag="'+esc(c.id)+'" class="'+(filterTag===c.id?'on':'')+'">'+esc(c.name)+'</button>').join('')+'<button id="addTag">＋ 标签</button>';
     covers?.disconnect();counts(); list = itemsFor(); shown = 0; hA = hB = 0; gen++; loading = false;
     $('#colA').innerHTML = ''; $('#colB').innerHTML = '';
-    $('#libMore').textContent = list.length ? '' : (q ? '没找到「' + q + '」' : kind === 'fav' ? '长按画师串可以收藏' : '画师库还是空的，点右上角 + 新建，或者到设置 → 数据导入');
+    $('#libMore').textContent = list.length ? '' : (q ? '没找到「' + q + '」' : kind === 'fav' ? '在画师串的更多菜单里收藏' : '画师库还是空的，点右上角 + 新建，或者到设置 → 数据导入');
     more();
 }
 async function more() {
@@ -86,7 +97,7 @@ async function more() {
         const sub = x.type === 'group' ? [`${x.it.members.length} 位`, x.it.model ? modelShort(x.it.model) : '', x.it.note || ''].filter(Boolean).join('　') : [x.it.note || '', x.it.images.length ? x.it.images.length + ' 张例图' : ''].filter(Boolean).join('　');
         const sources=cov?[...new Set([cov.path,...x.it.images.filter(i=>!i.nsfw).map(i=>i.path)].filter(db.canResolve))]:[];
         const ph=sources.length?`<span class="ph" style="aspect-ratio:${(1/ratio).toFixed(4)}"><img draggable="false" data-sources="${esc(JSON.stringify(sources))}" ${t?.url?'src="'+esc(t.url)+'"'+(t.w?' data-preview="1"':''):''} alt="" loading="lazy"></span>`:'';
-        const html = `<div class="artWrap"><button title="单击使用，双击编辑" class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${s ? '<span class="tick">✓</span>' : ''}${isBlocked(r) ? `<span class="banb" aria-label="拉黑了">${ico('ban', 18)}</span>` : ''}<b>${esc(nameOf(d, r))}</b><small>${esc(sub)}</small></button>${x.type==='group'?'<button class="quickDel" aria-label="删除画师串">'+ico('trash',18)+'</button>':''}</div>`;
+        const html = `<div class="artWrap"><button title="${x.type==='artist'?'查看画师':'单击使用，双击编辑'}" class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${s ? '<span class="tick">✓</span>' : ''}${isBlocked(r) ? `<span class="banb" aria-label="拉黑了">${ico('ban', 18)}</span>` : ''}<b>${esc(nameOf(d, r))}</b>${sub?'<small>'+esc(sub)+'</small>':''}${x.it.collections?.length?'<small class="artTags">'+esc(x.it.collections.map(k=>d.collections[k]?.name).filter(Boolean).join(' '))+'</small>':''}</button>${x.type==='group'?'<button class="artMenu" aria-label="画师串操作">'+ico('more',18)+'</button><button class="quickDel" aria-label="删除画师串">'+ico('trash',18)+'</button>':''}</div>`;
         const h = (sources.length?ratio * 170:0) + 64 + Math.ceil(nameOf(d, r).length / 9) * 20;
         if (hA <= hB) { A += html; hA += h; } else { B += html; hB += h; }
     }
@@ -99,7 +110,8 @@ const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI 
 
 function selUi() { $('#lib').classList.toggle('picking',selecting);
     $('#lib').classList.toggle('deleting',deleting);
-    $('#batchDelete').textContent=deleting?'取消':'批量删除';
+    $('#batchDelete').setAttribute('aria-label',deleting?'取消批量删除':'批量删除');
+    $('#batchDelete').innerHTML=deleting?ico('x',22):'<svg class="i" width="22" height="22" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m9 9 6 6m0-6-6 6"/></svg>';
     $('#deleteBar').hidden=!deleting;
     $('#delCount').textContent='已选 '+sel.size;
     $('#delAll').textContent=list.length&&sel.size===list.length?'全不选':'全选';
@@ -108,7 +120,51 @@ function selUi() { $('#lib').classList.toggle('picking',selecting);
 function toggleSel(b, on) { const k = b.dataset.t + ':' + b.dataset.id; if (on ?? !sel.has(k)) sel.add(k); else sel.delete(k); const has = sel.has(k); b.classList.toggle('sel', has); b.querySelector('.tick')?.remove(); if (has) b.insertAdjacentHTML('afterbegin', '<span class="tick">✓</span>'); selUi(); }
 function endSel() { deleting=false;selecting = false; sel.clear(); $$('#lib .art.sel').forEach(b => { b.classList.remove('sel'); b.querySelector('.tick')?.remove(); }); selUi(); }
 
+function newTag(name){
+    const d=D(),n=name?.trim().replace(/^#/,'').trim();
+    if(!n)return;
+    const old=Object.values(d.collections).find(c=>c.name===n);if(old)return old.id;
+    const id=M.uid('c_');d.collections[id]={id,name:n,createdAt:Date.now()};return id;
+}
+async function editTag(id){
+    const d=D(),c=d.collections[id];if(!c)return;
+    const op=await menu(c.name,[{t:'改名'},{t:'删除标签',danger:true}]);
+    if(op===0){
+        const name=await ask({title:'标签名称',input:c.name,ok:'保存'});if(!name)return;
+        if(Object.values(d.collections).some(x=>x!==c&&x.name===name))return toast('已有同名标签');
+        c.name=name;
+    }else if(op===1&&await ask({title:'删除「'+c.name+'」？',desc:'画师和画师串会保留',danger:true,ok:'删除'})){
+        for(const it of [...Object.values(d.groups),...Object.values(d.artists)])it.collections=(it.collections||[]).filter(k=>k!==id);
+        delete d.collections[id];
+    }else return;
+    save({flush:true});endSel();renderLib();
+}
+function editTags(r){
+    const d=D(),t=M.resolveTicket(d,r);if(!t)return;
+    const fields=$('#panelFields'),done=$('#panelDone');
+    $('#panelTitle').textContent='编辑标签';
+    fields.innerHTML='<input class="line" id="newTagName" placeholder="新标签，多项用逗号分隔">'+Object.values(d.collections).map(c=>'<label class="checkC"><input type="checkbox" value="'+esc(c.id)+'" '+(t.item.collections?.includes(c.id)?'checked':'')+'>'+esc(c.name)+'</label>').join('');
+    done.textContent='保存';
+    done.onclick=()=>{
+        const keys=[...fields.querySelectorAll('input:checked')].map(el=>el.value);
+        t.item.collections=[...new Set([...keys,...$('#newTagName').value.split(/[,，]/).map(newTag).filter(Boolean)])];
+        closeSheet();save({flush:true});renderLib();
+        if($('#aeTags'))$('#aeTags').textContent=tagTitle(t.item);
+    };
+    openSheet('panel');fields.scrollTop=0;
+}
+const tagTitle=it=>'标签　'+((it.collections||[]).map(k=>D().collections[k]?.name).filter(Boolean).join('、')||'添加');
 export function initLib() {
+    selUi();
+    $('#tagFilters').onclick=async e=>{
+        const b=e.target.closest('button');if(!b)return;
+        if(b.id==='addTag'){
+            const id=newTag(await ask({title:'新建标签',input:'',ok:'添加'}));if(!id)return;
+            save();renderLib();return;
+        }
+        filterTag=b.dataset.tag;endSel();renderLib();$('#libScroll').scrollTop=0;
+    };
+    longPress($('#tagFilters'),'[data-tag]',(_,b)=>editTag(b.dataset.tag));
     $('#batchDelete').onclick=()=>{
         if(deleting)return endSel();
         deleting=selecting=true;selUi();
@@ -156,14 +212,17 @@ export function initLib() {
         }
     });
     cols.addEventListener('click', e => {
+        const more=e.target.closest('.artMenu');
+        if(more&&!selecting){groupMenu({type:'group',id:more.parentNode.querySelector('.art').dataset.id});return;}
         const del=e.target.closest('.quickDel');
         if(del&&!selecting){
-            const id=del.previousElementSibling.dataset.id;
+            const id=del.parentNode.querySelector('.art').dataset.id;
             delTicket({type:'group',id});return;
         }
         const b = e.target.closest('.art'); if (!b) return;
         const r = { type: b.dataset.t, id: b.dataset.id };
         if (selecting) { if (deleting||r.type === 'artist') toggleSel(b); return; }
+        if(r.type==='artist'){cancelTap();push('artEdit',r);return;}
         if(pendingTap?.card===b){
             cancelTap();push('artEdit',r);return;
         }
@@ -177,7 +236,7 @@ export function initLib() {
     longPress(cols, '.art', (e, b) => {
         cancelTap();if(deleting){toggleSel(b);return;}
         if (b.dataset.t === 'artist') { selecting = true; toggleSel(b, true); sweep = { on: true }; try { cols.setPointerCapture(e.pointerId); } catch { } return; }
-        groupMenu({ type: b.dataset.t, id: b.dataset.id });
+        editTags({type:b.dataset.t,id:b.dataset.id});
     });
     cols.addEventListener('pointermove', e => { if (!sweep) return; const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.art[data-t=artist]'); if (el && !sel.has('artist:' + el.dataset.id)) toggleSel(el, true); });
     const stop = () => { sweep = null; }; cols.addEventListener('pointerup', stop); cols.addEventListener('pointercancel', stop);
@@ -201,17 +260,21 @@ export function initLib() {
         const r = M.createFromString(d, { name, text: tags.join(', '), forceGroup: true }); if (r?.type === 'group') d.groups[r.id].name = name;
         endSel(); setActive(r, { quiet: true }); save(); kind = 'str'; $$('#libTabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'str')); renderLib(); toast('已保存，正在用');
     };
-    $('#rnd').onclick = () => {
-        const d = D(); let pool = (kind === 'one' || q ? list.filter(x => x.type === 'artist').map(x => x.it) : Object.values(d.artists));
-        if (kind === 'fav') pool = list.flatMap(x => x.type === 'artist' ? [x.it] : x.it.members.map(m => d.artists[m.artistId]).filter(Boolean));
-        pool = pool.filter(a => !artistSkip(a.tag, 'rnd'));
-        if (pool.length < 2) { toast('画师太少了，先导入或新建几位'); return; }
-        const n = Math.min(pool.length, 4 + Math.floor(Math.random() * 3));
-        const pick = [...pool].sort(() => Math.random() - .5).slice(0, n).map(a => a.tag);
-        const short = pick.map(t => t.replace(/^artist:/, ''));
-        const r = M.createFromString(d, { name: '随机 ' + short.slice(0, 2).join(' + '), text: pick.join(', '), note: '随机抽的', forceGroup: true });
-        if (r?.type === 'group') d.groups[r.id].name = '随机 ' + short.slice(0, 2).join(' + ');
-        setActive(r, { quiet: true }); save(); if (kind === 'str') renderLib(); else counts(); toast('抽到 ' + short.join('、'));
+    $('#rnd').onclick=async()=>{
+        const d=D(),key=await pick('从哪个标签抽画师？',[{v:'',t:'全部画师'},...Object.values(d.collections).map(c=>({v:c.id,t:c.name}))],filterTag);
+        if(key==null)return;
+        const pool=M.tagPool(d,key?[key]:[]).filter(a=>!artistSkip(a.tag,'rnd'));
+        if(pool.length<2)return toast('这个范围至少需要两位画师');
+        while(true){
+            const a=[...pool];
+            for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+            const tags=a.slice(0,4+Math.floor(Math.random()*3)).map(x=>x.tag);
+            const action=await pick('预览 '+(d.collections[key]?.name||'全部画师'),[{v:'use',t:'保存并使用',ic:'check',sub:tags.join('，')},{v:'again',t:'再抽一次',ic:'dice'},{v:'cancel',t:'取消',ic:'x'}]);
+            if(action==='again')continue;
+            if(action!=='use')return;
+            const r=M.createFromString(d,{name:tags.slice(0,2).join(' + '),text:tags.join(', '),forceGroup:true,collections:key?[key]:[]});
+            setActive(r);renderLib();return;
+        }
     };
     $('#libNew').onclick = () => push('artEdit', null);
     initEdit();
@@ -270,9 +333,22 @@ function initEdit() {
         $('#aeForm').innerHTML = `
           ${r?.type === 'artist' ? `<div class="fld"><span class="lab">画师</span><div class="line ctr">${esc(it.tag)}</div></div>` : `<div class="fld"><label for="aeName">名字</label><input id="aeName" class="line" value="${esc(it.name || '')}" placeholder="不填就用前两位画师的名字"></div>
           <div class="fld"><label for="aeStr">画师串</label><textarea id="aeStr" class="line" rows="5" placeholder="artist:xxx, 1.2::artist:yyy::">${esc(r ? M.ticketString(d, r) : '')}</textarea></div>
-          <div class="fld"><label for="aeNeg">负面</label><textarea id="aeNeg" class="line" rows="2" placeholder="这串专用的负面，可以不写">${esc(it.neg || '')}</textarea></div>`}
+          <div class="fld"><label for="aeNeg">默认负面</label><textarea id="aeNeg" class="line" rows="2" placeholder="这串专用的负面，可以不写">${esc(it.neg || '')}</textarea></div>`}
           <div class="fld"><label for="aeNote">备注</label><input id="aeNote" class="line" value="${esc(it.note || '')}" placeholder="比如适合什么题材"></div>
           ${r?.type === 'artist' ? '' : `<div class="list flat">${row({ ic: 'model', t: '绑定模型', v: esc(it.model ? modelShort(it.model) : '跟着设置'), attrs: ' id="aeModel"' })}</div>`}`;
+        const form=$('#aeForm');
+        if(r){
+            const tags=document.createElement('button');tags.className='act';tags.id='aeTags';tags.textContent=tagTitle(it);
+            tags.onclick=()=>editTags(r);form.append(tags);
+        }
+        form.dataset.param=it.paramId||'';
+        if(r?.type!=='artist'){
+            const binding=document.createElement('button');binding.id='aeBinding';binding.className='act';
+            const label=()=>binding.textContent='绑定参数　'+(A().paramSets.find(x=>x.id===form.dataset.param)?.name||'跟随生图页');
+            binding.onclick=async()=>{const id=await pick('绑定参数方案',[{v:'',t:'跟随生图页'},...A().paramSets.map(x=>({v:x.id,t:x.name,sub:x.gen.steps+' 步'}))],form.dataset.param);
+                if(id!=null){form.dataset.param=id;label();}
+            };label();form.append(binding);
+        }
         $('#aeForm').dataset.model = it.model || '';
         $('#aeModel')?.addEventListener('click', async () => { const v = await pick('绑定模型', [{ v: '', t: '跟着设置', ic: 'sliders' }, ...N.MODELS.map(([v, t]) => ({ v, t, ic: 'model' }))], $('#aeForm').dataset.model); if (v === undefined) return; $('#aeForm').dataset.model = v; $('#aeModel .v').textContent = v ? modelShort(v) : '跟着设置'; });
         drawImgs();
@@ -287,14 +363,18 @@ function initEdit() {
         let r = editing;
         if (r) { const oldT = M.ticketString(d, r), oldN = d.groups[r.id]?.neg || ''; M.overwriteGroup(d, r, text, neg); const g = d.groups[r.id]; if (g) { g.name = name; g.note = note; recordVersion(r.id, oldT, oldN, M.ticketString(d, r), neg); } }
         else { r = M.createFromString(d, { name, text, note, neg, forceGroup: true }); if (r?.type === 'group') { d.groups[r.id].name = name; recordVersion(r.id, null, '', M.ticketString(d, r), neg); } }
-        const g = r?.type === 'group' && d.groups[r.id]; if (g) { if ($('#aeForm').dataset.model) g.model = $('#aeForm').dataset.model; else delete g.model; }
-        save(); back(); renderLib(); renderGen(); if (!editing && r) setActive(r, { quiet: true }); toast('已保存');
+        const g = r?.type === 'group' && d.groups[r.id]; if (g) { g.paramId=$('#aeForm').dataset.param;if(M.sameRef(r,d.active)){
+            delete A().gen.model;
+            applyParamSet(A().paramSets.find(x=>x.id===g.paramId));
+            if($('#aeForm').dataset.model)A().gen.model=$('#aeForm').dataset.model;
+        }if ($('#aeForm').dataset.model) g.model = $('#aeForm').dataset.model; else delete g.model; }
+        if(g&&M.sameRef(r,d.active)&&g.model)A().gen.model=g.model;save(); back(); renderLib(); renderGen(); if (!editing && r) setActive(r, { quiet: true }); toast('已保存');
     };
 }
 async function drawImgs() {
     const box = $('#aeImgs'); const item = editing && M.resolveTicket(D(), editing)?.item;
     if (!item) { box.innerHTML = ''; return; }
-    box.innerHTML = `<div class="sec"><h2>例图 ${item.images.length || ''}</h2><label class="act">${ico('plus', 16)}从相册加<input type="file" id="aeAdd" accept="image/*" multiple hidden></label></div>` + (item.images.length ? `<div class="imgs">${item.images.map(i => `<button data-p="${esc(i.path)}" aria-label="例图"></button>`).join('')}</div>` : '<p class="ctr sub">还没有例图，长按画师串可以出一张</p>');
+    box.innerHTML = `<div class="sec"><h2>例图 ${item.images.length || ''}</h2><label class="act">${ico('plus', 16)}从相册加<input type="file" id="aeAdd" accept="image/*" multiple hidden></label></div>` + (item.images.length ? `<div class="imgs">${item.images.map(i => `<button data-p="${esc(i.path)}" aria-label="例图"></button>`).join('')}</div>` : '<p class="ctr sub">暂无例图</p>');
     $('#aeAdd').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) { try { const im = await db.putImage(f); item.images.push({ id: M.uid('i'), path: im.path, nsfw: false, template: '', createdAt: Date.now() }); } catch (er) { toast(errText(er)); } } save(); drawImgs(); renderLib(); toast(`已加 ${fs.length} 张`); };
     const title=box.querySelector('h2');
     for(const b of box.querySelectorAll('[data-p]')){

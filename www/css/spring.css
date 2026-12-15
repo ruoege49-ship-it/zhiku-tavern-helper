@@ -1,0 +1,213 @@
+/* 春来参考的磨砂材质，保持中性底色 */
+:root{
+ --bg:#f4f5f7;--card:#fff;--ink:#22252a;--sub:#5e6670;--tag:#394049;--line:#e2e5e9;--soft:#c9cfd6;--btn:#292e35;--btnInk:#fff;--ph:#e8ebef;--hint:#707780;--ok:#376955;--shade:rgba(24,28,36,.25);
+ --sh1:0 1px 4px #15203508;--sh2:0 2px 8px #1520350b;--sh3:0 8px 24px #15203514;
+ --accent:#324457;--tint:#e4eaf0;--serif:'Source Han Serif SC','Source Han Sans CN',serif;
+ --ui:'Source Han Sans CN','PingFang SC','HarmonyOS Sans SC',system-ui,sans-serif;
+ --frost:rgba(255,255,255,.78);--frost-input:rgba(255,255,255,.82);--blur:12px;
+ --r-action:6px;--r-field:12px;--r-panel:16px;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14161a;--card:#202329;--ink:#f1f2f4;--sub:#b3b9c1;--tag:#d7dce2;--line:#32363d;--soft:#444a54;--btn:#e3e8ee;--btnInk:#181c22;--ph:#292d34;--hint:#9ea6b1;--ok:#a4cabb;--shade:rgba(3,5,9,.5);--accent:#d4dfed;--tint:#343e4c;--knob:#eff1f5;--frost:rgba(31,34,41,.78);--frost-input:rgba(31,34,41,.82);--sh1:none;--sh2:none;--sh3:none;}}
+:root[data-theme=dark]{--bg:#14161a;--card:#202329;--ink:#f1f2f4;--sub:#b3b9c1;--tag:#d7dce2;--line:#32363d;--soft:#444a54;--btn:#e3e8ee;--btnInk:#181c22;--ph:#292d34;--hint:#9ea6b1;--ok:#a4cabb;--shade:rgba(3,5,9,.5);--accent:#d4dfed;--tint:#343e4c;--knob:#eff1f5;--frost:rgba(31,34,41,.78);--frost-input:rgba(31,34,41,.82);--sh1:none;--sh2:none;--sh3:none;}
+@media(max-width:760px){:root{--blur:9px}}
+#phone{font-weight:400;letter-spacing:.01em}
+#phone :is(.ttl,.ttl0,.sheet h2,#panelTitle,.refTitle b,#sh-vibeQuick header b,#sh-quickWear header b){font-family:var(--ui);font-size:18px;font-weight:500;letter-spacing:0}
+#phone :is(button,input,textarea){letter-spacing:inherit}
+#phone :is(.srow,.line,.act,.tb,.pick){font-size:15px}
+#phone :is(.srow,.pick){min-height:52px}
+#phone :is(.srow,.pick) .sub,#phone .sub.sm{font-size:14px;line-height:1.5}
+#phone #tabs button{font-size:13px;gap:4px;font-weight:400;color:var(--sub)}
+#phone #tabs button.on,#phone #tabs button[aria-selected=true]{color:var(--accent);font-weight:600}
+#phone #tabs button svg{width:22px;height:22px}
+#phone :is(#pos,#storyDraft){font-size:16px;line-height:1.65}
+#phone #photoActions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:2px 8px}
+#phone #photoActions button{font-size:14px;font-weight:450;gap:8px}
+#phone #fitCurrent svg{width:22px;height:22px}
+#phone #gen .ents4 .ent .et{font-size:14px;line-height:20px}
+#phone #gen .ents4 .ent{gap:4px;min-height:56px;border-radius:12px}
+#phone #gen .castWear button{background:var(--bg);padding:0 8px;gap:8px;border-radius:12px;height:44px}
+#phone #gen .castWear{gap:8px}
+#phone #goTxt{font-size:17px;font-weight:550}
+#phone #promptArea{border-radius:12px}
+#phone #genPalette .spectrum{width:32px;height:20px;border-radius:6px}
+#phone #sh-colorRef,#phone #sh-vibeQuick{padding:12px 16px calc(16px + env(safe-area-inset-bottom));background:var(--card);overflow:auto;gap:12px;max-height:80dvh}
+#sh-vibeQuick>*{flex:none}
+#sh-vibeQuick header,.vibeActions,#sh-vibeQuick h3,.toneHead,.vManage{display:flex;align-items:center;justify-content:space-between;min-height:44px;gap:8px}
+#sh-vibeQuick header{position:sticky;top:-12px;background:var(--card);z-index:2;padding-block:8px}
+#sh-vibeQuick :is(header button,h3 button,.vibeActions button),#toneClear,#sh-colorRef .refTitle label{color:var(--accent);font-size:15px;min-height:44px;display:flex;align-items:center;font-weight:500}
+#sh-vibeQuick h3{margin:0;font-size:16px;font-weight:550}
+.vibeActions label,.vManage{display:flex;align-items:center;justify-content:center;gap:6px;padding:12px;border-radius:12px;background:var(--bg);color:var(--accent);flex:1}
+#sh-vibeQuick .vManage{flex:none;width:100%;background:none;font-size:14px;color:var(--sub)}
+.quickRefs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:12px}
+.quickRefs button{display:grid;position:relative;gap:6px}
+.quickRefs i{display:grid;place-items:center;border-radius:14px;aspect-ratio:1;background:var(--ph) center/cover}
+.quickRefs span,.wearerRow small,.wearerRow b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px}
+.quickRefs [aria-pressed=true] i{box-shadow:0 0 0 2px var(--accent)}
+.quickRefs button>svg{position:absolute;top:6px;right:6px;background:var(--btn);color:var(--btnInk);border-radius:50%;padding:3px;width:24px;height:24px}
+#phone #sh-colorRef .toneList{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0;background:none;overflow:auto;flex:1 1 auto;min-height:128px}
+#phone .toneList button{grid-template-columns:1fr auto;grid-template-rows:auto auto;gap:8px;border-radius:14px;padding:8px 8px 10px;background:var(--bg);line-height:1.35;font-size:15px;min-height:92px}
+#phone .toneList button[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 2px var(--accent)}
+#phone .toneList .spectrum{grid-column:1/-1;height:44px;border-radius:8px}
+#phone .toneDetails{padding:10px 12px;background:var(--bg);font-size:14px}
+#phone .toneHead{font-size:15px;min-height:32px}
+#phone #toneClear{min-height:36px}
+#phone #sh-colorRef .prim{min-height:48px}
+#phone #draw #toolRow{display:flex;flex:none;align-items:center;padding:4px 12px 8px;gap:4px;background:var(--card)}
+#phone #draw #toolRow #tools{display:contents}
+#phone #draw #toolRow button{display:flex;flex:1;align-items:center;justify-content:center;flex-direction:column;gap:4px;font-size:14px;line-height:20px;height:56px;border-radius:12px;background:none;color:var(--sub);padding:0}
+#phone #draw #toolRow button.chosen{color:var(--accent);background:var(--tint)}
+#phone #draw #toolRow :is(svg,i){width:20px;height:20px}
+#phone #draw #brush{padding:8px 16px calc(8px + env(safe-area-inset-bottom));background:var(--card)}
+#phone #draw #sizes{display:grid;grid-template-columns:1fr;margin:0;gap:0}
+
+#phone #draw #sizes input{width:100%;margin:0;accent-color:var(--btn);height:36px}
+#sizes output{text-align:right;font-variant-numeric:tabular-nums;color:var(--accent)}
+#phone #mini{margin:4px 0;padding:12px;background:var(--bg);border-radius:12px}
+#phone .char-segrow{padding:4px 16px 12px;gap:12px;flex:none}
+#phone #charTabs{flex:1;display:flex;gap:4px;border-radius:16px;outline:1px solid var(--soft);outline-offset:-1px;background:var(--card);padding:4px}
+#phone #charTabs button{display:grid;place-items:center;flex:1;font-size:16px;line-height:24px;height:40px;border-radius:12px;font-weight:450}
+#phone #charTabs button.on:after{display:none}
+#phone #charTabs button.on{color:var(--btnInk);background:var(--btn);font-weight:500}
+#phone #wardrobeFilters{display:flex;align-items:center;flex:none;margin:0;width:100%;gap:4px;padding:0 16px 12px}
+#phone #wardrobeFilters button{flex:1;width:auto;height:40px;font-size:14px;line-height:20px;border-radius:20px;text-align:center;justify-content:center}
+#phone #wardrobeFilters button:last-child{flex:1.4}
+#phone #wardrobeFilters button.on{background:var(--tint);color:var(--accent);font-weight:500}
+#phone .char-list.as-wardrobe{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(136px,44%),1fr));gap:12px;align-items:start;column-count:auto}
+#phone .char-list.as-wardrobe .empty{grid-column:1/-1}
+#phone .wardrobe-tile{background:var(--card);border-radius:16px;overflow:hidden;margin:0}
+#phone .wardrobe-photo{flex-direction:column;gap:8px;aspect-ratio:4/5;border-radius:16px 16px 0 0;background-size:contain;font-size:14px}
+#phone .wardrobe-photo span{padding:10px}
+#phone .wardrobe-copy{display:grid;padding:10px 12px;gap:4px}
+#phone .wardrobe-copy b{font-size:15px;font-weight:500}
+#phone .wardrobe-copy small{font-size:14px;color:var(--sub)}
+#phone #outfitDetail .outfit-image{height:clamp(160px,30dvh,360px);width:calc(100% - 32px);background-size:contain;background-repeat:no-repeat;background-position:center;border-radius:16px}
+#phone .wearerRow{width:100%;display:flex;align-items:center;gap:12px;padding:12px 16px;text-align:left}
+#phone #outfitWearers .wearerRow i{display:grid;place-items:center;flex:none;width:44px;height:44px;background:var(--ph) center/cover;border-radius:50%;font-style:normal}
+.wearerRow span{flex:1;display:grid;gap:4px}
+.wearerRow small{color:var(--sub)}
+.wearerRow strong{padding:10px 14px;border-radius:12px;color:var(--accent);background:var(--tint);font-size:14px;font-weight:500}
+.wearerRow[aria-pressed=true] strong{color:var(--sub);background:var(--bg)}
+
+#phone #wardrobeFilters button{display:flex;align-items:center}
+#phone .wardrobe-photo:not(.has-image){background:var(--ph);aspect-ratio:4/5}
+#phone .wardrobe-photo:not(.has-image) span{padding:0}
+#phone .wardrobe-photo:not(.has-image) svg{color:var(--accent)}
+#phone .wearerRow strong{white-space:nowrap}
+#phone #outfitWearers .wearerRow i{color:var(--accent)}
+#phone #outfitWearers .wearerRow i.has-image{color:transparent}
+#phone #outfitDetail #outfitKind button{font-size:15px}
+#phone #sh-vibeQuick .vModel{background:var(--bg);padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:12px;font-size:14px;line-height:1.5;text-align:left;color:var(--sub)}
+.vModel strong{white-space:nowrap;color:var(--accent);font-weight:500}
+#phone #sh-vibeQuick .vManage{font-size:15px}
+#phone #sh-quickWear .wearChoices i{background-size:contain;background-repeat:no-repeat;background-position:center}
+#phone #sh-quickWear .wearChoices i:not(.has-image){display:grid;place-items:center;color:var(--sub)}
+#phone #sh-quickWear .wearPeople i{background-size:cover}
+#phone .char-list.as-grid{padding-top:0}
+#phone #gen .castWear button{font-weight:450}
+#phone #gen #hero{background-color:var(--ph)}
+#phone #gen .ent .ei{color:var(--accent)}
+#phone #draw #toolRow button svg{flex:none}
+#phone #draw #sizes #sizeValue{min-height:44px;text-align:right;color:var(--accent);font-size:14px}
+#phone #sizes :is(label,.sizeLine){display:grid;grid-template-columns:68px minmax(0,1fr) 58px;gap:10px;align-items:center;min-height:44px;font-size:14px}
+#phone #sizes .sizeLine label{display:flex}
+#phone .char-list .char-tile-copy{line-height:1.55}
+#phone .char-list .char-tile-copy b{font-size:15px;font-weight:500}
+#phone #wardrobeFilters button.on{background:var(--tint)}
+
+#phone #charList.as-wardrobe:not(:has(.has-image)) .wardrobe-photo{aspect-ratio:4/3}
+#phone #charList.as-wardrobe:has([data-image]:not([data-image=""])) .wardrobe-photo{aspect-ratio:4/5}
+#phone #wardrobeFilters button:last-child{white-space:nowrap}
+#phone .wardrobe-copy :is(b,small){text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#phone #char .char-top .search{flex:1}
+#phone #char .char-top{gap:8px}
+#phone #char .char-top input{font-size:14px}
+#phone #outfitWearers .wearerRow{background:var(--card)}
+#phone #outfitWearers .wearerRow+ .wearerRow{border-top:1px solid var(--line)}
+
+@media(max-width:350px){
+ #phone #draw #projects svg{display:none}
+ #phone #draw #projects{flex:none;width:36px;font-size:16px}
+ #phone #draw .top{padding-inline:6px;gap:2px}
+ #phone #draw #dwUse{margin-left:auto}
+ #phone #gen .castWear button{padding:0 6px;gap:4px;font-size:14px}
+ #phone #gen .castWear{grid-template-columns:36% 1fr}
+}
+/* 磨砂只在内容上方的浮层和工具栏绘制，避免多次模糊。 */
+#phone #gen>.top{position:relative;z-index:4;background:var(--bg);height:56px}
+#phone #gen .gen-scroll{margin-top:-56px;padding-top:56px;scroll-padding-top:56px}
+#phone .sheet{border-radius:var(--r-panel) var(--r-panel) 0 0}
+#phone #sh-vibeQuick header{background:var(--card)}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ #phone #gen>.top,#phone .sheet.on,#phone #models:not([hidden]){
+    background:var(--frost);-webkit-backdrop-filter:blur(var(--blur)) saturate(108%);backdrop-filter:blur(var(--blur)) saturate(108%)
+ }
+ #phone #sh-vibeQuick header{background:var(--frost-input)}
+ #phone .sheet.on{box-shadow:inset 0 1px 0 var(--line)}
+}
+@media(prefers-reduced-transparency:reduce){
+ #phone #gen>.top,#phone .sheet.on,#phone #models:not([hidden]){background:var(--card);backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+#phone :is(.top .ttl,.sheet h2,.refTitle b,#panelTitle,#sh-quickWear header b,#sh-vibeQuick header b){font:500 18px/1.5 var(--ui);letter-spacing:0}
+#phone :is(.act,.tb,.pbtn,.prim,.search){border-radius:var(--r-action)}
+#phone #gen .pc{padding:8px 12px;border-radius:var(--r-panel)}
+#phone #gen .castWear button,#phone #gen .ents4 .ent,#phone #gen #entIpB{background:none;border-radius:0}
+#phone #gen .castWear button{padding:0 4px;gap:8px}
+#phone #gen .ents4 .ent.on{background:var(--tint);border-radius:var(--r-action);font-weight:550;color:var(--accent)}
+#phone #gen .ents4 .ent.on .ei{color:var(--ink)}
+#phone #gen .ents4 .ent.on .et{font-weight:600}
+#phone #gen .ents4 .ent:active,#phone #gen .castWear button:active{background:var(--tint)}
+#phone #gen #pos{padding:8px 44px 8px 12px;line-height:1.7;background:none;border-radius:0}
+#phone #gen #promptArea{background:var(--bg);border-radius:var(--r-action)}
+#phone #gen .gobar :is(.prim,.cnt){border-radius:var(--r-field)}
+#phone #gen #shpSeg{padding:0;overflow:hidden;border-radius:var(--r-field)}
+#phone #gen #shpSeg button{height:48px;border-radius:0}
+#phone #gen #previewBox{overflow:hidden}
+#phone #gen #previewBox #hero{border-radius:0}
+#phone #char .char-top{display:grid;grid-template-columns:minmax(0,1fr) 84px 44px;gap:8px;padding:0 16px}
+#char .char-top>.search{grid-column:1;grid-row:1;width:auto}
+#phone #char :is(#loadCard,#wardrobeImport){grid-column:2;grid-row:1;justify-content:center;gap:4px;height:44px;min-width:0;padding:0 4px;background:none;color:var(--ink);font-size:15px;font-weight:450}
+#phone #char #charNew{grid-column:3;grid-row:1;width:44px;height:44px}
+#phone #char .char-segrow{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px;padding:8px 16px 12px}
+#phone #char #charTabs{background:var(--card);outline:1px solid var(--soft);border-radius:var(--r-field);padding:0;gap:0;overflow:hidden}
+#phone #char #charTabs button{border-radius:0;height:44px;font-size:15px}
+#phone #charView{display:flex;justify-content:space-between;gap:8px}
+#phone #charView button{width:44px;height:44px;flex:none}
+#phone #charView button.on{color:var(--ink)}
+#phone #char #wardrobeFilters{padding:0 16px 12px;gap:8px}
+#phone #char #wardrobeFilters button{border-radius:var(--r-action);height:44px;flex:1;font-weight:400}
+#phone #char #wardrobeFilters button.on{background:var(--tint);color:var(--ink);font-weight:550}
+#phone #charList .char-group h2{display:flex;align-items:center;height:44px;margin:0 0 12px;font:500 15px/1.5 var(--ui)}
+#phone #charList{padding-top:0}
+#phone #charList.as-wardrobe .wardrobe-tile{background:none;border-radius:0}
+#phone #charList.as-wardrobe .wardrobe-photo{border-radius:var(--r-field)}
+#phone #charList.as-wardrobe .wardrobe-copy{padding:8px 0;gap:4px}
+#phone #charList.as-wardrobe small:empty{display:none}
+#phone #charList.as-wardrobe.as-list{grid-template-columns:1fr;gap:12px}
+#phone #charList.as-wardrobe.as-list .wardrobe-tile{display:flex;align-items:center;gap:16px}
+#phone #charList.as-wardrobe.as-list .wardrobe-photo{width:80px;aspect-ratio:4/5;flex:none;font-size:13px}
+#phone #charList.as-wardrobe.as-list .wardrobe-copy{flex:1}
+#phone #charList.as-wardrobe.as-list .wardrobe-tile em{font-size:12px;left:0;top:0}
+#phone #sh-quickWear .wearPeople button{border-radius:var(--r-field)}
+#phone #sh-quickWear .wearKinds button{font-size:15px}
+#phone #sh-quickWear .wearChoices button{background:transparent;gap:8px;padding:4px;font-size:15px;color:var(--ink);border-radius:0}
+#phone #sh-quickWear .wearChoices button[aria-pressed=true]{font-weight:550}
+#phone #sh-quickWear .wearChoices i{border-radius:var(--r-action)}
+#phone #sh-quickWear p{font:400 13px/1.6 var(--ui)}
+#phone #comic .storyStart{display:flex;flex-direction:column;gap:12px;padding:0;margin:16px 16px 24px;background:none;box-shadow:none;border-radius:0}
+#phone #comic .storyStart label{font:500 20px/1.5 var(--ui);letter-spacing:0}
+#phone #storyDraft,#phone #comicStory{background:var(--card);padding:16px;border-radius:var(--r-field);font:400 15px/1.7 var(--ui);margin:0;box-shadow:none}
+#phone #storyMeta{font:400 13px/1.65 var(--ui);color:var(--sub);white-space:pre-wrap}
+#phone #storyMake{margin:0;min-height:48px;border-radius:var(--r-field);font:500 16px/1.5 var(--ui)}
+#phone #comic:has(#comicQ:not(:placeholder-shown)) .storyStart{display:none}
+#phone #comicGrid .comic-book{background:none;border-radius:0;box-shadow:none}
+#phone #comicGrid .comic-book b{font:500 15px/1.5 var(--ui)}
+#phone #comicGrid .comic-book i{border-radius:var(--r-field)}
+#phone #comicEdit #comicSetup,#phone #comicEdit .frameC{padding:0;border-radius:0;background:none;box-shadow:none}
+#phone #comicEdit .comic-edit-scroll{padding:8px 16px 24px}
+#phone #comicEdit #comicSetup button,#phone #comicEdit .toolsC button{background:none;box-shadow:none}
+#phone #comicEdit .frameC+.frameC{margin-top:24px}
+#phone #comicEdit .frameC .bodyC{border:0}
+#phone #comicEdit .frameC .bodyC button:first-child{border-radius:var(--r-field);background:var(--ph);overflow:hidden}
+#phone #comicEdit #comicStory{margin:8px 0}
+#phone :is(button,textarea,input):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){#phone :is(.view,.page,.sheet,#shade){transition:none}}

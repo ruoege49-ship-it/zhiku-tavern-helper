@@ -5,7 +5,7 @@ function stamp(c,o){
     const x=c.getContext('2d'),w=c.width,h=c.height;
     const pad=Math.min(w,h)*.04;
     x.save();
-    x.font='600 '+Math.max(1,Math.min(w,h)*o.size/100)+'px "Noto Sans SC",sans-serif';
+    x.font='600 '+Math.max(1,Math.min(w,h)*o.size/100)+'px "Source Han Sans CN",sans-serif';
     x.globalAlpha=o.alpha/100;
     x.fillStyle=o.color;
     x.shadowColor=o.color==='#ffffff'?'#0009':'#fff9';
@@ -27,6 +27,7 @@ function stamp(c,o){
 export async function exportImage(src){
     const o=A().watermark;
     if(!o?.on||!o.text?.trim())return src;
+    await document.fonts.load('600 16px "Source Han Sans CN"','水印');
     const im=new Image();im.src=src;await im.decode();
     const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;
     c.getContext('2d').drawImage(im,0,0);stamp(c,o);

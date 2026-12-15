@@ -196,7 +196,7 @@ export function initGen2() {
     $('#ppCopyP').onclick = () => import('./log.js').then(m => m.copyText(plainOf($('#ppPos')))).then(() => toast('已复制正面')).catch(() => toast('复制不了'));
     $('#ppCopyN').onclick = () => import('./log.js').then(m => m.copyText(plainOf($('#ppNeg')))).then(() => toast('已复制负面')).catch(() => toast('复制不了'));
     // 固定词
-    onSheet.fixed2 = () => { drawFxSeg(); drawScene(); drawCombo(); };
+    onSheet.fixed2 = () => { if(A().fixed.length && A().fixedImported){scTab='saved';scQ=$('#scQ').value='';scSel=[];delete A().fixedImported;} drawFxSeg(); drawScene(); drawCombo(); };
     $('#fxSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; fxSeg = b.dataset.v; drawFxSeg(); };
     $('#fxRoll').onclick = () => { G().combo = rollGen(GC()); G().comboOn = true; save(); drawCombo(); renderGen(); };
     $('#fxComboOn').onclick = () => { G().comboOn = !G().comboOn; if (G().comboOn && !GC().length) G().combo = rollGen([]); save(); drawCombo(); renderGen(); };
@@ -259,10 +259,19 @@ export function initGen2() {
     // 负面
     onSheet.neg = () => {
         $('#negThis').value = G().neg || '';
+        const ref=D().active,target=ref&&M.resolveTicket(D(),ref)?.item;
+        $('#boundNeg').hidden=!target;
+        if(target){
+            $('#boundNeg label').textContent='默认负面 '+M.ticketName(D(),ref);
+            $('#negDefault').value=M.ticketNeg(D(),ref);
+            $('#negDefault').oninput=e=>{
+                target.neg=e.target.value.trim();save();renderGen();
+            };
+        }
         const s = {...naiCfg(),novelaimode:currentModel()}, d = D(), aneg = d.active && M.resolveTicket(d, d.active) ? M.ticketNeg(d, d.active) : '';
-        $('#negRows').innerHTML = row({ ic: 'neg', t: '负面预设', v: UCPS.find(x => x[0] === String(s.UCP_novelai))?.[1] || s.UCP_novelai, attrs: ' data-n="ucp"' }) + row({ ic: 'list', t: '这串的负面', v: esc(aneg || '没写'), attrs: ' data-n="str"' }) + row({ ic: 'book', t: '固定负面', v: fixedOn().filter(f => f.neg).length ? fixedOn().filter(f => f.neg).length + ' 条' : '没有', attrs: ' data-n="fx"' });
+        $('#negRows').innerHTML = row({ ic: 'neg', t: '负面预设', v: UCPS.find(x => x[0] === String(s.UCP_novelai))?.[1] || s.UCP_novelai, attrs: ' data-n="ucp"' }) + row({ ic: 'book', t: '固定负面', v: fixedOn().filter(f => f.neg).length ? fixedOn().filter(f => f.neg).length + ' 条' : '没有', attrs: ' data-n="fx"' });
     };
-    $('#negThis').addEventListener('input', () => { G().neg = $('#negThis').value; save(); renderGen(); });
+    $('#negThis').addEventListener('input', () => { G().neg = $('#negThis').value; G().negToken=M.uid('neg'); save(); renderGen(); });
     $('#negRows').onclick = async e => {
         const b = e.target.closest('[data-n]'); if (!b) return;
         if (b.dataset.n === 'str') { openStr(); return; }
@@ -273,13 +282,14 @@ export function initGen2() {
     // 垫图：点一下在卡片里展开快捷按钮
     $('#entRefB').onclick = () => { const q = $('#refQ'); q.hidden = !q.hidden; $('#ipQ').hidden = true;renderStrLine(); if(!q.hidden)$('.gen-scroll').scrollTop=$('.gen-scroll').scrollHeight; };
     // 重绘：挑一张图进局部重绘（和垫图分开）
-    $('#entIpB').onclick = () => { const q = $('#ipQ'); q.hidden = !q.hidden; $('#refQ').hidden = true; renderStrLine(); };
+    $('#entIpB').onclick = () => { const q = $('#ipQ'); q.hidden = !q.hidden; $('#refQ').hidden = true; renderStrLine(); if(!q.hidden)q.scrollIntoView({block:'nearest'}); };
     $('#ipQ').addEventListener('click', e => {
         const b = e.target.closest('[data-iq]'); if (!b) return;
+        $('#ipQ').hidden=true;renderStrLine();
         if (b.dataset.iq === 'last') { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } push('inpaint', { path: p }); }
         if (b.dataset.iq === 'his') pickFromHistory(path => push('inpaint', { path }), '挑一张来重绘');
     });
-    $('#iqFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); push('inpaint', { path: im.path }); } catch (er) { toast(errText(er)); } };
+    $('#iqFile').onchange = async e => { $('#ipQ').hidden=true;renderStrLine();const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); push('inpaint', { path: im.path }); } catch (er) { toast(errText(er)); } };
     $('#refQ').addEventListener('click', e => {
         const b = e.target.closest('[data-rq]'); if (!b) return; const k = b.dataset.rq;
         if (k === 'draw') push('draw');
@@ -302,7 +312,7 @@ export function initGen2() {
     onPage.inpaint = ({ path,direct=false }) => {
         const root=$('#directFit');
         root.replaceChildren();root.hidden=!direct;
-        $('#inpaint .ttl').textContent=direct?'给这张换衣':'局部重绘';
+        $('#inpaint .ttl').textContent=direct?'换衣':'局部重绘';
         $('#ipText').parentElement.hidden=direct;
         $('#ipGo').parentElement.hidden=direct;
         const it = D().history.find(h => h.url === path);
@@ -352,10 +362,10 @@ export function initGen2() {
 export function renderStrLine() {
     const d = D(), r = d.active, t = r && M.resolveTicket(d, r);
     $('#strTxt').textContent = t ? M.ticketString(d, r) + (M.ticketNeg(d, r) ? '　负面：' + M.ticketNeg(d, r) : '') : '填写画师串';
-    const scOn = fixedOn().length > 0, cOn = G().comboOn && GC().some(x => x.it); $('#entFixed').textContent = '固定'; $('#entFixedB').classList.toggle('on', scOn || cOn);
-    $$('#shpSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === orientOf(G().size)));
+    const scOn = fixedOn().length > 0, cOn = !!G().comboOn && GC().some(x => x.it); $('#entFixed').textContent = scOn||cOn?'已固定':'固定词'; $('#entFixedB').classList.toggle('on', scOn || cOn);
+    $$('#shpSeg button').forEach(b => b.dataset.preset||b.classList.toggle('on', b.dataset.v === orientOf(G().size)));
     drawRefQ();
-    $('#entNeg').textContent = '负面'; $('#entNegB').classList.toggle('on', !!G().neg);
+    $('#entNeg').textContent = G().neg?'已追加':'负面'; $('#entNegB').classList.toggle('on', !!G().neg||!!M.ticketNeg(d,r));
     $('#entRefB').classList.toggle('on', !!A().ref || !$('#refQ').hidden);
     $('#entIpB').classList.toggle('on', !$('#ipQ').hidden);
 }

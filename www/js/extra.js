@@ -1,4 +1,4 @@
-// 撤销重做、回收站、拉黑和黑名单、画师串改动记录、常用片段、随机词卡、提示词体检、口令分享、看图找画师、第一次打开
+// 撤销重做、回收站、拉黑和黑名单、画师串改动记录、常用片段、随机词库、提示词体检、口令分享、看图找画师、第一次打开
 import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, menu, pick, longPress, dayLabel, saveFile, M, db } from './ui.js';
 import { ico, row, boxEl } from './kit.js';
 import { renderGen, showHero, setPos, posUndo, G, snapshot, genOne, hasKey, renderFix } from './app.js';
@@ -172,7 +172,7 @@ function renderVersions() {
     } else $('#verDiff').hidden = true;
 }
 
-// ═════ 随机词卡 ═════
+// ═════ 随机词库 ═════
 const WL = () => (A().wild ||= {});
 export const wildNames = () => Object.values(WL()).map(w => w.name);
 export function expandWild(text) { return String(text || '').replace(/__([^_\s][^_]*?)__/g, (m, n) => { const w = Object.values(WL()).find(x => x.name === n); const ls = (w?.lines || []).filter(Boolean); return ls.length ? ls[Math.floor(Math.random() * ls.length)] : m; }); }
@@ -400,7 +400,7 @@ export function initExtra() {
         }
         const r = e.target.closest('[data-v]'); if (r) { verSel = +r.dataset.v === verSel ? -1 : +r.dataset.v; renderVersions(); }
     };
-    // 随机词卡
+    // 随机词库
     onPage.wild = renderWild; onPage['wild:back'] = renderWild;
     $('#wildNew').onclick = () => push('wildEdit', null);
     $('#wildList').onclick = e => { const b = e.target.closest('[data-w]'); if (b) push('wildEdit', b.dataset.w); };

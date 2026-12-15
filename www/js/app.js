@@ -13,13 +13,13 @@ import { initExtra, trashPut, isBlocked, blockSheet, Undo, checkClipboardCode, w
 import { ico } from './kit.js';
 import { initGen2, renderStrLine } from './gen2.js';
 import { initCharacters } from './characters.js';
-import { initComic } from './comic.js';
+import { initComic, addToComic } from './comic.js';
 import { initShare } from './share.js';
 import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, useVibe, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.23';
+export const VERSION = '0.2.28';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -40,7 +40,7 @@ async function boot() {
     a.gen.count = 1;
     a.paramSets ||= [{ id: 'daily', name: '日常', gen: { size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 }, nai: {} }];
     a.paramSetId ||= a.paramSets[0]?.id;
-    a.fixed ||= [];
+    a.fixed ||= [];M.syncFixed(S.data);
     // 0.2.6：固定提示词改回酒馆版的样子——一次用一段（带固定负面），存下的放在「我存的」
     if (!a.scene) { const f = a.fixed.find(x => x.on); a.scene = f ? { n: f.n, t: f.t, neg: f.neg || '', on: true, from: f.id } : { n: '', t: '', neg: '', on: true, from: null }; }
     a.recentScenes ||= [];
@@ -87,6 +87,7 @@ export function nextLook(c, looks=A().nextLooks) {
 const castList = (keys=A().cast,looks=A().nextLooks) => keys.map(k => nextLook(A().projectCast?.[k]||D().characters?.[k],looks)).filter(Boolean);
 export function consumeLooks(snap) {
     const a=A();
+    if(snap.neg && G().neg===snap.neg && snap.negToken===G().negToken)G().neg='';
     for(const k of snap.cast) if(snap.looks?.[k] && a.nextLooks?.[k]?.token===snap.looks[k].token)delete a.nextLooks[k];
     save();renderGen();
 }
@@ -105,24 +106,24 @@ export function renderGen() {
     const d = D(), g = G();
     const name = d.active ? M.ticketName(d, d.active) : '';
     const blocked = d.active && isBlocked(d.active);
-    $('#artName').innerHTML = (blocked ? `<span class="ban">${ico('ban', 16)}</span>` : '') + esc(name || '画师串');
-    $('#artName').style.display = 'flex'; $('#artName').style.alignItems = 'center'; $('#artName').style.gap = '4px';
+    $('#artName').innerHTML = (blocked ? `<span class="ban">${ico('ban', 16)}</span>` : '') + esc(name || '选择画师');
+    $('#artBtn').title=name||'选择画师';
     const t = d.active && M.resolveTicket(d, d.active);
     $('#modelBtn').innerHTML=esc(modelShort(currentModel()).replace('Anime ','')) + '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>';
     vibeButton();
-    $('#genPalette').innerHTML=(g.palette?`<span class="spectrum">${strip([g.palette.main,...g.palette.colors.filter(c=>c!==g.palette.main)])}</span>`:ico('palette',19))+'色调';
-    if(!heroPath) $('#hero').style.aspectRatio=sizeOf().join('/');
+    $('#genPalette').innerHTML=(g.palette?`<span class="spectrum">${strip([g.palette.main,...g.palette.colors.filter(c=>c!==g.palette.main)])}</span>`:ico('palette',20))+'<span class="et">色调</span>';
+
     $('#artCount').textContent = t ? (t.type === 'group' ? `${t.item.members.length} 位` : '单个画师') : '';
     const cov = d.active && M.ticketCover(d, d.active), sw = $('#artSw');
-    sw.style.backgroundImage = '';
-    if (cov) db.thumbUrl(cov.path).then(x => { sw.style.backgroundImage = `url("${x.url}")`; }).catch(() => {});
+    sw.hidden=!cov;sw.style.backgroundImage = '';
+    if (cov) db.thumbUrl(cov.path).then(x => { if(d.active && M.ticketCover(d,d.active)?.path===cov.path)sw.style.backgroundImage = `url("${x.url}")`; }).catch(() => {});
     const cs = castList();
     $('#clearArt').hidden=!d.active;
     $('#whoNow').textContent=cs.length?cs.map(c=>c.name).join('、'):'选择角色';
-    const outfit=cs.map(c=>[...worn(c,d.outfits||{}).values()].map(o=>o.name).join('、')||'随提示词');
-    $('#wearNow').textContent=cs.length?'下张 · '+outfit.join(' / '):'下一张穿搭';
-    $('#castIcon').innerHTML=cs.length&&(cs[0].avatar||cs[0].image)?`<i data-av="${esc(cs[0].key)}"></i>`:ico('user',20);
-    paintAvatars($('#castIcon'));
+    const outfit=cs.map(c=>[...worn(c,d.outfits||{}).values()].map(o=>o.name).join('、')||'跟随描述');
+    $('#wearNow').textContent=cs.length&&outfit.some(x=>x!=='跟随描述')?'衣着 '+outfit.join(' / '):'衣着';
+    $('#castIcon').innerHTML=cs.length?`<i data-av="${esc(cs[0].key)}"></i>`:ico('user',20);
+    paintAvatars($('#castIcon'));renderShortcuts();
     $('#entRef').textContent=A().ref?'垫图 '+Math.round((A().ref.strength??.6)*100):'垫图';
     $('#entRef').previousElementSibling.innerHTML=A().ref?'<img id="entRefImg" alt="">':ico('img',20);
     renderStrLine();
@@ -133,12 +134,19 @@ export function renderGen() {
     if ($('#pos').value !== g.pos && document.activeElement !== $('#pos')) $('#pos').value = g.pos;
     $('#posUndo').disabled = !posUndo.canUndo(); $('#posRedo').disabled = !posUndo.canRedo();
     const he = $('#heroEmpty');
-    if (!heroPath) he.innerHTML = hasKey() ? '写好画什么，点下面的生成' : `先填 NovelAI key 才能出图<button class="pbtn" data-page="nai" data-ic="key">填 key</button>`;
+    he.hidden=!!heroPath||hasKey();
+    if(!he.hidden)he.innerHTML='<button class="act" data-page="nai" data-ic="key">设置 NovelAI 密钥</button>';
+    $('#previewBox').hidden=!heroPath&&hasKey();
+
+
+
+
+    $('#wearNow').parentElement.title=$('#wearNow').textContent;
 }
 const c0name = c => c.name || c.key;
 async function paintAvatars(root) {
     for (const i of root.querySelectorAll('[data-av]')) {
-        const c = D().characters?.[i.dataset.av]; const p = c?.avatar || c?.image;
+        const c = A().projectCast?.[i.dataset.av]||D().characters?.[i.dataset.av]; const p = c?.avatar || c?.image;
         if (p) { const t = await db.thumbUrl(p).catch(() => null); if (t?.url) { i.style.backgroundImage = `url("${t.url}")`; i.textContent = ''; continue; } }
         i.textContent = (c?.name || '?').slice(0, 1);
     }
@@ -149,18 +157,26 @@ export async function showHero(path) {
     path ||= db.historyPath(h.find(x=>db.historyPath(x))||{})||null;
     heroPath = path;
     const img = $('#heroImg');
-    $('#heroEmpty').hidden = !!path;
+    $('#photoActions').hidden=!path;
+    $('#entIpB').hidden=!!path;
+    (path?$('#previewBox'):$('#entIpB')).after($('#ipQ'));
+    $('#ipQ').hidden=true;
+    $('#previewBox').hidden=!path&&hasKey();
+    $('#hero').hidden=!path;
+
+
+    $('#heroEmpty').hidden=!!path||hasKey();
     $('#heroDownload').hidden=!path;
     $('#fitCurrent').hidden=!path;
     $('#previewBox').classList.toggle('emptyPreview',!path);
     const hs = $('#heroSave');
-    if (hs) { const it = path && D().history.find(h => h.url === path||db.historyPath(h)===path); const done = !!(path && [...Object.values(D().groups), ...Object.values(D().artists)].some(x => (x.images || []).some(i => i.path === path))); hs.hidden = !path; hs.classList.toggle('done', done); hs.innerHTML = ico(done ? 'check' : 'book', 18); hs.setAttribute('aria-label', done ? '已是例图' : '存成例图'); hs.title = done ? '已是例图' : '存成例图'; void it; }
+    if (hs) { const it = path && D().history.find(h => h.url === path||db.historyPath(h)===path); const done = !!(path && [...Object.values(D().groups), ...Object.values(D().artists)].some(x => (x.images || []).some(i => i.path === path))); hs.hidden = !path; hs.classList.toggle('done', done); hs.innerHTML = ico(done ? 'check' : 'book', 18)+(done?'已存':'例图'); hs.setAttribute('aria-label', done ? '已是例图' : '存成例图'); hs.title = done ? '已是例图' : '存成例图'; void it; }
     if (!path) { img.classList.remove('on'); img.removeAttribute('src'); renderGen(); return; }
     const u = await db.imageUrl(path).catch(() => '');
     if (heroPath !== path) return;
     img.onerror=()=>{if(path===heroPath){db.missing(path);showHero();}};
     if(!u){img.onerror();return;}
-    img.onload = () => { $('#hero').style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight; img.classList.add('on'); }; img.src = u;
+    img.onload = () => { img.classList.add('on'); }; img.src = u;
 }
 // 正面提示词：撤销 重做
 export const posUndo = new Undo(() => G().pos, v => { G().pos = v; $('#pos').value = v; if ($('#pePos')) $('#pePos').value = v; save(); renderGen(); });
@@ -179,7 +195,12 @@ function initGen() {
         catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
     $('#go').onclick = () => generate();
-    $('#pickStyle').onclick=()=>$('#artBtn').click();
+    $('#promptTools').onclick=()=>{
+        const tools=$('#textTools');tools.hidden=!tools.hidden;
+        $('#promptTools').setAttribute('aria-expanded',String(!tools.hidden));
+        if(!tools.hidden)tools.scrollIntoView({block:'nearest'});
+    };
+    $('#editCurrent').onclick=()=>$('#entIpB').click();
     $('#fitCurrent').onclick=()=>{if(heroPath)push('inpaint',{path:heroPath,direct:true});};
     $('#clearArt').onclick=()=>{
         const ref=D().active,model=G().model;
@@ -192,21 +213,67 @@ function initGen() {
     $('#cntBtn').onclick = () => openBatchGen();
     const downloadHero=()=>{if(heroPath)viewerAct('album',heroPath,D().history.find(h=>db.historyPath(h)===heroPath));};
     longPress($('#hero'),'#heroImg',downloadHero,520);
-    $('#heroDownload').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();downloadHero();}};
-    $('#hero').onclick = e => {
-        if(e.target.closest('#heroDownload'))return downloadHero();
-
-        if (e.target.closest('[data-page]')) return;
-        if (e.target.closest('#heroSave')) { e.stopPropagation(); if (heroPath) saveAsExample(heroPath, D().history.find(h=>db.historyPath(h)===heroPath)).catch(er => toast(errText(er))); return; }
-        if (heroPath) push('viewer', { path: heroPath });
-    };
+    $('#heroDownload').onclick=downloadHero;
+    $('#pos').onfocus=()=>{if(!$('#textTools').hidden)return;$('#textTools').hidden=false;$('#promptTools').setAttribute('aria-expanded','true');};
+    $('#gen').addEventListener('click',e=>{
+        if(!e.target.closest('#promptArea,#textTools') && !$('#textTools').hidden){
+            $('#textTools').hidden=true;$('#promptTools').setAttribute('aria-expanded','false');
+        }
+    });
+    $('#heroSave').onclick=()=>{if(heroPath)saveAsExample(heroPath,D().history.find(h=>db.historyPath(h)===heroPath)).catch(err=>toast(errText(err)));};
+    const hero=$('#hero');
+    let start,swiped=false;
+    function browse(step){
+        const paths=[...new Set(D().history.map(db.historyPath).filter(Boolean))];
+        const i=paths.indexOf(heroPath);
+        if(i<0||!paths[i+step])return toast(step>0?'没有更早的图片':'已是最新图片');
+        showHero(paths[i+step]);
+    }
+    hero.addEventListener('pointerdown',e=>{
+        swiped=false;
+        if(!e.isPrimary||e.button!==0){start=null;return;}
+        start=e;hero.setPointerCapture(e.pointerId);
+    });
+    hero.addEventListener('pointercancel',()=>start=null);
+    hero.addEventListener('pointerup',e=>{
+        if(!start||start.pointerId!==e.pointerId)return;
+        const dx=e.clientX-start.clientX,dy=e.clientY-start.clientY;start=null;
+        if(Math.abs(dx)<42||Math.abs(dx)<Math.abs(dy)*1.4)return;
+        swiped=true;browse(dx<0?1:-1);
+    });
+    hero.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();browse(e.key==='ArrowLeft'?1:-1);}};
+    hero.onclick=e=>{if(heroPath&&(!swiped||!e.detail))push('viewer',{path:heroPath});};
+    longPress($('#promptArea'),'#pos',()=>{
+        if(!G().pos)return;
+        const old=G().pos;setPos('');
+        toast('已清空正面',{action:'撤销',onAction:()=>setPos(old)});
+    },650);
     onSheet.arts = () => {
-        const d = D(), rec = d.recent.filter(r => M.resolveTicket(d, r));
+        const d = D(), rec = d.recent.filter(r => r.type==='group'&&M.resolveTicket(d, r));
         const all = Object.values(d.groups).sort((a, b) => (b.usedAt || b.createdAt || 0) - (a.usedAt || a.createdAt || 0)).map(g => ({ type: 'group', id: g.id }));
-        const seen = new Set(); const list = [...rec, ...all].filter(r => { const k = r.type + r.id; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 80);
-        $('#artList').innerHTML = list.length ? '<div class="list flat">' + list.map(r => { const t = M.resolveTicket(d, r), cur = M.sameRef(r, d.active); return `<button class="qf artrow" data-t="${r.type}" data-id="${esc(r.id)}"><i class="sw" data-cover="${esc(r.type + ':' + r.id)}"></i><span class="flex1" style="font-weight:${cur ? 600 : 400};display:flex;align-items:center;gap:4px">${isBlocked(r) ? `<span class="danger" style="display:flex">${ico('ban', 16)}</span>` : ''}${esc(M.ticketName(d, r))}</span><span class="sub sm">${r.type === 'group' ? t.item.members.length + ' 位' : '单个'}</span>${cur ? '<span class="box on"></span>' : ''}</button>`; }).join('') + '</div>' : '<div class="empty"><p>画师库还是空的</p><button class="pbtn" id="goLib" data-ic="grid">去画师库</button></div>';
+        const singles=[];
+        const seen = new Set(); const options = [...rec, ...all,...singles].filter(r => { const k = r.type + r.id; if (seen.has(k)) return false; seen.add(k); return true; });
+        const search=$('#findStyle');
+        search.value='';
+        const rows=options.map(r=>({r,text:(M.ticketName(d,r)+' '+M.ticketString(d,r)).toLowerCase()}));
+        function showOptions(){
+        const q=search.value.trim().toLowerCase();
+        const matches=q?rows.filter(x=>x.text.includes(q)):rows;
+        const list=matches.slice(0,limit).map(x=>x.r);
+        $('#artList').innerHTML = list.length ? '<div class="list flat">' + list.map(r => { const t = M.resolveTicket(d, r), cur = M.sameRef(r, d.active); return `<button class="qf artrow" data-t="${r.type}" data-id="${esc(r.id)}"><i class="sw" data-cover="${esc(r.type + ':' + r.id)}"></i><span class="flex1" style="font-weight:${cur ? 600 : 400};display:flex;align-items:center;gap:4px">${isBlocked(r) ? `<span class="danger" style="display:flex">${ico('ban', 16)}</span>` : ''}${esc(M.ticketName(d, r))}</span><span class="sub sm">${r.type === 'group' ? t.item.members.length + ' 位' : '单个'}</span>${cur ? '<span class="box on"></span>' : ''}</button>`; }).join('') + '</div>' : q ? '<div class="empty">没有匹配的画师</div>' : '<div class="empty"><p>画师库还是空的</p><button class="pbtn" id="goLib" data-ic="grid">去画师库</button></div>';
         $('#goLib')?.addEventListener('click', () => { closeSheet(); tab('lib'); });
         for (const i of $$('#artList [data-cover]')) { const [type, id] = i.dataset.cover.split(':'); const c = M.ticketCover(d, { type, id }); if (c) db.thumbUrl(c.path).then(t => { i.style.backgroundImage = `url("${t.url}")`; }).catch(() => {}); }
+        $('#artList').scrollTop=0;
+        if(matches.length>list.length){
+            const more=document.createElement('button');
+            more.className='act';more.textContent='查看更多';
+            more.onclick=()=>{limit+=80;const y=$('#artList').scrollTop;showOptions();$('#artList').scrollTop=y;};
+            $('#artList').append(more);
+        }
+        }
+        let limit=80;
+        search.oninput=()=>{limit=80;showOptions();};
+        showOptions();
     };
     $('#artList').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; setActive({ type: b.dataset.t, id: b.dataset.id }); closeSheet(); };
     initViewer(); initHistory(); initRef();
@@ -250,6 +317,11 @@ export async function saveAsExample(path, item, { pickOther = false } = {}) {
 }
 async function viewerAct(a, path, item,owner) {
     try {
+        if(a==='comic')return await addToComic(path,item);
+        if(a==='restore'&&item?.recipe){
+            if(!await ask({title:'恢复这张图的设置？',desc:'会替换当前描述、角色、穿搭、画师和参数，不会立即生成。',ok:'恢复'}))return;
+            back();tab('gen');restoreRecipe(item.recipe);showHero(path);return;
+        }
         if(a==='grade'){
             const apply=async p=>{
                 const button=$('[data-quick="grade"]');if(button.disabled)return;
@@ -284,7 +356,7 @@ async function viewerAct(a, path, item,owner) {
                     }
                     showHero(copy.url);toast('AI 重绘已另存，原图保留');
                 }catch(err){if(!signal.aborted)toast(errText(err));}
-                finally{busy=false;ctl=null;button.disabled=false;button.innerHTML=buttonText;$('#goTxt').textContent='生成';}
+                finally{busy=false;ctl=null;button.disabled=false;button.innerHTML=buttonText;$('#goTxt').textContent='生成新图';}
             };
             if(G().palette)await apply(G().palette);else tonePanel(apply);
             return;
@@ -311,6 +383,7 @@ async function viewerAct(a, path, item,owner) {
         if (a === 'i2i' && await placeRef(path)) { back(); tab('gen'); }
         if (a === 'save') { await saveAsExample(path, owner?{ref:owner,sent:item?.sent}:item); return; }
         if (a === 'album') { const how = await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast(how === 'album' ? '已存到相册「智库」' : '已开始下载'); }
+        if(a==='again'&&item?.recipe){if(busy||queueBusy())return toast('请等当前生图结束');back();tab('gen');await generate({repeat:item.recipe});return;}
         if (a === 'again') { if (item?.sent?.prompt) { back(); generate({ raw: item.sent }); } else toast('这张没有记下提示词'); }
         if (a === 'copy') { const { copyText } = await import('./log.js'); await copyText(item?.sent?.prompt || ''); toast('已复制'); }
         if (a === 'find') { push('findArt', { path }); }
@@ -344,10 +417,10 @@ function lookTags(c) {
 export function charPrompt(c) {
     if(c.projectPrompt)return c.projectPrompt;
     const tags=[...worn(c,D().outfits||{}).values()].flatMap(o=>o.tags||[]);
-    return joinTags([genderChoice(c)?.tags || genderOf(c), dropRepeats(lookTags(c),genderChoice(c)?.tags), dropRepeats(tagText(tags))]);
+    return joinTags([genderChoice(c)?.tags ?? genderOf(c), dropRepeats(lookTags(c),genderChoice(c)?.tags), dropRepeats(tagText(tags))]);
 }
 export function peopleTags(cs) {
-    const n = { girl: 0, boy: 0, other: 0 }; for (const c of cs) n[genderOf(c)]++;
+    const n = { girl: 0, boy: 0, other: 0 }; for (const c of cs) {const key=genderOf(c);if(key in n)n[key]++;}
     const w = (k, s) => n[k] ? (n[k] === 1 ? `1${k}` : `${n[k]}${k}s`) : '';
     return joinTags([w('boy'), w('girl'), w('other'), cs.length === 1 ? 'solo' : '']);
 }
@@ -371,14 +444,45 @@ export async function toEnglish(text,model=currentModel()) {
 async function sceneEnglish(sc,model) { const t = expandWild(sc.t); if (!AI.hasChinese(t)) return t; return toEnglish(t,model); }
 async function fixedEnglish(f) { const t = expandWild(f.t); if (!AI.hasChinese(t)) return t; if (/nai-diffusion-5/.test(currentModel())) return t; if (t === f.t && f.en && f.zh === f.t) return f.en; const en = await toEnglish(t); if (t === f.t) { f.en = en; f.zh = f.t; save(); } return en; }
 /** 生图页现在的设置拍一份（批量用：排队时就定下来，中途改生图页不影响） */
+function pickParams(src){
+    return Object.fromEntries(PARAM_NAI.filter(k=>k!=='naiRetry' && src?.[k]!=null).map(k=>[k,src[k]]));
+}
+export function recipe(snap=snapshot()){
+    const r=structuredClone(snap),d=D();
+    r.looks||={};r.cast||=[];
+    r.model=currentModel(snap);
+    if(r.active && M.resolveTicket(d,r.active)){
+        r.artistText??=M.ticketString(d,r.active);
+        r.artistNeg??=M.ticketNeg(d,r.active);
+        r.artistName??=M.ticketName(d,r.active);
+    }
+    for(const c of castList(r.cast,r.looks)){
+        const look=r.looks[c.key]||={};
+        for(const k of ['outfitId','outfitMode','accessoryIds','mutedAccessories'])look[k]=structuredClone(c[k]);
+        if(!look.token)look.token=M.uid('look');
+    }
+    return r;
+}
+function restoreRecipe(src){
+    const r=structuredClone(src),a=A(),d=D(),g=G();
+    d.active=r.active&&M.resolveTicket(d,r.active)?r.active:null;
+    a.cast=r.cast.filter(k=>d.characters?.[k]||a.projectCast?.[k]);
+    a.nextLooks=r.looks||{};a.useRef=r.useRef;a.ref=r.ref||null;
+    a.vibeIds=r.vibes||[];d.vibeActive=Object.values(d.vibeGroups||{}).find(v=>v?.vibes?.length&&v.vibes.length===a.vibeIds.length&&v.vibes.every((x,i)=>x.id===a.vibeIds[i]))?.id||null;a.scene=r.scene?{...r.scene,on:true}:{...a.scene,on:false};
+    Object.assign(a.nai,pickParams(r.params));
+    for(const k of [...PARAM_GEN,'model','palette','neg'])if(k in r)g[k]=r[k];
+    g.negToken=M.uid('neg');g.comboOn=!!r.comboData;if(g.comboOn)g.combo=r.comboData;
+    setPos(r.pos||'');save({flush:true});
+    toast(a.cast.length!==r.cast.length||(!d.active&&r.active)?'部分角色或画师已不在库中':'已恢复设置，可继续修改');
+}
 export function snapshot() {
     const g = G();
-    return { looks:structuredClone(A().nextLooks||{}),palette:structuredClone(g.palette),projectId:A().projectId,model:g.model, vibes:selected().map(v=>v.id), active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
+    return { negToken:g.negToken,params:pickParams(naiCfg()), comboData:g.comboOn?structuredClone(g.combo):null, looks:structuredClone(A().nextLooks||{}),palette:structuredClone(g.palette),projectId:A().projectId,model:g.model, vibes:selected().map(v=>v.id), active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
 }
 /** 拼出要发给 NovelAI 的提示词。snap 不给就用生图页现在的 */
 export async function composeNow(snap = snapshot(), { posText, charExtra = {}, scene } = {}) {
     const sc = scene !== undefined ? scene : snap.scene;
-    const d = D(), s = {...naiCfg(),novelaimode:currentModel(snap)};
+    const d = D(), s = {...naiCfg(),...pickParams(snap.params),novelaimode:currentModel(snap)};
     const artist = M.cleanArtistPrefixes(snap.artistText ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketString(d, snap.active) : ''));
     const aneg = snap.artistNeg ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketNeg(d, snap.active) : '');
     const cs = castList(snap.cast,snap.looks||{});
@@ -389,7 +493,8 @@ export async function composeNow(snap = snapshot(), { posText, charExtra = {}, s
     const body = joinTags([peopleTags(cs), pos, ...fixed, ...(snap.combo || [])]);
     const positive = joinTags([artist, body, String(s.AQT_novelai) !== '' ? dropRepeats(q.aqt, body) : '']);
     const fixedNeg = [sc?.neg || ''];
-    const negative = joinTags([q.ucp, aneg, ...fixedNeg, snap.neg || '', ...cs.map(c => c.negative || '')]);
+    const baseNeg=joinTags([q.ucp, aneg, ...fixedNeg, ...cs.map(c=>c.negative||'')]);
+    const negative=joinTags([baseNeg,snap.neg?dropRepeats(snap.neg,baseNeg):'']);
     const multi = cs.length > 1;
     const chars = multi ? cs.map(c => ({ prompt: joinTags([charPrompt(c), charExtra[c.key] || '']), uc: '' })) : [];
     const single = cs.length === 1 ? joinTags([charPrompt(cs[0]), charExtra[cs[0].key] || '']) : '';
@@ -423,37 +528,43 @@ export async function i2iImage(path, w, h) {
 /** 按一份设置出一张，存进历史。批量和单张都走这里 */
 export async function genOne(snap, { posText, charExtra, scene, seed, from = '生图', signal } = {}) {
     const s = naiCfg();
+    const savedRecipe=recipe(snap);
+    if(posText!=null)savedRecipe.pos=posText;
+    if(scene!==undefined)savedRecipe.scene=scene;
     const [w, h] = sizeOf(snap);
     const p = await composeNow(snap, { posText, charExtra, scene });
     const i2i = snap.ref ? { image: await i2iImage(snap.ref.path, w, h), strength: snap.ref.strength ?? 0.6, noise: snap.ref.noise ?? 0 } : null;
-    const cfg = { ...s, novelai_steps: String(snap.steps), naiFreeOnly: String(!!snap.free) };
+    const cfg = { ...s, ...pickParams(snap.params), novelai_steps: String(snap.steps), naiFreeOnly: String(!!snap.free) };
     const model=currentModel(snap);
     p.refs=await vibeRefs(snap,model,p.director,signal);
     const r = await N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, seed, signal })));
     if(snap.palette)r.sent.palette=snap.palette;
+    r.recipe=savedRecipe;
     return storeResult(r, from, snap.active,snap.projectId||null);
 }
 export async function storeResult(r, from, ref = null,projectId=A().projectId) {
     const im = await db.putImage(r.image);
-    const item = { id: M.uid('h'), projectId, url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from, ref: ref ? { type: ref.type, id: ref.id } : null, at: Date.now() };
+    const item = { id: M.uid('h'), projectId, url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, recipe:r.recipe, from, ref: ref ? { type: ref.type, id: ref.id } : null, at: Date.now() };
     D().history.unshift(item); save(); if(D().history.length===+A().hisCap)toast('历史已达到提醒张数，可手动整理');
     return item;
 }
 let busy = false, ctl = null;
-export async function generate({ raw } = {}) {
+export async function generate({ raw,repeat } = {}) {
     if (busy) { ctl?.abort(); N.stopQueue(); return; }
     if (!hasKey()) { toast('先到设置 → NovelAI 填 key'); push('nai'); return; }
     const g = G();
-    if (!raw && !g.pos.trim() && !castList().length && !D().active && !fixedOn().length) { toast('先写画什么'); return; }
+    if (!repeat && !raw && !g.pos.trim() && !castList().length && !D().active && !fixedOn().length) { toast('先写画什么'); return; }
     if (!raw && D().active && isBlocked(D().active)) { /* 拉黑的也照样能生图，不拦 */ }
-    if(!raw && A().ref?.drawn && !g.pos.trim() && !fixedOn().length && !castList().length){
+    if(!repeat && !raw && A().ref?.drawn && !g.pos.trim() && !fixedOn().length && !castList().length){
         $('#pos').focus();toast('先写想画的人物和动作，或选角色');return;
     }
     const hero = $('#hero');
     busy = true; ctl = new AbortController(); hero.classList.add('busy'); $('#goTxt').textContent = '停止';
     try {
         let item;
-        if (raw) {
+        if(repeat){
+            item=await genOne({...repeat,free:!!(repeat.free||g.free)},{signal:ctl.signal});
+        }else if (raw) {
             const w = raw.params?.width || sizeOf()[0], h = raw.params?.height || sizeOf()[1];
             const refs=raw.palette?.vibe?await vibeRefs({palette:raw.palette,vibes:[],free:G().free},currentModel(),null,ctl.signal):null;
             const r = await N.withModel(currentModel(),()=>N.generate({ refs,positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal }));
@@ -469,31 +580,60 @@ export async function generate({ raw } = {}) {
         save();
         $('#hero').animate?.([{ opacity: .6 }, { opacity: 1 }], { duration: 300 });
     } catch (e) { if (e?.name !== 'AbortError') toast(errText(e)); }
-    finally { busy = false; ctl = null; hero.classList.remove('busy'); $('#goTxt').textContent = '生成'; renderGen(); }
+    finally { busy = false; ctl = null; hero.classList.remove('busy'); $('#goTxt').textContent = '生成新图'; renderGen(); }
 }
 // 生图参数临时盖在设置上（步数、只出不花）
 export async function withCfg(over, fn) { S.naiOver = over; try { return await fn(); } finally { S.naiOver = null; } }
 
 // ── 参数面板 ──
 let stepSet;
-const PARAM_GEN = ['size', 'steps', 'free', 'cw', 'ch'];
+const PARAM_GEN = ['size', 'steps', 'free', 'cw', 'ch','model'];
 const PARAM_NAI = ['novelaimode', 'novelai_sampler', 'Schedule', 'nai3Scale', 'cfg_rescale', 'UCP_novelai', 'UCP_custom', 'AQT_novelai','naiRetry','nai3Variety','novelai_seed'];
-const paramValues = () => ({ gen: { ...Object.fromEntries(PARAM_GEN.map(k => [k, G()[k]])), count: 1 }, nai: Object.fromEntries(PARAM_NAI.map(k => [k, A().nai?.[k] ?? N.DEFAULTS[k]])) });
+const paramValues = () => ({ gen: { ...Object.fromEntries(PARAM_GEN.map(k => [k, G()[k]])), model:currentModel(), count: 1 }, nai: Object.fromEntries(PARAM_NAI.map(k => [k, A().nai?.[k] ?? N.DEFAULTS[k]])) });
 const activeParam = () => A().paramSets.find(x => x.id === A().paramSetId);
-const paramDirty = () => { const p = activeParam(); if (!p) return true; const cur = paramValues(); return PARAM_GEN.some(k => cur.gen[k] !== p.gen?.[k]) || PARAM_NAI.some(k => cur.nai[k] !== (p.nai?.[k] ?? N.DEFAULTS[k])); };
+const paramDirty = () => { const p = activeParam(); if (!p) return true; const cur = paramValues(); return PARAM_GEN.some(k => p.gen?.[k]!=null && cur.gen[k] !== p.gen[k]) || PARAM_NAI.some(k => cur.nai[k] !== (p.nai?.[k] ?? N.DEFAULTS[k])); };
+export function applyParamSet(p){
+    if(!p)return;
+    for(const key of PARAM_GEN)if(p.gen?.[key]!=null)G()[key]=p.gen[key];
+    Object.assign(A().nai ||= {},pickParams(p.nai));
+    if(!p.gen?.model&&p.nai?.novelaimode)G().model=p.nai.novelaimode;
+    A().paramSetId=p.id;
+}
+function renderShortcuts(){
+    for(const [i,b] of $$('#shpSeg button').entries()){
+        b._original??=b.innerHTML;
+        const p=A().paramSets.find(x=>x.id===A().paramSlots?.[i]);
+        b.dataset.preset=p?.id||'';
+        b.setAttribute('aria-label',p?.name||b.dataset.v);b.title=p?.name||b.dataset.v;
+        if(p){b.textContent=p.name;b.classList.toggle('on',p.id===A().paramSetId&&!paramDirty());}
+        else if(!b.querySelector('span'))b.innerHTML=b._original;
+    }
+}
+async function assignSlot(i){
+    const id=await pick('首页快捷位 '+(i+1),[{v:'',t:'恢复默认方向'},...A().paramSets.map(p=>({v:p.id,t:p.name,sub:sizeName(p.gen.size)+' '+p.gen.steps+' 步'}))],A().paramSlots?.[i]);
+    if(id!==undefined)(A().paramSlots||=[])[i]=id;
+    paramSync();openSheet('params');
+}
 function renderParamCards() {
+    $('#slotList').innerHTML=['竖','横','方'].map((v,i)=>'<button data-slot="'+i+'">'+esc(A().paramSets.find(p=>p.id===A().paramSlots?.[i])?.name||v)+' '+ico('edit',15)+'</button>').join('');
     $('#paramCards').innerHTML = A().paramSets.map(p => `<button class="param-card${p.id === A().paramSetId ? ' on' : ''}" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(sizeName(p.gen?.size || '竖'))}　${p.gen?.steps || 28} 步${p.id === A().paramSetId && paramDirty() ? '　改过' : ''}</small></button>`).join('');
 }
 function initParams() {
-    $('#paramCards').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; const p = A().paramSets.find(x => x.id === b.dataset.id); if (!p) return; Object.assign(G(), p.gen, { count: 1 }); Object.assign(A().nai ||= {}, p.nai); A().paramSetId = p.id; paramSync(); toast('已换成 ' + p.name); };
-    $('#paramSave').onclick = async () => { const name = await ask({ title: '存成一套参数', ok: '保存', input: '', placeholder: '方案名字' }); if (!name) return; const p = { id: M.uid('ps_'), name, ...paramValues() }; A().paramSets.push(p); A().paramSetId = p.id; paramSync(); toast('已存成 ' + name); };
+    $('#slotList').onclick=e=>{const b=e.target.closest('[data-slot]');if(b)assignSlot(+b.dataset.slot);};
+    longPress($('#shpSeg'),'button',(_,b)=>assignSlot($$('#shpSeg button').indexOf(b)));
+    $('#shpSeg').addEventListener('click',e=>{
+        const id=e.target.closest('button')?.dataset.preset;if(!id)return;
+        e.stopImmediatePropagation();applyParamSet(A().paramSets.find(p=>p.id===id));paramSync();
+    },true);
+    $('#paramCards').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; const p = A().paramSets.find(x => x.id === b.dataset.id); if (!p) return; applyParamSet(p); paramSync(); toast('已换成 ' + p.name); };
+    $('#paramSave').onclick = async () => { const name = await ask({ title: '存成一套参数', ok: '保存', input: '', placeholder: '方案名字' }); if (!name) return; const p = { id: M.uid('ps_'), name, ...paramValues() }; A().paramSets.push(p); A().paramSetId = p.id; paramSync(); openSheet('params'); toast('已保存，可绑定到首页快捷位'); };
     longPress($('#paramCards'), '.param-card', async (_, el) => {
         const p = A().paramSets.find(x => x.id === el.dataset.id); if (!p) return;
         const choice = await menu(p.name, [{ t: '改名' }, { t: '用现在的设置覆盖' }, { t: '删除这套参数', danger: true }]);
         if (choice === 0) { const name = await ask({ title: '改方案名', ok: '保存', input: p.name }); if (name) p.name = name; }
         if (choice === 1 && await ask({ title: '覆盖「' + p.name + '」？', ok: '覆盖' })) Object.assign(p, paramValues());
         if (choice === 2 && A().paramSets.length > 1 && await ask({ title: '删除「' + p.name + '」？', ok: '删除', danger: true })) { A().paramSets = A().paramSets.filter(x => x !== p); if (A().paramSetId === p.id) A().paramSetId = A().paramSets[0].id; }
-        paramSync();
+        paramSync();openSheet('params');
     });
     $('#sizeGrid').onclick = e => { const b = e.target.closest('[data-sz]'); if (!b) return; G().size = b.dataset.sz; paramSync(); };
     stepSet = knob($('#stepK'), 1, 50, 28, v => { const g = G(); g.steps = v; $('#stepN').textContent = v; if (v > 28 && g.free) { g.free = false; toast('超过 28 步会花 Anlas'); } paramSync(); });
