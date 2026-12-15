@@ -121,9 +121,43 @@ function normalizeData(raw) {
     const d = emptyData();
     if (!raw || typeof raw !== 'object') return d;
     for (const k of Object.keys(d)) if (raw[k] !== undefined) d[k] = raw[k];
+    // 遇到结构错误时把原值留在对应对象内，补齐 UI 所需的结构。
+    const record = v => v && typeof v === 'object' && !Array.isArray(v);
+    function list(obj,key,valid){
+        const value=obj[key];
+        if(value==null){obj[key]=[];return;}
+        const entries=Array.isArray(value)?value:record(value)?Object.values(value):[];
+        if(!Array.isArray(value)||!entries.every(valid)){
+            (obj.repairOriginals ||= []).push({field:key,value});
+            obj[key]=entries.filter(valid);
+        }
+    }
+    for(const field of ['artists','groups','characters','outfits','vibeGroups','charRefGroups']){
+        if(!record(d[field])){
+            (d.repairOriginals ||= []).push({field,value:d[field]});
+            d[field]=Array.isArray(d[field])?Object.fromEntries(d[field].map((v,i)=>[v?.key||v?.id||String(i),v])):{};
+        }
+        for(const [id,rawItem] of Object.entries(d[field])){
+            const item=record(rawItem)?rawItem:(d[field][id]={original:rawItem});
+            if(field==='characters'){
+                item.key ||= id;
+                for(const k of ['appearance','outfits','aliases'])list(item,k,x=>x!=null);
+            }else item.id ||= id;
+            if(field==='artists'||field==='groups'){
+                list(item,'images',record);
+                if(field==='groups')list(item,'members',record);
+            }
+            if(field==='outfits')list(item,'tags',x=>x!=null);
+            if(field==='vibeGroups')list(item,'vibes',record);
+            if(field==='charRefGroups')list(item,'refs',record);
+        }
+    }
+    list(d,'history',record);
+    list(d,'recent',record);
     d.options = { ...emptyData().options, ...(raw.options || {}) };
     d.lobby = { ...emptyData().lobby, ...(raw.lobby || {}) };
     const rawT = { ...(raw.templates || {}) };
+    for(const [id,t] of Object.entries(rawT))if(!record(t))rawT[id]={original:t};
     // 旧版的 SFW / NSFW 两个模板没改过就去掉（换成 头像/胸像/立绘），改过的留着
     for (const k of ['sfw', 'nsfw']) if (rawT[k] && OLD_DEFAULT_POS.includes(rawT[k].positive)) delete rawT[k];
     // 上一版（负面禁黑白、正面写 full color）没改过的，也换成新版
@@ -132,19 +166,7 @@ function normalizeData(raw) {
     for (const t of Object.values(rawT)) t.shot ||= 'bust';
     d.templates = { ...structuredClone(DEFAULT_TEMPLATES), ...rawT };
     for (const a of Object.values(d.artists)) { a.images ||= []; a.note ||= ''; a.collections ||= []; a.tag = normalizeArtistTag(a.tag); }
-    // 同一位画师存了两份的，合并成一份
-    const seenA = {};
-    for (const a of Object.values(d.artists)) {
-        const k = artistKey(a.tag);
-        const keep = seenA[k];
-        if (!keep) { seenA[k] = a; continue; }
-        keep.images.push(...a.images);
-        keep.note ||= a.note;
-        keep.collections = [...new Set([...keep.collections, ...a.collections])];
-        for (const g of Object.values(d.groups)) for (const m of g.members || []) if (m.artistId === a.id) m.artistId = keep.id;
-        if (d.active?.type === 'artist' && d.active.id === a.id) d.active.id = keep.id;
-        delete d.artists[a.id];
-    }
+    // 保留每个原始 ID，重名和异常标签交给用户处理。
     for (const g of Object.values(d.groups)) { g.images ||= []; g.members ||= []; g.collections ||= []; g.note ||= ''; g.extra ||= ''; g.neg ||= ''; }
     // 以前生图页的「预设」并进画师库（预设和画师串是一回事）
     if (raw.presets && typeof raw.presets === 'object') {
@@ -154,11 +176,6 @@ function normalizeData(raw) {
             if (r?.type === 'group') d.groups[r.id].name = name;
         }
     }
-    // 以前误把 absurdres 之类当成了画师（还加了 artist:）：组里的放回普通词；单独的没例图就删，有例图的留着让人自己删
-    const fake = a => a && fakeArtistName(a.tag);
-    migrateNonArtists(d, fake);
-    mergeDupArtists(d);
-    for (const g of Object.values(d.groups)) if (g.migratedArtistId && !(g.members || []).length && !(g.images || []).length) { deleteGroup(d, g.id); if (d.beforeBinding?.type === 'group' && d.beforeBinding.id === g.id) d.beforeBinding = null; }
     d.recent = Array.isArray(d.recent) ? d.recent : [];
     d.history = Array.isArray(d.history) ? d.history : [];
     if (!d.aiPresets || typeof d.aiPresets !== 'object') d.aiPresets = { active: 'tavern:', list: {}, fn: {}, markOn: {} };

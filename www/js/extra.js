@@ -23,10 +23,9 @@ export class Undo {
 
 // ═════ 回收站 ═════
 const TR = () => (A().trash ||= []);
-const days = () => +(A().trashDays || 7);
 export function trashPut({ kind, name, cover = '', payload }) {
     const id = M.uid('t'); TR().unshift({ id, kind, name, cover, at: Date.now(), payload }); save();
-    addLog({ kind: 'data', title: `删除 ${name}`, ok: true, detail: '放进回收站，' + days() + ' 天后自动清掉' });
+    addLog({ kind: 'data', title: `删除 ${name}`, ok: true, detail: '放进回收站，手动清理' });
     return id;
 }
 const KIND = { group: '画师串', artist: '画师', img: '图', fixed: '固定提示词', char: '角色', outfit: '衣服', wild: '词卡', snip: '片段' };
@@ -47,14 +46,12 @@ export function trashRestore(id) {
 function pathsOf(t) { const p = t.payload; if (t.kind === 'group') return (p.g.images || []).map(i => i.path); if (t.kind === 'artist') return (p.a.images || []).map(i => i.path); if (t.kind === 'img') return p.image?.path ? [p.image.path] : (p.items || []).map(h => h.url); if (t.kind === 'char') return [p.c.avatar, p.c.image].filter(Boolean); if (t.kind === 'outfit') return [p.o.image].filter(Boolean); return []; }
 function usedPaths() { const d = D(), s = new Set(); for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) s.add(i.path); for (const h of d.history) s.add(h.url); for (const c of Object.values(d.characters || {})) { if (c.avatar) s.add(c.avatar); if (c.image) s.add(c.image); } for (const o of Object.values(d.outfits || {})) if (o.image) s.add(o.image); for (const b of d.comicStudio?.books || []) for (const p of b.pages || []) if (p.image) s.add(p.image); if (A().ref) s.add(A().ref.path); for (const t of TR()) for (const p of pathsOf(t)) s.add(p); return s; }
 async function hardDelete(list) { const ids = new Set(list.map(t => t.id)); A().trash = TR().filter(t => !ids.has(t.id)); const used = usedPaths(); for (const t of list) for (const p of pathsOf(t)) if (!used.has(p)) await db.deleteImage(p).catch(() => {}); save(); }
-export function purgeTrash() { const cut = Date.now() - days() * 864e5; const old = TR().filter(t => t.at < cut); if (old.length) hardDelete(old); }
 let trTab = 'all';
 function renderTrash() {
     const L = TR().filter(t => trTab === 'all' || t.kind === trTab || (trTab === 'group' && t.kind === 'artist'));
     if (!L.length) { $('#trBody').innerHTML = '<div class="empty"><p>回收站是空的</p></div>'; return; }
     const today = L.filter(t => dayLabel(t.at) === '今天'), older = L.filter(t => dayLabel(t.at) !== '今天');
-    const left = t => Math.max(1, Math.ceil((t.at + days() * 864e5 - Date.now()) / 864e5));
-    const r = t => `<div class="srow static" data-tr="${t.id}"><i class="th" data-cv="${esc(t.cover || '')}"></i><span class="t">${esc(t.name)}</span><span class="v">${KIND[t.kind] || ''}　剩 ${left(t)} 天</span><button class="mini" data-rs="${t.id}">${ico('undo', 16)}恢复</button></div>`;
+    const r = t => `<div class="srow static" data-tr="${t.id}"><i class="th" data-cv="${esc(t.cover || '')}"></i><span class="t">${esc(t.name)}</span><span class="v">${KIND[t.kind] || ''}</span><button class="mini" data-rs="${t.id}">${ico('undo', 16)}恢复</button></div>`;
     $('#trBody').innerHTML = (today.length ? `<div class="sec"><h2>今天删的</h2></div><div class="list">${today.map(r).join('')}</div>` : '') + (older.length ? `<div class="sec"><h2>更早</h2></div><div class="list">${older.map(r).join('')}</div>` : '');
     paintThumbs($('#trBody'));
 }

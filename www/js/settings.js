@@ -46,7 +46,7 @@ function renderSettings() {
 const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI Diffusion ', 'NAI ');
 
 // ═════ NovelAI ═════
-const UCPS = [['Heavy', '重'], ['Light', '轻'], ['Human Focus', '人物'], ['Furry Focus', '兽人'], ['', '不加'], ['custom', '自己写']];
+export const UCPS = [['Heavy', '重'], ['Light', '轻'], ['Human Focus', '人物'], ['Furry Focus', '兽人'], ['', '不加'], ['custom', '自己写']];
 function renderNai() {
     const s = { ...N.DEFAULTS, ...NA() }, site = s.naiMode === 'site';
     const sw = (k, t, on, ic) => row({ ic, t, go: false, tail: boxEl(on), attrs: ` data-sw="${k}"` });
@@ -170,8 +170,8 @@ async function renderData() {
       <div class="sec"><h2>备份</h2></div>
       <div class="list">
         ${row({ ic: 'refresh', t: '从备份恢复', v: bs.length ? bs.length + ' 份' : '还没有', attrs: ' id="dRestore"' })}
-        ${row({ ic: 'clock', t: '历史最多留', v: cap ? cap.toLocaleString('zh-CN') + ' 张' : '不限', attrs: ' id="dCap"' })}
-        ${row({ ic: 'trash', t: '回收站留几天', v: (A().trashDays || 7) + ' 天', attrs: ' id="dTrDays"' })}
+        ${row({ ic: 'clock', t: '历史提醒张数', v: cap ? cap.toLocaleString('zh-CN') + ' 张' : '不限', attrs: ' id="dCap"' })}
+        ${row({ ic: 'trash', t: '回收站', v: '仅手动清理', go:false, cls:'static' })}
       </div>
       <div class="sec"><h2>酒馆地址</h2></div>
       <div class="form" style="padding-top:0"><input id="dTav" class="line" value="${esc(A().tavernUrl || '')}" placeholder="酒馆版的例图从这里拿" inputmode="url"></div>
@@ -188,8 +188,7 @@ async function renderData() {
     $('#dExp').onclick = () => exportZip().catch(e => toast(errText(e)));
     $('#dExpJ').onclick = () => saveFile(`画师库_${new Date().toISOString().slice(0, 10)}.json`, new Blob([JSON.stringify({ app: 'piaoce', exportedAt: new Date().toISOString(), data: tavernCopy() }, null, 2)], { type: 'application/json' })).catch(e => toast(errText(e)));
     $('#dTav').onchange = () => { A().tavernUrl = $('#dTav').value.trim(); db.setTavernBase(A().tavernUrl); save(); renderLib(); toast('已保存'); };
-    $('#dCap').onclick = async () => { const v = await pick('历史最多留', [0, 500, 2000, 5000].map(n => ({ v: n, t: n ? n.toLocaleString('zh-CN') + ' 张' : '不限', ic: 'clock' })), cap); if (v === undefined) return; A().hisCap = v; save(); renderData(); if (v) toast('超过的只删记录和图，例图不删', { icon: 'info' }); };
-    $('#dTrDays').onclick = async () => { const v = await pick('回收站留几天', [3, 7, 30].map(n => ({ v: n, t: n + ' 天', ic: 'trash' })), A().trashDays || 7); if (v) { A().trashDays = v; save(); renderData(); } };
+    $('#dCap').onclick = async () => { const v = await pick('历史提醒张数', [0, 500, 2000, 5000].map(n => ({ v: n, t: n ? n.toLocaleString('zh-CN') + ' 张' : '不限', ic: 'clock' })), cap); if (v === undefined) return; A().hisCap = v; save(); renderData(); if (v) toast('达到张数只提醒，不自动删除', { icon: 'info' }); };
     $('#dRestore').onclick = async () => {
         if (!bs.length) { toast('导入、恢复之前会自动备份一份', { icon: 'info' }); return; }
         const id = await pick('恢复到哪一份', bs.map(b => ({ v: b.id, t: `${dayLabel(b.at)} ${new Date(b.at).toTimeString().slice(0, 5)}　${b.reason}`, sub: fmtSize(b.size), ic: 'refresh' })));
@@ -201,12 +200,12 @@ async function renderData() {
 }
 function afterDataChange() { applyTheme(); db.setTavernBase(A().tavernUrl); renderGen(); renderLib(); showHero(); }
 /** 给酒馆版的那份：去掉 APP 自己的设置 */
-function tavernCopy() { const { app, ...rest } = D(); return rest; }
+function tavernCopy() { const { app, ...rest } = structuredClone(D()); for(const a of rest.options?.apis||[])a.key=''; return rest; }
 
 // ── 导入：先认出文件里有什么，到确认页挑，再按合并方式导进来 ──
 const CATS = [
     ['lib', '画师串和画师', 'list', ['artists', 'groups', 'collections', 'blacklist', 'bindings']],
-    ['chars', '角色和衣柜', 'user', ['characters', 'outfits', 'charRefGroups']],
+    ['chars', '角色和衣柜', 'user', ['genders','characters', 'outfits', 'charRefGroups']],
     ['comics', '漫画', 'layers', ['comicStudio']],
     ['vibe', '氛围', 'palette', ['vibeGroups']],
     ['history', '出过的图', 'img', ['history']],
@@ -244,7 +243,10 @@ function initImport() {
         try { let r = await applyImport(pend, diMode, diSel);
             // 酒馆的生图设置（模型、采样、key…）：APP 里还没填 key 才带过来，不盖掉已经调好的
             if (pend.nai && !String(NA().naiKey || '').trim()) { Object.assign(NA(), pend.nai); save(); r += '，NovelAI 设置也带过来了'; }
-            pend = null; back(); toast(r); addLog({ kind: 'data', title: '导入 ' + $('#diTitle').textContent.replace(/^导入 /, ''), ok: true, detail: r }); renderData(); }
+            pend = null; back();
+            const missing = AI.apiProfiles().filter(a=>!String(a?.key||'').trim()).length;
+            if(missing) toast(`导入好了，${missing} 个 AI 接口要重新填 key`,{action:'去填',actionIcon:'key',onAction:()=>push('preset')});
+            else toast(r); addLog({ kind: 'data', title: '导入 ' + $('#diTitle').textContent.replace(/^导入 /, ''), ok: true, detail: r }); renderData(); }
         catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
 }
@@ -281,7 +283,7 @@ async function applyImport(p, mode, sel) {
         if (sel.has('chars')) for (const c of Object.values(inc.characters || {})) { if (c.avatar) want.add(c.avatar); if (c.image) want.add(c.image); }
         if (sel.has('chars')) { for (const o of Object.values(inc.outfits || {})) if (o.image) want.add(o.image); for (const c of Object.values(inc.characters || {})) for (const o of c.outfits || []) if (o.image) want.add(o.image); for (const g of Object.values(inc.charRefGroups || {})) for (const r of g.refs || []) if (r.path) want.add(r.path); }
         if (sel.has('comics')) for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) want.add(pg.image);
-        if (sel.has('vibe')) for (const g of Object.values(inc.vibeGroups || {})) for (const v of g.vibes || []) { if (v.path) want.add(v.path); if (v.thumb) want.add(v.thumb); }
+        if (sel.has('vibe')) for (const g of Object.values(inc.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) want.add(v.path); if (v.thumb) want.add(v.thumb); }
         if (sel.has('app') && inc.app?.ref?.path) want.add(inc.app.ref.path);
         const map = {};
         for (const [name, data] of Object.entries(p.files)) { const m = /^images\/([^/]+)\.png$/.exec(name); if (!m || !data) continue; const key = 'app:' + m[1]; if (!want.has(key)) continue; let b = ''; for (let i = 0; i < data.length; i += 0x8000) b += String.fromCharCode(...data.subarray(i, i + 0x8000)); map[key] = (await db.putImage('data:image/png;base64,' + btoa(b))).path; nImg++; }
@@ -303,13 +305,23 @@ async function applyImport(p, mode, sel) {
         for (const c of Object.values(inc.characters || {})) for (const o of c.outfits || []) if (o.image) o.image = re(o.image);
         for (const g of Object.values(inc.charRefGroups || {})) for (const r of g.refs || []) if (r.path) r.path = re(r.path);
         for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) pg.image = re(pg.image);
-        for (const g of Object.values(inc.vibeGroups || {})) for (const v of g.vibes || []) { if (v.path) v.path = re(v.path); if (v.thumb) v.thumb = re(v.thumb); }
+        for (const g of Object.values(inc.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) v.path = re(v.path); if (v.thumb) v.thumb = re(v.thumb); }
         if (inc.app?.ref?.path) inc.app.ref.path = re(inc.app.ref.path);
     }
     const d = D(), norm = M.normalizeData(structuredClone(inc)); let add = 0;
     for (const [k, , , keys] of CATS) {
         if (!sel.has(k) || !keys.length) continue;
         for (const key of keys) {
+            if(key==='genders'){
+                const list=d.genders ||= [];
+                for(const g of Array.isArray(inc.genders)?inc.genders:[]){
+                    if(!g?.id) continue;
+                    const old=list.find(x=>x?.id===g.id);
+                    if(!old) list.push(structuredClone(g));
+                    else if(mode!=='skip') Object.assign(old,g);
+                }
+                continue;
+            }
             if (key === 'comicStudio') {
                 if (mode === 'replace') d.comicStudio = { books: [] };
                 const books = (d.comicStudio ||= { books: [] }).books ||= [], have = new Map(books.map(b => [b.id, b]));
@@ -323,17 +335,21 @@ async function applyImport(p, mode, sel) {
                 d.history.sort((a, b) => (b.at || 0) - (a.at || 0)); continue;
             }
             const src = norm[key] || inc[key] || {};
+            if(key==='characters') for(const c of Object.values(src)) if(c && !c.genderId && ['girl','boy','other'].includes(c.gender)) c.genderId=c.gender;
+
             if (mode === 'replace') d[key] = {};
             const to = d[key] ||= {};
             for (const [id, it] of Object.entries(src)) {
                 if (['__proto__', 'prototype', 'constructor'].includes(id)) continue;
                 if (!to[id]) { to[id] = structuredClone(it); add++; continue; }
                 if (mode === 'over') { to[id] = structuredClone(it); continue; }
+                if(key==='vibeGroups' && Array.isArray(it?.vibes) && Array.isArray(to[id]?.vibes))
+                    for(const v of it.vibes) if(v && !to[id].vibes.some(x=>v.id && x?.id===v.id)) to[id].vibes.push(v);
                 if (Array.isArray(it?.images) && Array.isArray(to[id].images)) for (const im of it.images) if (!to[id].images.some(x => x.id === im.id || x.path === im.path)) to[id].images.push(im);
             }
         }
     }
-    if (sel.has('lib')) { for (const [k, v] of Object.entries(inc.templates || {})) if (mode === 'over' || !d.templates[k]) d.templates[k] = v; if (!d.active && inc.active) d.active = inc.active; }
+    if (sel.has('lib')) { for (const [k, v] of Object.entries(inc.templates || {})) if (mode === 'over' || !d.templates[k]) d.templates[k] = v; if (!d.active && inc.active) { d.active = inc.active; delete A().gen.model; } }
     if (sel.has('ai')) {
         const ai = AI.aiCfg(); for (const [k, v] of Object.entries(inc.aiPresets?.list || {})) if (mode !== 'skip' || !ai.list[k]) ai.list[k] = v;
         const o = d.options ||= {}; o.apis ||= [];
@@ -345,6 +361,10 @@ async function applyImport(p, mode, sel) {
         for (const f of ia.fixed || []) { const i = a.fixed.findIndex(x => x.id === f.id); if (i < 0) a.fixed.push(f); else if (mode === 'over') a.fixed[i] = f; }
         a.wild ||= {}; for (const [id, w] of Object.entries(ia.wild || {})) if (!a.wild[id] || mode === 'over') a.wild[id] = w;
         a.snips ||= []; for (const s of ia.snips || []) { const i = a.snips.findIndex(x => x.id === s.id); if (i < 0) a.snips.push(s); else if (mode === 'over') a.snips[i] = s; }
+        if(ia.brush && Array.isArray(ia.brush.palettes)){
+            const palettes=a.brush?.palettes;
+            if(palettes)for(const item of ia.brush.palettes)if(!palettes.some(p=>p.name===item.name&&String(p.colors)===String(item.colors)))palettes.push(item);
+        }
         if (ia.ref && (mode !== 'skip' || !a.ref)) a.ref = structuredClone(ia.ref);
         if (ia.scene && (mode !== 'skip' || !a.scene?.t)) a.scene = structuredClone(ia.scene);
         if (Array.isArray(ia.cast)) a.cast = ia.cast.filter(k => (d.characters || {})[k]);
@@ -353,7 +373,7 @@ async function applyImport(p, mode, sel) {
         if (Array.isArray(ia.shareBlocked)) a.shareBlocked = [...new Set([...(a.shareBlocked || []), ...ia.shareBlocked])];
         if (ia.versions) { a.versions ||= {}; for (const [k, v] of Object.entries(ia.versions)) a.versions[k] ||= v; }
     }
-    for (const [k, v] of Object.entries(inc)) if (!(k in d) && k !== 'app') d[k] = v; // 不认识的字段原样留着
+    for (const [k, v] of Object.entries(inc)) if (!(k in d) && !['app','genders'].includes(k)) d[k] = v; // 不认识的字段原样留着
     S.data = { ...d, ...M.normalizeData(structuredClone(d)), app: d.app };
     await db.saveData(S.data, { flush: true }); afterDataChange();
     return `已导入：新增 ${add} 项${nImg ? `、${nImg} 张图` : ''}`;
@@ -423,7 +443,7 @@ async function exportZip() {
     for (const c of Object.values(d.characters || {})) for (const o of c.outfits || []) if (o.image) paths.add(o.image);
     for (const g of Object.values(d.charRefGroups || {})) for (const r of g.refs || []) if (r.path) paths.add(r.path);
     for (const b of d.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) paths.add(pg.image);
-    for (const g of Object.values(d.vibeGroups || {})) for (const v of g.vibes || []) { if (v.path) paths.add(v.path); if (v.thumb) paths.add(v.thumb); }
+    for (const g of Object.values(d.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) paths.add(v.path); if (v.thumb) paths.add(v.thumb); }
     if (A().ref?.path) paths.add(A().ref.path);
     const out = structuredClone(d); if (out.app?.nai) { delete out.app.nai.naiKey; delete out.app.nai.naiSiteKey; } for (const a of out.options?.apis || []) a.key = ''; delete out.app?.trash;
     const files = [{ name: 'data.json', data: new TextEncoder().encode(JSON.stringify({ app: 'zhiku-app', version: VERSION, exportedAt: new Date().toISOString(), data: out })) }];

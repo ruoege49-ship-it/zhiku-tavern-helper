@@ -4,13 +4,13 @@ import { ico, row } from './kit.js';
 import * as N from './lib/nai.js';
 import * as AI from './lib/ai.js';
 import { qualityPresets } from './lib/quality.js';
-import { renderGen, showHero, G, sizeOf, castList, charPrompt, peopleTags, joinTags, hasKey, storeResult, pickFromHistory, heroNow, renderFix, sizeName, orientOf, SIZE_LIST } from './app.js';
+import { placeRef,currentModel,renderGen, showHero, G, sizeOf, castList, charPrompt, peopleTags, joinTags, hasKey, storeResult, pickFromHistory, heroNow, renderFix, sizeName, orientOf, SIZE_LIST } from './app.js';
 const SIZES2 = k => String(k).replace('x', '×');
 const push0Params = () => openSheet('params');
 import { naiCfg } from './settings.js';
 import { renderLib, setActive } from './lib.js';
 import { recordVersion } from './extra.js';
-import { kvGet, kvSet } from './lib/db.js';
+import { initDraw } from './draw.js';
 import { rollGen, cats, isOn, setOn, poolItems } from './combo.js';
 import { BUILTIN_SCENES, BUILTIN_GROUPS, autoTags } from './scenes.js';
 import { longPress } from './ui.js';
@@ -45,14 +45,14 @@ function saveStr(asNew) {
 const UCPS = [['Heavy', '重'], ['Light', '轻'], ['Human Focus', '人物'], ['Furry Focus', '兽人'], ['', '不加'], ['custom', '自己写']];
 const fixedOn = () => { const sc = A().scene; return sc?.on && String(sc.t || '').trim() ? [sc] : []; };
 function promptParts() {
-    const d = D(), s = naiCfg(), g = G(), cs = castList();
+    const d = D(), s = {...naiCfg(),novelaimode:currentModel()}, g = G(), cs = castList();
     const tr = t => { const c = A().trCache?.[t]; if (c) return { t: c }; if (g.posZh === t && g.posEn) return { t: g.posEn }; return AI.hasChinese(t) ? { t, zh: true } : { t }; };
     const artist = d.active && M.resolveTicket(d, d.active) ? M.ticketString(d, d.active) : '';
     const aneg = d.active && M.resolveTicket(d, d.active) ? M.ticketNeg(d, d.active) : '';
     const q = qualityPresets({ ...s, UCP_novelai: N.ucpValue(s) }); if (String(s.UCP_novelai) === 'custom') q.ucp = String(s.UCP_custom || '').trim();
     const pos = g.pos.trim() ? tr(g.pos.trim()) : null;
     const fx = fixedOn().map(f => tr(f.t));
-    const people = cs.length ? joinTags([peopleTags(cs), ...(cs.length === 1 ? [charPrompt(cs[0])] : [])]) : '';
+    const people = cs.length ? joinTags([peopleTags(cs), ...(cs.length === 1 ? [charPrompt(cs[0]).replace(/^1(?:girl|boy|other)(?:,\s*|$)/,'')] : [])]) : '';
     const combo = G().comboOn ? GC().filter(x => x.it).map(x => x.it[1]).join(', ') : '';
     const P = [['s1', '画师串', artist], ['s2', '角色', people], ['', '画什么', pos], ['s3', '固定提示词', fx], ['s4', '随机 tag 组合', combo], ['s5', '质量词', String(s.AQT_novelai) !== '' ? q.aqt : '']];
     const Nn = [['s5', '负面预设', q.ucp], ['s1', '这串的负面', aneg], ['s3', '固定负面', fixedOn().map(f => f.neg).filter(Boolean).join(', ')], ['s6', '这次的负面', g.neg || ''], ['s2', '角色的负面', cs.map(c => c.negative).filter(Boolean).join(', ')]];
@@ -69,7 +69,7 @@ function drawPrompt() {
     $('#ppNeg').innerHTML = Nn.map(([c, , v]) => seg(c, v)).join('').replace(/, $/, '') || '<span class="nt">没有负面</span>';
     const lg = L => L.filter(([c, , v]) => c && (Array.isArray(v) ? v.length : String(v?.t ?? v ?? '').trim())).map(([c, n]) => `<span><b class="${c}"></b>${n}</span>`).join('');
     $('#ppPosL').innerHTML = lg(P); $('#ppNegL').innerHTML = lg(Nn);
-    const g = G(), [w, h] = sizeOf(), s = naiCfg();
+    const g = G(), [w, h] = sizeOf(), s = {...naiCfg(),novelaimode:currentModel()};
     $('#ppParam').innerHTML = `${ico('shape', 22)}<span class="t">${sizeName(g.size)}　${w}×${h}</span><span class="v">${g.steps} 步　${esc((N.SAMPLERS.find(x => x[0] === s.novelai_sampler)?.[1] || s.novelai_sampler).replace('（默认）', ''))}</span>`;
 }
 const plainOf = el => el.textContent.replace(/（有中文，生成时先转成标签）/g, '');
@@ -117,24 +117,10 @@ let fxSeg = 'scene';
 function drawFxSeg() { $$('#fxSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === fxSeg)); $('#fxScene').hidden = fxSeg !== 'scene'; $('#fxComboBox').hidden = fxSeg !== 'combo'; }
 
 // ═════ 自己画 ═════
-const COLORS = ['#1E1B18', '#7A7570', '#FFFFFF', '#D94A3A', '#F0913A', '#F2D04B', '#5BAA5E', '#4A86D9', '#8A5BD1', '#F4C8B0', '#8B5A3C', '#F2A6C0'];
-let dw = { color: COLORS[0], size: 8, mode: 'pen', undo: [], ctx: null, drawing: false, last: null, saveT: 0 };
-async function openDraw() {
-    const [w, h] = sizeOf(); const c = $('#dwCanvas');
-    c.width = Math.round(w / 2); c.height = Math.round(h / 2);
-    const x = c.getContext('2d'); dw.ctx = x; dw.undo = [];
-    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-    const draft = await kvGet('drawDraft').catch(() => null);
-    if (draft?.w === c.width && draft?.h === c.height && draft.url) { const im = new Image(); im.onload = () => x.drawImage(im, 0, 0); im.src = draft.url; }
-    fitCanvas(c, $('#dwStage'));
-    $('#dwColors').innerHTML = COLORS.map(col => `<button style="background:${col}" data-c="${col}"${col === dw.color ? ' class="on"' : ''} aria-label="颜色"></button>`).join('');
-}
 function fitCanvas(c, stage) {
     requestAnimationFrame(() => { const r = stage.getBoundingClientRect(); const k = Math.min((r.width - 32) / c.width, (r.height - 16) / c.height); c.style.width = c.width * k + 'px'; c.style.height = c.height * k + 'px'; });
 }
 const cpt = (c, e) => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
-function dwLine(a, b) { const x = dw.ctx; x.save(); x.strokeStyle = dw.mode === 'erase' ? '#fff' : dw.color; x.lineWidth = dw.mode === 'erase' ? dw.size * 3 : dw.size; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke(); x.restore(); }
-
 // ═════ 局部重绘 ═════
 let ip = null;
 function ipLoad(i) {
@@ -181,13 +167,13 @@ async function ipGo() {
     ip.busy = true; drawVers(); $('#ipGo').disabled = true;
     try {
         let add = '';
-        if (text) { add = AI.hasChinese(text) ? (AI.currentApi() ? await AI.translateToTags(text) : (/nai-diffusion-5/.test(naiCfg().novelaimode) ? text : (() => { throw new Error('写的是中文，要先到设置 → AI 预设加一个接口才能转成标签'); })())) : text; }
+        if (text) { add = AI.hasChinese(text) ? (AI.currentApi() ? await AI.translateToTags(text) : (/nai-diffusion-5/.test(currentModel()) ? text : (() => { throw new Error('写的是中文，要先到设置 → AI 预设加一个接口才能转成标签'); })())) : text; }
         let base = v.sent?.prompt || '', negBase = v.sent?.negative || '';
         if (!base) { const { composeNow } = await import('./app.js'); const c = await composeNow(); base = c.positive; negBase = c.negative; }
         const prompt = joinTags([add, base]);
         if (!prompt) throw new Error('写一句想改成什么再试');
         const ic = $('#ipImg');
-        const out = await N.inpaint({ image: ic.toDataURL('image/png').split(',')[1], mask: mask.split(',')[1], prompt, negative: negBase, width: ic.width, height: ic.height, strength: ip.str });
+        const out = await N.withModel(currentModel(),()=>N.inpaint({ image: ic.toDataURL('image/png').split(',')[1], mask: mask.split(',')[1], prompt, negative: negBase, width: ic.width, height: ic.height, strength: ip.str }));
         const it = await storeResult({ image: out, sent: { ...(v.sent || {}), prompt, negative: negBase, inpaintOf: v.path, inpaintText: text } }, '局部重绘');
         ip.vers.push({ path: it.url, label: '第 ' + ip.vers.length + ' 次', sent: it.sent });
         ip.busy = false; ipLoad(ip.vers.length - 1); drawVers(); showHero(it.url);
@@ -260,7 +246,7 @@ export function initGen2() {
     // 负面
     onSheet.neg = () => {
         $('#negThis').value = G().neg || '';
-        const s = naiCfg(), d = D(), aneg = d.active && M.resolveTicket(d, d.active) ? M.ticketNeg(d, d.active) : '';
+        const s = {...naiCfg(),novelaimode:currentModel()}, d = D(), aneg = d.active && M.resolveTicket(d, d.active) ? M.ticketNeg(d, d.active) : '';
         $('#negRows').innerHTML = row({ ic: 'neg', t: '负面预设', v: UCPS.find(x => x[0] === String(s.UCP_novelai))?.[1] || s.UCP_novelai, attrs: ' data-n="ucp"' }) + row({ ic: 'list', t: '这串的负面', v: esc(aneg || '没写'), attrs: ' data-n="str"' }) + row({ ic: 'book', t: '固定负面', v: fixedOn().filter(f => f.neg).length ? fixedOn().filter(f => f.neg).length + ' 条' : '没有', attrs: ' data-n="fx"' });
     };
     $('#negThis').addEventListener('input', () => { G().neg = $('#negThis').value; save(); renderGen(); });
@@ -284,11 +270,11 @@ export function initGen2() {
     $('#refQ').addEventListener('click', e => {
         const b = e.target.closest('[data-rq]'); if (!b) return; const k = b.dataset.rq;
         if (k === 'draw') push('draw');
-        if (k === 'his') pickFromHistory(path => { A().ref = { path, strength: A().ref?.strength ?? 0.7 }; save(); renderGen(); drawRefQ(); toast('已放进垫图'); }, '挑一张当垫图');
-        if (k === 'last') { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } A().ref = { path: p, strength: A().ref?.strength ?? 0.7 }; save(); renderGen(); drawRefQ(); toast('已放进垫图'); }
+        if (k === 'his') pickFromHistory(path => { placeRef(path); closeSheet(); }, '挑一张当垫图');
+        if (k === 'last') { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } placeRef(p); closeSheet(); }
         if (k === 'x') { A().ref = null; save(); renderGen(); drawRefQ(); }
     });
-    $('#refQ').addEventListener('change', async e => { if (!e.target.matches('#rqFile')) return; const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); A().ref = { path: im.path, strength: 0.7 }; save(); renderGen(); drawRefQ(); toast('已放进垫图'); } catch (er) { toast(errText(er)); } });
+    $('#refQ').addEventListener('change', async e => { if (!e.target.matches('#rqFile')) return; const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); placeRef(im.path); closeSheet(); } catch (er) { toast(errText(er)); } });
     $('#shpSeg').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; const o = b.dataset.v, g = G();
         if (orientOf(g.size) === o) { push0Params(); return; }
         const [w, h] = sizeOf(); let k = null;
@@ -296,22 +282,10 @@ export function initGen2() {
         g.size = k; save(); renderGen(); toast(sizeName(k) + '　' + SIZES2(k), { icon: 'shape' }); };
     // 垫图（面板，参考图入口还在）
     $('#refDraw').onclick = () => { closeSheet(); push('draw'); };
-    $('#refHis').onclick = () => pickFromHistory(path => { A().ref = { path, strength: A().ref?.strength ?? 0.7 }; save(); renderGen(); toast('已放进垫图'); });
-    $('#refLast').onclick = () => { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } A().ref = { path: p, strength: A().ref?.strength ?? 0.7 }; save(); renderGen(); closeSheet(); toast('已放进垫图'); };
+    $('#refHis').onclick = () => pickFromHistory(path => { placeRef(path); closeSheet(); });
+    $('#refLast').onclick = () => { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } placeRef(p); closeSheet(); };
     // 自己画
-    onPage.draw = () => openDraw();
-    const dc = $('#dwCanvas');
-    dc.addEventListener('pointerdown', e => { dw.drawing = true; dc.setPointerCapture(e.pointerId); dw.undo.push(dw.ctx.getImageData(0, 0, dc.width, dc.height)); if (dw.undo.length > 30) dw.undo.shift(); dw.last = cpt(dc, e); dwLine(dw.last, dw.last); });
-    dc.addEventListener('pointermove', e => { if (!dw.drawing) return; const p = cpt(dc, e); dwLine(dw.last, p); dw.last = p; });
-    const dwEnd = () => { if (!dw.drawing) return; dw.drawing = false; clearTimeout(dw.saveT); dw.saveT = setTimeout(() => kvSet('drawDraft', { w: dc.width, h: dc.height, url: dc.toDataURL('image/png') }).catch(() => {}), 500); };
-    dc.addEventListener('pointerup', dwEnd); dc.addEventListener('pointercancel', dwEnd);
-    $('#dwUndo').onclick = () => { const s = dw.undo.pop(); if (s) dw.ctx.putImageData(s, 0, 0); };
-    $('#dwClear').onclick = async () => { if (!(await ask({ title: '清空这张？', ok: '清空', danger: true }))) return; dw.undo.push(dw.ctx.getImageData(0, 0, dc.width, dc.height)); dw.ctx.fillStyle = '#fff'; dw.ctx.fillRect(0, 0, dc.width, dc.height); kvSet('drawDraft', null).catch(() => {}); };
-    $('#dwColors').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; dw.color = b.dataset.c; dw.mode = 'pen'; $$('#dwMode button').forEach(x => x.classList.toggle('on', x.dataset.v === 'pen')); $$('#dwColors button').forEach(x => x.classList.toggle('on', x === b)); };
-    $('#dwMode').onclick = e => { const b = e.target.closest('button'); if (!b) return; dw.mode = b.dataset.v; $$('#dwMode button').forEach(x => x.classList.toggle('on', x === b)); };
-    knob($('#dwSize'), 2, 80, 8, v => { dw.size = v; });
-    $('#dwUse').onclick = async () => { try { const im = await db.putImage(dc.toDataURL('image/png')); A().ref = { path: im.path, strength: 0.8, drawn: true }; save(); renderGen(); back(); toast('已放进垫图，重绘强度调大一点，画得粗也没关系'); } catch (e) { toast(errText(e)); } };
-    // 局部重绘
+    initDraw();
     onPage.inpaint = ({ path }) => {
         const it = D().history.find(h => h.url === path);
         ip = { vers: [{ path, label: '原图', sent: it?.sent }], cur: 0, mode: 'draw', size: 40, str: 0.7, data: null, hist: [], busy: false };
@@ -331,12 +305,12 @@ export function initGen2() {
     knob($('#ipSize'), 8, 160, 40, v => { if (ip) ip.size = v; });
     $('#ipStr').onclick = async () => { if (!ip) return; const v = await pick('改多少', [{ v: 0.4, t: '改一点点（修细节）', ic: 'sliders' }, { v: 0.7, t: '正常', ic: 'sliders' }, { v: 0.9, t: '大改', ic: 'sliders' }], ip.str); if (v) { ip.str = v; $('#ipStr').lastChild.textContent = { 0.4: '改一点', 0.7: '改多少', 0.9: '大改' }[v]; } };
     $('#ipGo').onclick = ipGo;
-    window.addEventListener('resize', () => { if ($('#draw').classList.contains('on')) fitCanvas($('#dwCanvas'), $('#dwStage')); if ($('#inpaint').classList.contains('on')) { fitCanvas($('#ipImg'), $('#ipStage')); fitCanvas($('#ipMask'), $('#ipStage')); } });
+    window.addEventListener('resize', () => { if ($('#inpaint').classList.contains('on')) { fitCanvas($('#ipImg'), $('#ipStage')); fitCanvas($('#ipMask'), $('#ipStage')); } });
 }
 export function renderStrLine() {
     const d = D(), r = d.active, t = r && M.resolveTicket(d, r);
     $('#strTxt').textContent = t ? M.ticketString(d, r) + (M.ticketNeg(d, r) ? '　负面：' + M.ticketNeg(d, r) : '') : '还没选画师串，点「改」直接写一串';
-    const scOn = fixedOn().length > 0, cOn = G().comboOn && GC().some(x => x.it); $('#entFixed').textContent = scOn && SC().n ? SC().n : '固定提示词'; $('#entFixedB').classList.toggle('on', scOn || cOn);
+    const scOn = fixedOn().length > 0, cOn = G().comboOn && GC().some(x => x.it); $('#entFixed').textContent = '固定词'; $('#entFixedB').classList.toggle('on', scOn || cOn);
     $$('#shpSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === orientOf(G().size)));
     drawRefQ();
     $('#entNeg').textContent = G().neg ? '负面 改了' : '负面'; $('#entNegB').classList.toggle('on', !!G().neg);
@@ -349,9 +323,10 @@ export function drawRefQ() {
     const q = $('#refQ'); if (q.hidden) return;
     const r = A().ref;
     if (r) {
-        q.innerHTML = `<img id="rqImg" alt="底图"><div class="flex1" style="display:flex;flex-direction:column;gap:0"><div class="knobrow"><span class="sub sm" style="width:56px">重绘强度</span><div class="knob" id="rqK" role="slider" tabindex="0" aria-label="重绘强度，越大越不像底图" aria-valuemin="1" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqN">${Math.round((r.strength ?? 0.7) * 100)}</span></div><div class="knobrow"><span class="sub sm" style="width:56px">噪声</span><div class="knob" id="rqZ" role="slider" tabindex="0" aria-label="噪声，加一点多些细节" aria-valuemin="0" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqZN">${Math.round((r.noise ?? 0) * 100)}</span></div></div><button class="ib sm" data-rq="x" aria-label="不用垫图">${ico('x', 20)}</button>`;
+        q.innerHTML = `<div class="refhead"><b>垫图</b><span>尺寸跟着底图：${orientOf(G().size)} ${sizeOf().join('×')}</span><button data-rq="x" aria-label="不用垫图">${ico('x',18)}</button></div><img id="rqImg"  alt="底图"><div class="flex1" style="display:flex;flex-direction:column;gap:0"><div class="knobrow"><button class="sub sm" id="refHelp">重绘强度${ico('info',14)}</button><div class="knob" id="rqK" role="slider" tabindex="0" aria-label="重绘强度，越大越不像底图" aria-valuemin="1" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqN">${Math.round((r.strength ?? 0.6) * 100)}</span></div><div class="knobrow"><span class="sub sm" style="width:56px">噪声</span><div class="knob" id="rqZ" role="slider" tabindex="0" aria-label="噪声，加一点多些细节" aria-valuemin="0" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqZN">${Math.round((r.noise ?? 0) * 100)}</span></div></div>`;
         db.thumbUrl(r.path).then(t => { const i = $('#rqImg'); if (i) i.src = t.url; }).catch(() => {});
-        rqSet = knob($('#rqK'), 1, 99, Math.round((r.strength ?? 0.7) * 100), v => { if (A().ref) { A().ref.strength = v / 100; $('#rqN').textContent = v; save(); } });
+        $('#refHelp').onclick=()=>toast('越小越像底图，照着草图构图用 45–60',{icon:'info'});
+        rqSet = knob($('#rqK'), 1, 99, Math.round((r.strength ?? 0.6) * 100), v => { if (A().ref) { A().ref.strength = v / 100; $('#rqN').textContent = v; save(); } });
         knob($('#rqZ'), 0, 99, Math.round((r.noise ?? 0) * 100), v => { if (A().ref) { A().ref.noise = v / 100; $('#rqZN').textContent = v; save(); } });
     } else {
         q.innerHTML = `<label class="rq">${ico('img', 20)}相册<input type="file" id="rqFile" accept="image/*" hidden></label><button class="rq" data-rq="draw">${ico('pen', 20)}自己画</button><button class="rq" data-rq="his">${ico('clock', 20)}历史</button><button class="rq" data-rq="last">${ico('refresh', 20)}刚出的</button>`;

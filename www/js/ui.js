@@ -48,6 +48,7 @@ export const back = () => { const id = stack.pop(); if (!id) return false; $('#'
 export const topPage = () => stack.at(-1);
 /** 系统返回键：先关面板，再退推入页，再回到生图页，最后才退出 */
 export function handleBack() {
+    if ($('#models') && !$('#models').hidden) { $('#models').hidden = true; return true; }
     if (curSheet) { closeSheet(); return true; }
     if (back()) return true;
     if (curTab !== 'gen') { tab('gen'); return true; }
@@ -119,6 +120,10 @@ export const segSet = (el, v) => [...el.children].forEach(x => x.classList.toggl
 
 /** 长按：返回 cleanup。onLong(e, target)；按住期间手指移动超过 8px 取消 */
 export function longPress(root, sel, onLong, ms = 450) {
+    const protect = () => root.querySelectorAll('img:not([draggable="false"])').forEach(i => i.draggable=false);
+    protect();
+    new MutationObserver(protect).observe(root,{childList:true,subtree:true});
+    root.addEventListener('dragstart',e=>e.preventDefault());
     let p = null;
     root.addEventListener('pointerdown', e => { const t = e.target.closest(sel); if (!t) return; p = { t, x: e.clientX, y: e.clientY, fired: false, timer: setTimeout(() => { if (!p) return; p.fired = true; navigator.vibrate?.(12); onLong(e, t); }, ms) }; });
     root.addEventListener('pointermove', e => { if (p && !p.fired && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) { clearTimeout(p.timer); p = null; } });

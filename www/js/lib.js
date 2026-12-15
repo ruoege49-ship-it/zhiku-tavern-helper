@@ -10,7 +10,7 @@ let kind = 'str', q = '', shown = 0, list = [], hA = 0, hB = 0, obs = null, gen 
 const sel = new Set(); let selecting = false;
 
 export function setActive(ref, { quiet = false } = {}) {
-    const d = D(); d.active = ref; if (ref) M.touchRecent(d, ref); save(); renderGen();
+    const d = D(); if (!ref || !d.active || !M.sameRef(ref,d.active)) delete A().gen.model; d.active = ref; if (ref) M.touchRecent(d, ref); save(); renderGen();
     $$('#lib .art').forEach(b => b.classList.toggle('cur', !!ref && b.dataset.t === ref.type && b.dataset.id === ref.id));
     if (!quiet && ref) toast('已换成 ' + M.ticketName(d, ref));
 }
@@ -53,7 +53,7 @@ async function more() {
         const ratio = t?.w && t?.h ? t.h / t.w : 0.67;
         const cur = M.sameRef(r, d.active), s = sel.has(x.type + ':' + x.id);
         const sub = x.type === 'group' ? [`${x.it.members.length} 位`, x.it.model ? modelShort(x.it.model) : '', x.it.note || ''].filter(Boolean).join('　') : [x.it.note || '', x.it.images.length ? x.it.images.length + ' 张例图' : ''].filter(Boolean).join('　');
-        const ph = t?.url ? `<span class="ph" style="aspect-ratio:${(1 / ratio).toFixed(4)}"><img src="${t.url}" alt="" loading="lazy"></span>` : `<span class="ph noimg">${ico('img', 24)}${cov ? '<span>图没导进来</span>' : ''}</span>`;
+        const ph = t?.url ? `<span class="ph" style="aspect-ratio:${(1 / ratio).toFixed(4)}"><img draggable="false" src="${t.url}" alt="" loading="lazy"></span>` : `<span class="ph noimg">${ico('img', 24)}${cov ? '<span>图没导进来</span>' : ''}</span>`;
         const html = `<button class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${s ? '<span class="tick">✓</span>' : ''}${isBlocked(r) ? `<span class="banb" aria-label="拉黑了">${ico('ban', 18)}</span>` : ''}<b>${esc(nameOf(d, r))}</b><small>${esc(sub)}</small></button>`;
         const h = ratio * 170 + 64 + Math.ceil(nameOf(d, r).length / 9) * 20;
         if (hA <= hB) { A += html; hA += h; } else { B += html; hB += h; }

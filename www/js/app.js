@@ -7,7 +7,7 @@ import { initLib, renderLib, setActive } from './lib.js';
 import { initSettings, naiCfg } from './settings.js';
 import { initLog, addLog } from './log.js';
 import { initQueue, openBatchGen, queueBusy } from './queue.js';
-import { initExtra, trashPut, purgeTrash, isBlocked, blockSheet, Undo, checkClipboardCode, wildNames, expandWild, lintPrompt } from './extra.js';
+import { initExtra, trashPut, isBlocked, blockSheet, Undo, checkClipboardCode, wildNames, expandWild, lintPrompt } from './extra.js';
 import { ico } from './kit.js';
 import { initGen2, renderStrLine } from './gen2.js';
 import { initCharacters } from './characters.js';
@@ -15,7 +15,9 @@ import { initComic } from './comic.js';
 import { initShare } from './share.js';
 import { migrateLegacyData } from './legacy-merge.js';
 
-export const VERSION = '0.2.10';
+import { initVibes, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
+import { initControls, tuning, viewer, genderChoice } from './controls.js';
+export const VERSION = '0.2.13';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -24,7 +26,13 @@ async function boot() {
     // 未知字段原样留着（酒馆版导进来的、以后版本加的），再用酒馆版的 normalizeData 补齐
     S.data = raw ? { ...raw, ...M.normalizeData(structuredClone(raw)) } : M.emptyData();
     if (raw?.app) S.data.app = raw.app;
+    if(!Array.isArray(S.data.genders)) {
+        const old=S.data.genders;
+        S.data.genders=old&&typeof old==='object'?Object.values(old):[];
+        if(old)S.data.legacyGenders=old;
+    }
     const a = A();
+    if(!raw) (a.nai ||= {}).novelaimode=N.MODELS.find(x=>x[1].endsWith(' 5 Full'))[0];
     const migrated = migrateLegacyData(S.data, M);
     a.gen ||= { pos: '', size: '竖', count: 1, steps: 28, free: true, cw: 1024, ch: 1536 };
     a.gen.count = 1;
@@ -40,9 +48,9 @@ async function boot() {
     db.setTavernBase(a.tavernUrl);
     AI.configureAi({ getData: D, save });
     N.configureNai({ getSettings: naiCfg, onNotice: m => { toast(m); addLog({ kind: 'nai', title: m, ok: true, detail: '' }); }, getComic: () => D().options });
-    initNav(); await initLog(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initExtra(); initGen2(); initCharacters(); initComic(); initShare(); await initQueue();
+    initNav(); initControls(); initVibes(); await initLog(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initExtra(); initGen2(); initCharacters(); initComic(); initShare(); await initQueue();
     renderGen(); showHero();
-    purgeTrash();
+
     if (!raw || migrated) save({ flush: true });
     if (window.ZK_DEMO) window.__zk = { D, A, save, M, db, renderGen, renderLib, showHero, storeResult };
     if (!a.welcomed && !window.ZK_DEMO) push('welcome');
@@ -71,9 +79,14 @@ export const sizeOf = (g = G()) => { if (g.size === '自定') return [Math.max(6
 export const SIZE_OF = SIZES;
 const fixedOn = () => { const sc = A().scene; return sc?.on && String(sc.t || '').trim() ? [sc] : []; };
 const castList = (keys = A().cast) => keys.map(k => D().characters?.[k]).filter(Boolean);
+export function currentModel(snap=G()) {
+    const ref=snap===G()?D().active:snap.active;
+    const bound=ref && M.resolveTicket(D(),ref)?.item?.model;
+    return [snap.model,bound,naiCfg().novelaimode].find(m=>N.MODELS.some(([id])=>id===m)) || N.DEFAULTS.novelaimode;
+}
 function costs() {
     const g = G(), [w, h] = sizeOf();
-    const extra = !!A().ref || (A().useRef && castList().some(c => c.charRef && D().charRefGroups?.[c.charRef]?.refs?.length) && N.charRefSupported());
+    const extra = vibeCost(currentModel(),g.free) || !!A().ref || (A().useRef && castList().some(c => c.charRef && D().charRefGroups?.[c.charRef]?.refs?.length) && N.charRefSupported(currentModel()));
     return g.free ? extra : (g.steps > 28 || w * h > 1024 * 1024 || extra);
 }
 export const hasKey = () => { const s = naiCfg(); return s.naiMode === 'site' ? !!String(s.naiSite || '').trim() : !!String(s.naiKey || '').trim(); };
@@ -84,6 +97,9 @@ export function renderGen() {
     $('#artName').innerHTML = (blocked ? `<span class="ban">${ico('ban', 16)}</span>` : '') + esc(name || '没选画师串');
     $('#artName').style.display = 'flex'; $('#artName').style.alignItems = 'center'; $('#artName').style.gap = '4px';
     const t = d.active && M.resolveTicket(d, d.active);
+    $('#modelBtn').innerHTML=esc(modelShort(currentModel()).replace('Anime ','')) + '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>';
+    vibeButton();
+    if(!heroPath) $('#hero').style.aspectRatio=sizeOf().join('/');
     $('#artCount').textContent = t ? (t.type === 'group' ? `${t.item.members.length} 位` : '单个画师') : '';
     const cov = d.active && M.ticketCover(d, d.active), sw = $('#artSw');
     sw.style.backgroundImage = '';
@@ -95,7 +111,7 @@ export function renderGen() {
     renderStrLine();
     if (A().ref) db.thumbUrl(A().ref.path).then(t => { const i = $('#entRefImg'); if (i) i.src = t.url; });
     const [w, h] = sizeOf();
-    $('#parTxt').textContent = `${sizeName(g.size)}　${w}×${h}　${g.steps} 步`;
+    $('#parTxt').textContent = `${sizeName(g.size)}　${w}×${h}　${g.steps} 步　CFG ${naiCfg().nai3Scale}`;
     $('#goNote').textContent = costs() ? '会花 Anlas' : '不花 Anlas';
     if ($('#pos').value !== g.pos && document.activeElement !== $('#pos')) $('#pos').value = g.pos;
     $('#posUndo').disabled = !posUndo.canUndo(); $('#posRedo').disabled = !posUndo.canRedo();
@@ -122,7 +138,7 @@ export async function showHero(path) {
     if (!path) { img.classList.remove('on'); img.removeAttribute('src'); renderGen(); return; }
     const u = await db.imageUrl(path).catch(() => '');
     if (heroPath !== path) return;
-    img.onload = () => img.classList.add('on'); img.src = u;
+    img.onload = () => { $('#hero').style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight; img.classList.add('on'); }; img.src = u;
 }
 // 正面提示词：撤销 重做
 export const posUndo = new Undo(() => G().pos, v => { G().pos = v; $('#pos').value = v; if ($('#pePos')) $('#pePos').value = v; save(); renderGen(); });
@@ -161,20 +177,7 @@ function initGen() {
 const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI Diffusion ', 'NAI ');
 
 // ── 看大图（推入页） ──
-let vCur = null;
-function initViewer() {
-    onPage.viewer = async ({ path }) => {
-        const item = D().history.find(h => h.url === path); vCur = { path, item };
-        $('#vTitle').textContent = item ? `${dayLabel(item.at)} ${new Date(item.at).toTimeString().slice(0, 5)}` : '这张图';
-        $('#vImg').src = ''; $('#vImg').src = await db.imageUrl(path).catch(() => '');
-        $('#vPrompt').textContent = item?.sent ? item.sent.prompt + (item.sent.chars?.length ? ' | ' + item.sent.chars.join(' | ') : '') : '没有记下提示词';
-        $('#vPrompt').hidden = false;
-        const acts = [['inpaint', 'pen', '局部重绘'], ['i2i', 'img', '拿去垫图'], ['save', 'book', '存成例图'], ['again', 'refresh', '再来一张'], ['album', 'download', '存到相册'], ['copy', 'copy', '复制提示词'], ['find', 'search', '找像的画师'], ['del', 'trash', '删掉']];
-        $('#vActs').innerHTML = acts.map(([k, ic, t]) => `<button data-a="${k}"${k === 'del' ? ' class="danger"' : ''}>${ico(ic, 22)}${t}</button>`).join('');
-    };
-    $('#vActs').onclick = e => { const b = e.target.closest('[data-a]'); if (b && vCur) viewerAct(b.dataset.a, vCur.path, vCur.item); };
-    $('#vShare').onclick = async () => { if (!vCur) return; try { const u = await db.imageDataUrl(vCur.path); await saveFile(`智库_${Date.now()}.png`, await (await fetch(u)).blob()); } catch (e) { toast(errText(e)); } };
-}
+function initViewer(){ viewer(viewerAct); }
 /** 存成例图：默认存进出这张图用的那串（没记下就用现在选的那串），也能挑别的；同一张图不复制一份，直接挂上去 */
 export async function saveAsExample(path, item, { pickOther = false } = {}) {
     const d = D();
@@ -202,13 +205,13 @@ export async function saveAsExample(path, item, { pickOther = false } = {}) {
 async function viewerAct(a, path, item) {
     try {
         if (a === 'inpaint') { push('inpaint', { path }); return; }
-        if (a === 'i2i') { A().ref = { path, strength: A().ref?.strength ?? 0.7 }; save(); back(); renderGen(); toast('已放进垫图'); }
+        if (a === 'i2i' && await placeRef(path)) { back(); tab('gen'); }
         if (a === 'save') { await saveAsExample(path, item); return; }
         if (a === 'album') { const how = await saveToAlbum(await db.imageDataUrl(path), `智库_${new Date(item?.at || Date.now()).toISOString().slice(0, 10)}.png`); toast(how === 'share' ? '在弹出的面板里选「保存到相册」或者存到文件夹' : '已存到相册', { icon: how === 'share' ? 'download' : undefined }); }
         if (a === 'again') { if (item?.sent?.prompt) { back(); generate({ raw: item.sent }); } else toast('这张没有记下提示词'); }
         if (a === 'copy') { const { copyText } = await import('./log.js'); await copyText(item?.sent?.prompt || ''); toast('已复制'); }
         if (a === 'find') { push('findArt', { path }); }
-        if (a === 'del') {
+        if (a === 'del' && await ask({title:'删掉这张图？',danger:true,ok:'删掉'})) {
             const d = D(), it = d.history.find(h => h.url === path); if (!it) return;
             d.history = d.history.filter(h => h !== it);
             const tid = trashPut({ kind: 'img', name: '图 1 张', cover: path, payload: { items: [it] } });
@@ -226,17 +229,18 @@ function dropRepeats(text, ...before) {
     return M.tokenize(text).filter(t => { const k = t.text.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).map(t => t.raw || (Math.abs(t.weight - 1) < 0.001 ? t.text : `${M.fmtWeight(t.weight)}::${t.text}::`)).join(', ');
 }
 const tagText = arr => (Array.isArray(arr) ? arr : []).map(x => typeof x === 'string' ? x : x?.en).filter(Boolean).join(', ');
-const GENDER_WORD = /^1?(?:boy|girl|other)s?$/i;
-export function genderOf(c) { const t = (c.appearance || []).map(x => String(x.en || x).toLowerCase()).find(x => /^1?(boy|girl|other)$/.test(x)); return t ? t.replace(/^1/, '') : (c.gender || 'girl'); }
+const GENDER_WORD = /^(?:1?(?:boy|girl|other)s?|futanari|intersex|cuntboy|androgynous|featureless crotch)$/i;
+export function genderOf(c) { const choice=genderChoice(c); if(choice)return choice.count; const t = (c.appearance || []).map(x => String(x.en || x).toLowerCase()).find(x => /^1?(boy|girl|other)$/.test(x)); return t ? t.replace(/^1/, '') : (['boy','other'].includes(c.gender)?c.gender:'girl'); }
 function lookTags(c) {
+    const skip=genderChoice(c)?GENDER_WORD:/^1?(?:boy|girl|other)s?$/i;
     const tag = String(c?.canonTag || '').trim();
-    if (!c?.canonOn || !tag) return tagText((c?.appearance || []).filter(x => !GENDER_WORD.test(String(x.en || x).trim())));
-    const rest = c.canonKeepLook ? tagText((c.appearance || []).filter(x => !GENDER_WORD.test(String(x.en || '').trim()))) : '';
+    if (!c?.canonOn || !tag) return tagText((c?.appearance || []).filter(x => !skip.test(String(x.en || x).trim())));
+    const rest = c.canonKeepLook ? tagText((c.appearance || []).filter(x => !skip.test(String(x.en || x).trim()))) : '';
     return [tag, rest].filter(Boolean).join(', ');
 }
 export function charPrompt(c) {
     const o = c.outfitMode === 'fixed' ? (c.outfits || []).find(x => x.id === c.outfitId) || c.outfits?.[0] : null;
-    return joinTags([genderOf(c), lookTags(c), tagText(o?.tags)]);
+    return joinTags([genderChoice(c)?.tags || genderOf(c), dropRepeats(lookTags(c),genderChoice(c)?.tags), tagText(o?.tags)]);
 }
 export function peopleTags(cs) {
     const n = { girl: 0, boy: 0, other: 0 }; for (const c of cs) n[genderOf(c)]++;
@@ -244,14 +248,14 @@ export function peopleTags(cs) {
     return joinTags([w('boy'), w('girl'), w('other'), cs.length === 1 ? 'solo' : '']);
 }
 export { joinTags };
-export async function toEnglish(text) {
+export async function toEnglish(text,model=currentModel()) {
     const g = G();
     if (!AI.hasChinese(text)) return text;
     A().trCache ||= {};
     if (g.posZh === text && g.posEn) return g.posEn;
     if (A().trCache[text]) return A().trCache[text];
     if (!AI.currentApi()) {
-        if (/nai-diffusion-5/.test(naiCfg().novelaimode)) return text;
+        if (/nai-diffusion-5/.test(model)) return text;
         throw new Error('NovelAI 4.5 看不懂中文：先点「写成标签」，或者到设置 → AI 预设加一个接口');
     }
     toast('先把中文写成标签…');
@@ -261,22 +265,22 @@ export async function toEnglish(text) {
     return en;
 }
 /** 固定提示词有中文：转过一次记住（按原文记） */
-async function sceneEnglish(sc) { const t = expandWild(sc.t); if (!AI.hasChinese(t)) return t; return toEnglish(t); }
+async function sceneEnglish(sc,model) { const t = expandWild(sc.t); if (!AI.hasChinese(t)) return t; return toEnglish(t,model); }
 async function fixedEnglish(f) { const t = expandWild(f.t); if (!AI.hasChinese(t)) return t; if (t === f.t && f.en && f.zh === f.t) return f.en; const en = await toEnglish(t); if (t === f.t) { f.en = en; f.zh = f.t; save(); } return en; }
 /** 生图页现在的设置拍一份（批量用：排队时就定下来，中途改生图页不影响） */
 export function snapshot() {
     const g = G();
-    return { active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
+    return { model:g.model, vibes:selected().map(v=>v.id), active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
 }
 /** 拼出要发给 NovelAI 的提示词。snap 不给就用生图页现在的 */
 export async function composeNow(snap = snapshot(), { posText, charExtra = {}, scene } = {}) {
     const sc = scene !== undefined ? scene : snap.scene;
-    const d = D(), s = naiCfg();
+    const d = D(), s = {...naiCfg(),novelaimode:currentModel(snap)};
     const artist = snap.artistText ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketString(d, snap.active) : '');
     const aneg = snap.artistNeg ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketNeg(d, snap.active) : '');
     const cs = castList(snap.cast);
-    const pos = await toEnglish(expandWild(String(posText ?? snap.pos).trim()));
-    const fixed = sc?.t ? [await sceneEnglish(sc)] : [];
+    const pos = await toEnglish(expandWild(String(posText ?? snap.pos).trim()),s.novelaimode);
+    const fixed = sc?.t ? [await sceneEnglish(sc,s.novelaimode)] : [];
     const q = qualityPresets({ ...s, UCP_novelai: N.ucpValue(s) });
     if (String(s.UCP_novelai) === 'custom') q.ucp = String(s.UCP_custom || '').trim();
     const body = joinTags([peopleTags(cs), pos, ...fixed, ...(snap.combo || [])]);
@@ -287,18 +291,29 @@ export async function composeNow(snap = snapshot(), { posText, charExtra = {}, s
     const chars = multi ? cs.map(c => ({ prompt: joinTags([charPrompt(c), charExtra[c.key] || '']), uc: '' })) : [];
     const single = cs.length === 1 ? joinTags([charPrompt(cs[0]), charExtra[cs[0].key] || '']) : '';
     let director = null;
-    if (snap.useRef && N.charRefSupported()) {
+    if (snap.useRef && N.charRefSupported(s.novelaimode)) {
         const refs = cs.flatMap(c => D().charRefGroups?.[c.charRef]?.refs || []);
         if (refs.length) director = await Promise.all(refs.map(async r => ({ key: M.uid('k'), data: (await db.imageDataUrl(r.path)).split(',')[1], type: r.type || 'character', strength: Number(r.strength ?? 0.6) })));
     }
-    return { positive: single ? joinTags([artist, peopleTags(cs), single, pos, ...fixed, ...(snap.combo || []), dropRepeats(q.aqt, body + ', ' + single)]) : positive, negative, chars, director };
+    return { positive: single ? joinTags([artist, peopleTags(cs), dropRepeats(single,peopleTags(cs)), pos, ...fixed, ...(snap.combo || []), s.AQT_novelai ? dropRepeats(q.aqt, body + ', ' + single) : '']) : positive, negative, chars, director };
+}
+export async function placeRef(path,drawn=false,strength=drawn ? .55 : .6) {
+    try{
+        const im=new Image(); im.src=await db.imageDataUrl(path); await im.decode();
+        const [w,h]=sizeOf(), small=w*h<=640*640;
+        const diff=x=>Math.abs(Math.log((x.w/x.h)/(im.width/im.height)));
+        const best=SIZE_LIST.filter(x=>small===(x.o==='小')).sort((a,b)=>diff(a)-diff(b))[0];
+        G().size=best.k; A().ref={path,strength,noise:0,drawn}; save(); renderGen();
+        toast('已放进垫图　'+orientOf(best.k)+' '+best.w+'×'+best.h);
+        return true;
+    }catch(e){toast('底图打不开，保留原设置');return false;}
 }
 export async function i2iImage(path, w, h) {
     const src = await db.imageDataUrl(path);
     const im = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('垫图打不开')); i.src = src; });
     const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
-    const k = Math.max(w / im.naturalWidth, h / im.naturalHeight); const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
+    const k = Math.min(w / im.naturalWidth, h / im.naturalHeight); const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
     x.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh);
     return c.toDataURL('image/png').split(',')[1];
 }
@@ -307,22 +322,18 @@ export async function genOne(snap, { posText, charExtra, scene, seed, from = '�
     const s = naiCfg();
     const [w, h] = sizeOf(snap);
     const p = await composeNow(snap, { posText, charExtra, scene });
-    const i2i = snap.ref ? { image: await i2iImage(snap.ref.path, w, h), strength: snap.ref.strength ?? 0.7, noise: snap.ref.noise ?? 0 } : null;
+    const i2i = snap.ref ? { image: await i2iImage(snap.ref.path, w, h), strength: snap.ref.strength ?? 0.6, noise: snap.ref.noise ?? 0 } : null;
     const cfg = { ...s, novelai_steps: String(snap.steps), naiFreeOnly: String(!!snap.free) };
-    const model = (snap.active && M.resolveTicket(D(), snap.active)?.item?.model) || null;
+    const model=currentModel(snap);
+    p.refs=await vibeRefs(snap,model,p.director,signal);
     const r = await N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, seed, signal })));
     return storeResult(r, from, snap.active);
 }
 export async function storeResult(r, from, ref = null) {
     const im = await db.putImage(r.image);
     const item = { id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from, ref: ref ? { type: ref.type, id: ref.id } : null, at: Date.now() };
-    D().history.unshift(item); trimHistory(); save();
+    D().history.unshift(item); save(); if(D().history.length===+A().hisCap)toast('历史已达到提醒张数，可手动整理');
     return item;
-}
-function trimHistory() {
-    const cap = +(A().hisCap || 0); const d = D(); if (!cap || d.history.length <= cap) return;
-    const keep = new Set(); for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) keep.add(i.path);
-    for (const h of d.history.splice(cap)) if (!keep.has(h.url)) db.deleteImage(h.url).catch(() => {});
 }
 let busy = false, ctl = null;
 export async function generate({ raw } = {}) {
@@ -334,13 +345,11 @@ export async function generate({ raw } = {}) {
     const hero = $('#hero');
     busy = true; ctl = new AbortController(); hero.classList.add('busy'); $('#goTxt').textContent = '停止';
     try {
-        if (A().ref && g.free && !raw && !(await ask({ title: '垫图会花 Anlas', desc: 'Opus 免费出图不能带垫图', ok: '照样生成' }))) return;
         let item;
         if (raw) {
-            const s = naiCfg();
             const w = raw.params?.width || sizeOf()[0], h = raw.params?.height || sizeOf()[1];
-            const r = await N.generate({ positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal });
-            item = await storeResult(r, '生图'); void s;
+            const r = await N.withModel(currentModel(),()=>N.generate({ positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal }));
+            item = await storeResult(r, '生图');
         } else item = await genOne(snapshot(), { signal: ctl.signal });
         showHero(item.url);
         { const sc = fixedOn()[0]; if (sc) { const r = A().recentScenes.filter(x => x.t !== sc.t); r.unshift({ n: sc.n, t: sc.t, neg: sc.neg || '', tags: sc.tags || [], at: Date.now() }); A().recentScenes = r.slice(0, 30); } }
@@ -357,7 +366,7 @@ export async function withCfg(over, fn) { S.naiOver = over; try { return await f
 // ── 参数面板 ──
 let stepSet;
 const PARAM_GEN = ['size', 'steps', 'free', 'cw', 'ch'];
-const PARAM_NAI = ['novelaimode', 'novelai_sampler', 'Schedule', 'nai3Scale', 'cfg_rescale', 'UCP_novelai', 'UCP_custom', 'AQT_novelai'];
+const PARAM_NAI = ['novelaimode', 'novelai_sampler', 'Schedule', 'nai3Scale', 'cfg_rescale', 'UCP_novelai', 'UCP_custom', 'AQT_novelai','naiRetry','nai3Variety','novelai_seed'];
 const paramValues = () => ({ gen: { ...Object.fromEntries(PARAM_GEN.map(k => [k, G()[k]])), count: 1 }, nai: Object.fromEntries(PARAM_NAI.map(k => [k, A().nai?.[k] ?? N.DEFAULTS[k]])) });
 const activeParam = () => A().paramSets.find(x => x.id === A().paramSetId);
 const paramDirty = () => { const p = activeParam(); if (!p) return true; const cur = paramValues(); return PARAM_GEN.some(k => cur.gen[k] !== p.gen?.[k]) || PARAM_NAI.some(k => cur.nai[k] !== (p.nai?.[k] ?? N.DEFAULTS[k])); };
@@ -389,7 +398,7 @@ function paramSync() {
     $('#sizeTxt').textContent = w * h > 1024 * 1024 ? (g.free ? '这个尺寸超出免费范围，出图时会压到 1024×1024 以内' : '这个尺寸超出免费范围，会花 Anlas') : '';
     stepSet(g.steps, true); $('#stepN').textContent = g.steps;
     $('#freeT').classList.toggle('on', !!g.free); $('#freeT .box').classList.toggle('on', !!g.free);
-    renderParamCards();
+    tuning(paramSync); renderParamCards();
     save(); renderGen();
 }
 
@@ -421,9 +430,9 @@ function initRef() {
     refSet = knob($('#refK'), 1, 99, 70, v => { if (A().ref) { A().ref.strength = v / 100; $('#refN').textContent = v; save(); } });
     onSheet.ref = async () => {
         const r = A().ref; $('#refPrev').hidden = !r; $('#refClear').hidden = !r; $('#refFind').hidden = !r;
-        if (r) { $('#refImg').src = (await db.thumbUrl(r.path)).url; const v = Math.round((r.strength ?? 0.7) * 100); refSet(v, true); $('#refN').textContent = v; }
+        if (r) { $('#refImg').src = (await db.thumbUrl(r.path)).url; const v = Math.round((r.strength ?? 0.6) * 100); refSet(v, true); $('#refN').textContent = v; }
     };
-    $('#refFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); A().ref = { path: im.path, strength: 0.7 }; save(); renderGen(); closeSheet(); toast('已加参考图'); } catch (er) { toast(errText(er)); } };
+    $('#refFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); await placeRef(im.path); closeSheet(); } catch (er) { toast(errText(er)); } };
     $('#refClear').onclick = () => { A().ref = null; save(); renderGen(); closeSheet(); };
     $('#refFind').onclick = () => { const p = A().ref?.path; closeSheet(); if (p) push('findArt', { path: p }); };
 }

@@ -70,7 +70,7 @@ async function runJob(j, signal) {
     if (o.tpl?.type === 'own') pos = o.tpl.text || '';
     if (o.tpl?.type === 'scene') { pos = o.tpl.text || ''; tneg = o.tpl.neg || ''; }
     if (o.tpl?.type === 'srand') { const sc = p.scene || o.tpl.list[Math.floor(Math.random() * o.tpl.list.length)]; pos = sc?.t || ''; tneg = sc?.neg || ''; }
-    const snap = { active: null, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], fixed: [], pos, size: o.size || '竖', steps: G().steps > 28 && G().free ? 28 : G().steps, free: G().free, useRef: false, ref: null };
+    const snap = { active:p.ref||null, model:G().model, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], fixed: [], pos, size: o.size || '竖', steps: G().steps > 28 && G().free ? 28 : G().steps, free: G().free, useRef: false, ref: null };
     const it = await genOne(snap, { seed: o.sameSeed ? Q.seed : undefined, from: '例图', signal });
     // 记下这张是哪串出的：之后在大图、对比页点「存成例图」直接存对地方；随机串没收进画师库的，记下串的内容，存的时候能一键新建
     if (p.ref) it.ref = { type: p.ref.type, id: p.ref.id }; else { it.artText = text; it.artName = p.label; }

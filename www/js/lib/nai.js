@@ -13,7 +13,7 @@ export function configureNai({ getSettings, onNotice, getComic } = {}) {
 
 function settings() {
     const s = { ...DEFAULTS, ...(settingsGetter() || {}) };
-    for (const [k, v] of Object.entries(DEFAULTS)) if (s[k] === undefined || s[k] === null || s[k] === '') s[k] = v;
+    for (const [k, v] of Object.entries(DEFAULTS)) if (s[k] === undefined || s[k] === null || (s[k] === '' && !['UCP_novelai','AQT_novelai'].includes(k))) s[k] = v;
     if (pcModelOverride) s.novelaimode = pcModelOverride;
     return s;
 }
@@ -207,7 +207,7 @@ function buildParameters({ positive, negative, width, height, seed, chars = [], 
         p.v4_negative_prompt = { caption: { base_caption: negative, char_captions: chars.map(c => ({ char_caption: c.uc || '', centers: [c.center || { x: 0.5, y: 0.5 }] })) }, legacy_uc: false };
         delete p.reference_image_multiple; delete p.reference_information_extracted_multiple;
         p.autoSmea=false; p.inpaintImg2ImgStrength=1;
-        p.qualityToggle=chars.length>0; p.normalize_reference_strength_multiple=!!refs?.normalize;
+        p.qualityToggle=chars.length>0 && !!s.AQT_novelai; p.normalize_reference_strength_multiple=!!refs?.normalize;
         p.stream='msgpack';
         if(s.naiMode==='site'){p.use_coords=false;p.v4_prompt.use_coords=false;}
     }
@@ -557,7 +557,7 @@ export async function anlasRefresh() {
 function anlasSoon() { clearTimeout(anlasTimer); anlasTimer = setTimeout(anlasRefresh, 2500); }
 export const anlasNow = () => pcAnlas;
 export const onAnlas = f => { anlasSubs.add(f); return () => anlasSubs.delete(f); };
-export function charRefSupported() { const s = settings(); return /4-5|nai-diffusion-5/.test(s.novelaimode) && !(s.naiMode === 'site' && String(s.naiSiteSimple) === 'true'); }
+export function charRefSupported(model) { const s = settings(); return /4-5|nai-diffusion-5/.test(model || s.novelaimode) && !(s.naiMode === 'site' && String(s.naiSiteSimple) === 'true'); }
 
 /** 局部重绘：image、mask 都是不带前缀的 PNG base64（mask 白色 = 重画） */
 export function inpaint(o) { return gate.run(() => inpaintRequest(o)).catch(e => { throw netError(e); }); }
@@ -584,3 +584,16 @@ async function inpaintRequest({ image, mask, prompt, negative, width, height, st
 }
 
 export { MODELS, SAMPLERS, SCHEDULES, DEFAULTS, settings, buildParameters, ucpValue, explain, imageFromResponse, findPngs, toBraces, countWeightBlocks };
+
+export function encodeVibe(image,information_extracted,model,signal){
+    const key=authKey();
+    return gate.run(async()=>{
+        const r=await request(siteUrl('/ai/encode-vibe'),{method:'POST',binary:true,signal,
+            headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},
+            body:JSON.stringify({image,information_extracted,model})});
+        if(!r.ok) throw Error('氛围编码失败 '+r.status);
+        const bytes=await r.bytes();
+        if(!bytes.length) throw Error('氛围编码为空');
+        return toB64(bytes);
+    });
+}

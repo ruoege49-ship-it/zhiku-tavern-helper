@@ -1,0 +1,118 @@
+*{scrollbar-width:none}
+*::-webkit-scrollbar{display:none}
+nav#tabs,.ents.ents4,#tools{grid-template-columns:repeat(6,minmax(0,1fr))}
+nav#tabs{box-shadow:none}
+.art img,.char-list img,#vc img,#vImg,.wardrobe-tile img{pointer-events:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
+#toast{max-width:calc(100% - 32px);bottom:calc(150px + env(safe-area-inset-bottom));gap:8px;text-align:center}
+#toastT{white-space:pre-line;overflow-wrap:anywhere}
+#toastA{flex:none;white-space:nowrap}
+#gen .top{gap:4px;padding-left:12px}
+#artBtn{flex:1;gap:4px}
+#artName{display:block!important}
+#artSw,#artBtn svg{flex:none}
+#artCount{display:none}
+#modelBtn,#models button,#tuning>* ,#editor label,.refhead,#vb,#vg,#brush label,#editor h2,#editor h3,#suggest button{display:flex;align-items:center;gap:8px}
+#modelBtn{background:var(--card);border-radius:6px;padding:7px 8px;font-size:12px;font-weight:600;white-space:nowrap;gap:2px;box-shadow:inset 0 0 0 1px var(--soft)}
+#models{position:absolute;right:12px;top:50px;width:188px;z-index:12;border-radius:12px;background:var(--card);padding:5px;box-shadow:var(--sh2)}
+#models button{width:100%;font-size:13px;padding:8px;border-radius:6px;min-height:36px;font-weight:600}
+#models button span,#vb span,#draw .ttl{flex:1}
+#models small,#vc small,#editor small{display:block;color:var(--sub);font-weight:400;font-size:12px}
+#models .chosen,#refQ,.gendergrid button,#editor label,#suggest button{background:var(--bg)}
+#hero{flex:none;height:auto;min-height:0;border-radius:16px;box-shadow:none;margin:0 12px;width:calc(100% - 24px)}
+#heroImg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#gen .pc{margin:10px 12px 4px;padding:8px;border-radius:12px;flex:none;box-shadow:none}
+#gen .par{flex:none}
+.ents.ents4{gap:2px}
+.ents4 .ent .et{font-size:clamp(10px,3vw,13px)}
+#entVibe.on .ei{width:22px;height:22px;background:center/cover var(--ph);border-radius:6px}
+#refQ #rqImg{width:72px;height:104px;object-fit:contain;border-radius:6px}
+.refhead{width:100%;font-size:13px}
+.refhead span{margin-left:auto;font-size:11px;color:var(--sub)}
+#refHelp{display:flex;align-items:center;white-space:nowrap;font-size:12px}
+#sh-params>*{flex:none}
+#sizeGrid{max-height:none;overflow:visible}
+#tuning>* ,#editor label,#suggest button{width:100%;padding:10px 12px;background:var(--bg);border-radius:8px;margin:4px 0;justify-content:space-between;font-size:14px}
+#tuning input,#editor input,#editor select,#dwPos{background:var(--card);color:var(--ink);border:0;border-radius:6px;padding:6px}
+#tuning input{width:46%;text-align:right}
+#viewer{background:#000;align-items:center;justify-content:center;touch-action:none;overflow:hidden;transition:transform .24s;-webkit-touch-callout:none}
+#vImg{width:100%;height:100%;object-fit:contain;transition:transform .2s}
+#vTitle{position:absolute;z-index:1;top:calc(16px + env(safe-area-inset-top));font-size:13px;color:white;text-shadow:0 1px 4px #000;transition:opacity .22s}
+#vibe .top{padding-right:16px}
+#vibe .act,#wardrobeImport{white-space:nowrap;flex:none;border-radius:12px;background:var(--btn);color:var(--btnInk);padding:10px 12px;font-size:14px}
+#vg,#palettes,#phrases{overflow-x:auto;flex:none}
+#vg{margin:4px 0 12px;padding:0 16px}
+#vg button,#vb button,#sizes button,#phrases button{padding:9px 12px;border-radius:8px;font-size:14px;white-space:nowrap;flex:none;background:var(--card)}
+#vc,.gendergrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+#vc{padding:0 16px 16px}
+#vc p{grid-column:1/-1}
+#vc i,#vb i,#outfitWearers i{display:block;background:var(--ph) center/cover;border-radius:12px;position:relative}
+#vc i{aspect-ratio:1.14;margin-bottom:6px}
+#vc strong{display:block;overflow-wrap:anywhere}
+#vc b{position:absolute;top:8px;right:8px;border-radius:50%;width:26px;height:26px;box-shadow:0 0 0 2px #fff;display:grid;place-items:center;font-style:normal;font-size:14px}
+#vc i:has(b:not(:empty)){outline:2px solid var(--ink);outline-offset:2px}
+#vc b:not(:empty),#vg .chosen,#vb .pbtn,.gendergrid .chosen,#tools .chosen{background:var(--btn);color:var(--btnInk)}
+#vb{margin:0 16px 12px;background:var(--card);box-shadow:var(--sh2);padding:8px;border-radius:12px;font-size:13px;flex:none}
+#vb i{width:36px;height:36px;border-radius:6px;flex:none}
+#vb i+i{margin-left:-16px;outline:2px solid var(--card)}
+#editor h2,#editor h3{justify-content:space-between;font-size:16px;margin:14px 0 10px}
+#editor h3{font-size:14px}
+#editor>.danger{margin-left:24px}
+#editor>label{margin-bottom:10px}
+#editor>label input{max-width:68%}
+.gendergrid{gap:8px}
+.gendergrid button{padding:12px;border-radius:12px;overflow-wrap:anywhere}
+.gendergrid .chosen small{color:inherit}
+#addGender{border:1px dashed var(--soft);text-align:center;background:transparent}
+#charGender{height:auto;white-space:normal;text-align:left;padding:10px}
+.wardrobe-tile{position:relative}
+.wardrobe-tile em{position:absolute;z-index:2;left:6px;top:6px;color:white;background:#282521ce;border-radius:6px;padding:3px 7px;font:normal 12px 'Noto Sans SC'}
+#outfitWearers .srow{display:flex;align-items:center;gap:10px;background:var(--card);margin-bottom:6px;border-radius:12px;padding:8px;box-shadow:none}
+#outfitWearers i{width:40px;height:40px;flex:none}
+#outfitWearers b{flex:1;text-align:left}
+#outfitWearers .box{margin-left:auto}
+#dwStage{position:relative;overflow:hidden;touch-action:none;padding:0}
+#dwCanvas{border-radius:12px;box-shadow:none}
+#zoom{position:absolute;left:16px;top:12px;pointer-events:none;font-size:12px;background:var(--bg);padding:4px;border-radius:6px;color:var(--sub)}
+#brush{padding:6px 16px 12px;max-height:56%;overflow-y:auto}
+#brush .rowc,#mini,#tools button,#sizes button{background:var(--card);border-radius:8px}
+#brush .rowc{height:48px;padding:0 12px}
+#dot{width:28px;display:grid;place-items:center;position:relative}
+#dot:after{content:"";position:absolute;width:var(--px);height:var(--px);border-radius:50%;background:currentColor;pointer-events:none;box-shadow:0 0 0 1px var(--soft)}
+#dwSize,#follow{flex:1;accent-color:var(--ink)}
+#pixels{width:58px;text-align:right}
+#sizes,#tools{display:grid;gap:6px;margin:6px 0}
+#sizes{grid-template-columns:repeat(3,1fr)}
+#sizes button,#tools button{text-align:center}
+#tools button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;font-size:12px;white-space:nowrap;background:transparent}
+#tools i{width:20px;height:20px;border-radius:50%;box-shadow:0 0 0 1px var(--soft)}
+#mini{text-align:center;padding:12px;font-size:14px}
+#dwPos{width:100%;background:var(--bg);margin-top:10px}
+#phrases,#recent,#palettes,#suggest button{display:flex;gap:8px}
+#sample,#recent button,#palettes button,#suggest i{display:inline-block;width:30px;height:30px;border-radius:8px;flex:none;box-shadow:inset 0 0 0 1px var(--line)}
+#sample{width:42px;height:42px}
+#editor #hex{display:block;width:110px;padding:0;color:var(--sub);font-size:13px}
+#wheel{display:block;width:min(224px,58vw);margin:10px auto;touch-action:none}
+#palettes>div{background:var(--bg);padding:8px;border-radius:12px;flex:none;max-width:176px}
+#palettes button{margin:2px;width:22px;height:22px;border-radius:6px}
+#editor h3 label,#editor h3 button,#drop{width:auto;background:var(--card);box-shadow:var(--sh1);padding:8px;border-radius:8px;display:flex;gap:6px;align-items:center}
+#suggest button{justify-content:start}
+#suggest small{margin-left:auto}
+@media(max-width:370px){#gen .top .ib,#draw .top .ib{width:34px;min-width:32px}#vb{margin-inline:8px;gap:4px}#vb button{padding:8px}#artSw{width:22px}}
+
+#phone{overflow:clip}
+
+#charTabs{padding:0;background:none;box-shadow:none;gap:16px}
+#charTabs button{border-radius:0;min-width:max-content;padding:4px 0;white-space:nowrap;background:none;box-shadow:none;color:var(--sub)}
+#charTabs button.on{color:var(--ink);box-shadow:inset 0 -2px var(--ink)}
+#charGender{background:var(--card);color:var(--ink);font-size:14px}
+#wardrobeFilters{background:transparent;box-shadow:none;gap:6px}
+#wardrobeFilters button{background:var(--card);border-radius:8px;white-space:nowrap}
+#wardrobeFilters button.on{background:var(--btn);color:var(--btnInk)}
+#viewer.on~#sh-pick #pickT{font-size:13px;white-space:pre-line;overflow-wrap:anywhere;font-weight:400;color:var(--sub)}
+#viewer.on~#sh-pick .pick{justify-content:center}
+#viewer.on~#sh-pick .pick span{flex:none}
+#parTxt{font-size:13px;white-space:normal}
+#modelBtn svg{flex:none}
+#sh-editor{border-radius:16px 16px 0 0}
+#toast:not(:has(#toastA:not([hidden]))){pointer-events:none}
+#editor .gendergrid button small{margin-top:4px}
