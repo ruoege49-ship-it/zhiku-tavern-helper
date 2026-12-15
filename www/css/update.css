@@ -34,9 +34,9 @@ nav#tabs{box-shadow:none}
 #tuning>* ,#editor label,#suggest button{width:100%;padding:10px 12px;background:var(--bg);border-radius:8px;margin:4px 0;justify-content:space-between;font-size:14px}
 #tuning input,#editor input,#editor select,#dwPos{background:var(--card);color:var(--ink);border:0;border-radius:6px;padding:6px}
 #tuning input{width:46%;text-align:right}
-#viewer{background:#000;align-items:center;justify-content:center;touch-action:none;overflow:hidden;transition:transform .24s;-webkit-touch-callout:none}
+#viewer{background:var(--bg);align-items:center;justify-content:center;touch-action:none;overflow:hidden;transition:transform .24s;-webkit-touch-callout:none}
 #vImg{width:100%;height:100%;object-fit:contain;transition:transform .2s}
-#vTitle{position:absolute;z-index:1;top:calc(16px + env(safe-area-inset-top));font-size:14px;color:white;text-shadow:0 1px 4px #000;transition:opacity .22s}
+#vTitle{position:absolute;z-index:1;top:calc(16px + env(safe-area-inset-top));font-size:15px;color:var(--ink);background:var(--card);padding:6px 12px;border-radius:8px;transition:opacity .22s}
 #vibe .top{padding-right:16px}
 #vibe .act,#wardrobeImport{white-space:nowrap;flex:none;border-radius:12px;background:var(--btn);color:var(--btnInk);padding:10px 12px;font-size:14px}
 #vg,#palettes,#phrases{overflow-x:auto;flex:none}

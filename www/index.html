@@ -20,9 +20,9 @@
   </div>
   <button class="qstrip" id="qStrip" hidden><span class="pbar"><i id="qBar"></i></span><span id="qTxt"></span></button>
   <div class="scroll gen-scroll">
-    <button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty"></span><span id="heroMore" class="hero-more" hidden></span><span id="heroSave" class="hero-save" role="button" tabindex="0" aria-label="存成例图" hidden></span></button>
+    <button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty"></span><span id="heroDownload" class="hero-save" role="button" tabindex="0" aria-label="下载" data-ic="download" hidden></span><span id="heroSave" class="hero-save" role="button" tabindex="0" aria-label="存成例图" hidden></span></button>
     <div class="card pc">
-      <div class="strline" id="strLine"><span class="mono2" id="strTxt"></span><button class="act" id="strEdit" data-ic="edit">改</button></div>
+      <div class="strline" id="strLine"><span class="mono2" id="strTxt"></span><button class="act" id="quickWear" data-ic="shirt">换衣</button><button class="act" id="strEdit" data-ic="edit">改</button></div>
       <div class="pcbar"><button class="ib sm" id="posUndo" aria-label="撤销" data-ic="undo" data-is="20"></button><button class="ib sm" id="posRedo" aria-label="重做" data-ic="redo" data-is="20"></button><button class="ib sm" id="posBig" aria-label="展开编辑和常用片段" data-ic="expand" data-is="20"></button><button class="ib sm" id="promptBtn" aria-label="看提示词" data-ic="eye"></button><button id="genPalette" aria-label="色调"></button><button class="ib sm" data-page="draw" id="openDraw" aria-label="画板" data-ic="pen" data-is="20"></button><button class="act" id="toTags" aria-label="写成标签" data-ic="wand" style="margin-left:auto">标签</button></div>
       <textarea id="pos" class="line" rows="3" placeholder="画什么，中文英文都行"></textarea>
       <div class="ents ents4">
@@ -44,14 +44,15 @@
 <!-- ═══ 画师 ═══ -->
 <section class="view" id="lib" aria-label="画师库">
   <div class="top" style="padding-right:4px">
-    <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="libQ" type="search" placeholder="搜画师、画师串、标签" aria-label="搜索画师库"></label>
+    <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="libQ" type="search" placeholder="搜索" aria-label="搜索画师库"></label>
     <button class="ib" id="rnd" aria-label="随机一串" data-ic="dice"></button>
-    <button class="ib" id="libMoreBtn" aria-label="更多" data-ic="more"></button>
+    <button id="batchDelete">批量删除</button><button class="ib" id="libMoreBtn" aria-label="更多" data-ic="more"></button>
     <button class="ib" id="libNew" aria-label="新建画师串" data-ic="plus"></button>
   </div>
   <div class="seg" id="libTabs"><button class="on" data-t="str">画师串</button><button data-t="one">单个画师</button><button data-t="fav">收藏</button></div>
   <div class="scroll" id="libScroll"><div class="cols"><div class="col" id="colA"></div><div class="col" id="colB"></div></div><div id="libMore" class="more"></div></div>
-  <div class="selbar" id="selBar" hidden><span id="selN"></span><button class="ib" id="selMore" aria-label="更多" data-ic="more"></button><button class="ib" id="selClear" aria-label="取消" data-ic="x"></button><button class="pbtn" id="selMake" data-ic="plus">组成画师串</button></div>
+  <div id="deleteBar" hidden><button id="delAll">全选</button><span id="delCount"></span><button id="delCancel">取消</button><button id="delConfirm">删除</button></div>
+  <div class="selbar" id="selBar"  hidden><span id="selN"></span><button class="ib" id="selMore" aria-label="更多" data-ic="more"></button><button class="ib" id="selClear" aria-label="取消" data-ic="x"></button><button class="pbtn" id="selMake" data-ic="plus">组成画师串</button></div>
 </section>
 
 <section class="view" id="vibe">
@@ -203,7 +204,7 @@
   <div class="cmp" id="cmpBody"></div>
 </section>
 
-<div class="sheet" id="sh-colorRef"></div>
+<div class="sheet" id="sh-quickWear"></div><div class="sheet" id="sh-colorRef"></div>
 <div class="sheet" id="sh-editor"><div id="editor"></div></div>
 <section class="page" id="viewer" aria-label="这张图">
   <span id="vTitle"></span><img id="vImg" draggable="false" alt="">
@@ -353,7 +354,7 @@
       <div class="list flat mt12"><button class="qf" id="scOn"><span class="box"></span><span class="flex1">每次生成都带上</span><span class="sub sm" id="scName"></span></button></div>
       <textarea class="line mt8" id="scT" rows="3" placeholder="中文英文都行。比如：坐在窗边喝咖啡，外面下雨"></textarea>
       <input class="line mt8" id="scN" style="text-align:left" placeholder="固定负面，开着时接在负面后面一起发">
-      <div class="rowc gap8 mt8" style="flex-wrap:wrap"><button class="act" id="scSave" data-ic="download">存下这段</button><button class="act" id="scOver" data-ic="check" hidden>覆盖</button><button class="act" id="scClear" data-ic="x">清空</button></div>
+      <div class="rowc gap8 mt8" style="flex-wrap:wrap"><button class="act" id="scSave" data-ic="download">保存</button><button class="act" id="scOver" data-ic="check" hidden>覆盖</button><button class="act" id="scClear" data-ic="x">清空</button></div>
       <div class="rowc gap8 mt12"><input class="line flex1" id="fxAsk" placeholder="写一句，AI 写成固定提示词"><button class="pbtn" id="fxWrite" data-ic="wand">写</button></div>
       <div class="seg2 flat mt16" id="scTab"><button data-v="saved">我存的</button><button data-v="builtin">内置</button><button data-v="recent">最近用过</button></div>
       <div class="rowc gap8 mt8"><label class="search flex1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="scQ" type="search" placeholder="搜名字、标签、提示词"></label><button class="act" id="scRand" data-ic="dice" style="height:40px">随机一条</button></div>

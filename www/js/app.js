@@ -19,7 +19,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, useVibe, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.19';
+export const VERSION = '0.2.20';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -138,6 +138,7 @@ export async function showHero(path) {
     heroPath = path;
     const img = $('#heroImg');
     $('#heroEmpty').hidden = !!path;
+    $('#heroDownload').hidden=!path;
     const hs = $('#heroSave');
     if (hs) { const it = path && D().history.find(h => h.url === path); const done = !!(path && [...Object.values(D().groups), ...Object.values(D().artists)].some(x => (x.images || []).some(i => i.path === path))); hs.hidden = !path; hs.classList.toggle('done', done); hs.innerHTML = ico(done ? 'check' : 'book', 18); hs.setAttribute('aria-label', done ? '已是例图' : '存成例图'); hs.title = done ? '已是例图' : '存成例图'; void it; }
     if (!path) { img.classList.remove('on'); img.removeAttribute('src'); renderGen(); return; }
@@ -163,7 +164,12 @@ function initGen() {
     };
     $('#go').onclick = () => generate();
     $('#cntBtn').onclick = () => openBatchGen();
+    const downloadHero=()=>{if(heroPath)viewerAct('album',heroPath,D().history.find(h=>h.url===heroPath));};
+    longPress($('#hero'),'#heroImg',downloadHero,520);
+    $('#heroDownload').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();downloadHero();}};
     $('#hero').onclick = e => {
+        if(e.target.closest('#heroDownload'))return downloadHero();
+
         if (e.target.closest('[data-page]')) return;
         if (e.target.closest('#heroSave')) { e.stopPropagation(); if (heroPath) saveAsExample(heroPath, D().history.find(h => h.url === heroPath)).catch(er => toast(errText(er))); return; }
         if (heroPath) push('viewer', { path: heroPath });
@@ -224,7 +230,7 @@ async function viewerAct(a, path, item,owner) {
                 if(!hasKey())return toast('请先在设置里填写 NovelAI Key');
                 if(busy||queueBusy())return toast('请等当前生图结束');
                 const palette=structuredClone(p),model=currentModel(),free=G().free;
-                const buttonText=button.textContent;
+                const buttonText=button.innerHTML;
                 button.disabled=true;button.textContent='重绘中';$('#goTxt').textContent='停止重绘';
                 busy=true;ctl=new AbortController();
                 const signal=ctl.signal;
@@ -252,7 +258,7 @@ async function viewerAct(a, path, item,owner) {
                     }
                     showHero(copy.url);toast('AI 重绘已另存，原图保留');
                 }catch(err){if(!signal.aborted)toast(errText(err));}
-                finally{busy=false;ctl=null;button.disabled=false;button.textContent=buttonText;$('#goTxt').textContent='生成';}
+                finally{busy=false;ctl=null;button.disabled=false;button.innerHTML=buttonText;$('#goTxt').textContent='生成';}
             };
             if(G().palette)await apply(G().palette);else tonePanel(apply);
             return;
@@ -322,12 +328,11 @@ export function peopleTags(cs) {
 export { joinTags };
 export async function toEnglish(text,model=currentModel()) {
     const g = G();
-    if (!AI.hasChinese(text)) return text;
+    if (/nai-diffusion-5/.test(model)||!AI.hasChinese(text)) return text;
     A().trCache ||= {};
     if (g.posZh === text && g.posEn) return g.posEn;
     if (A().trCache[text]) return A().trCache[text];
     if (!AI.currentApi()) {
-        if (/nai-diffusion-5/.test(model)) return text;
         throw new Error('NovelAI 4.5 看不懂中文：先点「标签」，或者到设置 → AI 预设加一个接口');
     }
     toast('先把中文写成标签…');
@@ -338,7 +343,7 @@ export async function toEnglish(text,model=currentModel()) {
 }
 /** 固定提示词有中文：转过一次记住（按原文记） */
 async function sceneEnglish(sc,model) { const t = expandWild(sc.t); if (!AI.hasChinese(t)) return t; return toEnglish(t,model); }
-async function fixedEnglish(f) { const t = expandWild(f.t); if (!AI.hasChinese(t)) return t; if (t === f.t && f.en && f.zh === f.t) return f.en; const en = await toEnglish(t); if (t === f.t) { f.en = en; f.zh = f.t; save(); } return en; }
+async function fixedEnglish(f) { const t = expandWild(f.t); if (!AI.hasChinese(t)) return t; if (/nai-diffusion-5/.test(currentModel())) return t; if (t === f.t && f.en && f.zh === f.t) return f.en; const en = await toEnglish(t); if (t === f.t) { f.en = en; f.zh = f.t; save(); } return en; }
 /** 生图页现在的设置拍一份（批量用：排队时就定下来，中途改生图页不影响） */
 export function snapshot() {
     const g = G();
@@ -586,7 +591,7 @@ function initFixed() {
     $('#qfix').onclick = e => { const b = e.target.closest('[data-k]'); if (b) busyBtn(b, async () => { $('#aiTags').value = await AI.reviseTags($('#aiTags').value, b.dataset.k); }); };
     $('#saveFix').onclick = () => busyBtn($('#saveFix'), async () => {
         const t = $('#aiTags').value.trim(); if (!t) return;
-        let n = await AI.nameFor(t).catch(() => '新的固定提示词');
+        let n = t.slice(0,16);
         n = await ask({ title: '存成固定提示词', ok: '保存', input: n }); if (!n) return;
         const f = { id: M.uid('f'), n, t, neg: '', tags: [] }; A().fixed.unshift(f); A().scene = { n, t, neg: '', on: true, from: f.id }; save(); renderFix(); renderGen(); toast('已存下，正在用');
     });

@@ -24,7 +24,8 @@ async function drawPage(i) {
     const owner=book,p=owner.pages[i];if(!p)return;
     const cast=book.cast.map(k=>D().characters?.[k]).filter(Boolean).map(c=>[c.name,charPrompt(c)].join(', ')).join('; ');
     const previous=owner.pages[i-1];
-    const prompt=await AI.translateToTags(['只描绘本格，延续上格场景与服装。',previous?'上格：'+previous.scene:'','本格：'+p.scene,p.camera,cast].filter(Boolean).join('；'));
+    const scene=['只描绘本格，延续上格场景与服装。',previous?'上格：'+previous.scene:'','本格：'+p.scene,p.camera,cast].filter(Boolean).join('；');
+    const prompt=/nai-diffusion-5/.test(N.settings().novelaimode)?scene:await AI.translateToTags(scene);
     const r=await N.generate({positive:prompt,negative:'',chars:[],width:832,height:1216});
     const img=await db.putImage(r.image);if(p.image)(p.versions||=[]).push({image:p.image,sent:p.sent});p.image=img.path;p.sent=r.sent;owner.updatedAt=Date.now();save();if(owner===book)pages();
     D().history.unshift({id:M.uid('h'),url:img.path,thumb:img.path,w:img.w,h:img.h,sent:r.sent,from:'漫画',at:Date.now()});save();

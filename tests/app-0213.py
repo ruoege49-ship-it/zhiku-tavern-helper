@@ -105,7 +105,7 @@ try:
         page.mouse.dblclick(190,400)
         page.mouse.move(290,400);page.mouse.down();page.mouse.move(50,400,steps=8);page.mouse.up()
         assert '2 /' in ev('vTitle.textContent')
-        long('#viewer')
+        page.click('[data-quick=more]')
         shot('actions')
         back();back()
         ev("ui.push('draw')")

@@ -1,3 +1,4 @@
+import { toEnglish } from './app.js';
 import {palettePrompt} from './palette.js';
 import {fitClothes} from './fitting.js';
 // 生图页小改：当场改画师串、看提示词、固定词面板（带各自的负面）、这次的负面、垫图（相册 / 自己画 / 历史 / 刚出的）、自己画、局部重绘（留每一版，写一句想改什么）
@@ -48,7 +49,7 @@ const UCPS = [['Heavy', '重'], ['Light', '轻'], ['Human Focus', '人物'], ['F
 const fixedOn = () => { const sc = A().scene; return sc?.on && String(sc.t || '').trim() ? [sc] : []; };
 function promptParts() {
     const d = D(), s = {...naiCfg(),novelaimode:currentModel()}, g = G(), cs = castList();
-    const tr = t => { const c = A().trCache?.[t]; if (c) return { t: c }; if (g.posZh === t && g.posEn) return { t: g.posEn }; return AI.hasChinese(t) ? { t, zh: true } : { t }; };
+    const tr = t => { if(/nai-diffusion-5/.test(s.novelaimode))return {t}; const c = A().trCache?.[t]; if (c) return { t: c }; if (g.posZh === t && g.posEn) return { t: g.posEn }; return AI.hasChinese(t) ? { t, zh: true } : { t }; };
     const artist = d.active && M.resolveTicket(d, d.active) ? M.ticketString(d, d.active) : '';
     const aneg = d.active && M.resolveTicket(d, d.active) ? M.ticketNeg(d, d.active) : '';
     const q = qualityPresets({ ...s, UCP_novelai: N.ucpValue(s) }); if (String(s.UCP_novelai) === 'custom') q.ucp = String(s.UCP_custom || '').trim();
@@ -91,7 +92,7 @@ function drawScene() {
     if (document.activeElement !== $('#scN')) $('#scN').value = sc.neg || '';
     const from = sc.from && savedOf().find(f => f.id === sc.from);
     $('#scOver').hidden = !from || (from.t === sc.t && (from.neg || '') === (sc.neg || ''));
-    if (from) $('#scOver').lastChild.textContent = '覆盖「' + from.n + '」';
+    if (from) $('#scOver').lastChild.textContent = '更新';
     scTab ||= savedOf().length ? 'saved' : 'builtin';
     $$('#scTab button').forEach(b => { b.classList.toggle('on', b.dataset.v === scTab); const n = { saved: savedOf().length, builtin: BUILTIN_SCENES.length, recent: (A().recentScenes || []).length }[b.dataset.v]; b.textContent = { saved: '我存的', builtin: '内置', recent: '最近用过' }[b.dataset.v] + (n ? ' ' + n : ''); });
     // 标签：内置按四组分开，我存的列出用过的标签
@@ -101,8 +102,8 @@ function drawScene() {
     const L = scFiltered();
     $('#scList').innerHTML = L.length ? L.slice(0, 80).map((p, i) => {
         const cur = sc.t === p.t, open = scTab === 'saved' && scOpen === p.id;
-        return `<div data-i="${i}"><div class="scr${cur ? ' cur' : ''}"><button class="t" data-use style="text-align:left"><b>${esc(p.n || '没起名')}</b><small>${esc(p.tags.length ? p.tags.join(' ') : p.t)}</small></button>${cur ? `<span class="nowtag">在用</span>` : ''}${scTab === 'saved' ? `<button class="ib sm" data-ex aria-label="${open ? '收起' : '改'}">${ico(open ? 'x' : 'edit', 20)}</button>` : scTab === 'builtin' ? `<button class="ib sm" data-keep aria-label="存一份到我存的">${ico('download', 20)}</button>` : ''}</div>${open ? `<div class="fxopen"><input class="line" data-fn value="${esc(p.n)}" placeholder="名字" style="text-align:center"><textarea class="line" rows="3" data-ft>${esc(p.t)}</textarea><input class="line" data-fg value="${esc(p.neg)}" placeholder="固定负面"><input class="line" data-fl value="${esc(p.tags.join(' '))}" placeholder="标签，空格隔开，比如 单人 夜晚"><div class="rowc gap8" style="justify-content:center"><button class="act" data-share>${ico('share', 16)}分享</button><button class="act danger" data-del>${ico('trash', 16)}删掉</button></div></div>` : ''}</div>`;
-    }).join('') + (L.length > 80 ? `<div class="empty1">还有 ${L.length - 80} 条，搜一下或多选几个标签</div>` : '') : `<div class="empty1">${scSrc().length ? '没有对得上的' : scTab === 'saved' ? '还没存过。写好上面那段点「存下这段」，或者去「内置」挑一条存一份' : '用过的会出现在这里'}</div>`;
+        return `<div data-i="${i}"><div class="scr${cur ? ' cur' : ''}"><button class="t" data-use style="text-align:left"><b>${esc(p.n || '没起名')}</b><small>${esc(p.tags.length ? p.tags.join(' ') : p.n===p.t&&p.neg ? '负面 '+p.neg : p.t)}</small></button>${cur ? `<span class="nowtag">在用</span>` : ''}${scTab === 'saved' ? `<button class="ib sm" data-ex aria-label="${open ? '收起' : '改'}">${ico(open ? 'x' : 'edit', 20)}</button>` : scTab === 'builtin' ? `<button class="ib sm" data-keep aria-label="存一份到我存的">${ico('download', 20)}</button>` : ''}</div>${open ? `<div class="fxopen"><input class="line" data-fn value="${esc(p.n)}" placeholder="名字" style="text-align:center"><textarea class="line" rows="3" data-ft>${esc(p.t)}</textarea><input class="line" data-fg value="${esc(p.neg)}" placeholder="固定负面"><input class="line" data-fl value="${esc(p.tags.join(' '))}" placeholder="标签，空格隔开，比如 单人 夜晚"><div class="rowc gap8" style="justify-content:center"><button class="act" data-share>${ico('share', 16)}分享</button><button class="act danger" data-del>${ico('trash', 16)}删掉</button></div></div>` : ''}</div>`;
+    }).join('') + (L.length > 80 ? `<div class="empty1">还有 ${L.length - 80} 条，搜一下或多选几个标签</div>` : '') : `<div class="empty1">${scSrc().length ? '没有对得上的' : scTab === 'saved' ? '还没存过。写好上面那段点「保存」，或者去「内置」挑一条存一份' : '用过的会出现在这里'}</div>`;
     $('#scList')._L = L;
     $('#scRand').disabled = !L.length;
 }
@@ -170,7 +171,7 @@ async function ipGo() {
     ip.busy = true; drawVers(); $('#ipGo').disabled = true;
     try {
         let add = '';
-        if (text) { add = AI.hasChinese(text) ? (AI.currentApi() ? await AI.translateToTags(text) : (/nai-diffusion-5/.test(currentModel()) ? text : (() => { throw new Error('写的是中文，要先到设置 → AI 预设加一个接口才能转成标签'); })())) : text; }
+        if (text) { add = await toEnglish(text); }
         let base = v.sent?.prompt || '', negBase = v.sent?.negative || '';
         if (!base) { const { composeNow } = await import('./app.js'); const c = await composeNow(); base = c.positive; negBase = c.negative; }
         const prompt = joinTags([add, base]);
@@ -187,7 +188,7 @@ async function ipGo() {
 
 export function initGen2() {
     // 画师串
-    $('#strEdit').onclick = openStr; $('#strLine').onclick = e => { if (!e.target.closest('#strEdit')) openStr(); };
+    $('#strEdit').onclick = openStr; $('#strLine').onclick = e => { if (!e.target.closest('#strEdit,#quickWear')) openStr(); };
     $('#stSwap').onclick = () => openSheet('arts');
     $('#stSave').onclick = () => saveStr(false); $('#stSaveAs').onclick = () => saveStr(true);
     // 看提示词
@@ -208,19 +209,28 @@ export function initGen2() {
     $('#scN').addEventListener('input', () => { SC().neg = $('#scN').value; save(); renderGen(); });
     $('#scT').addEventListener('change', drawScene); $('#scN').addEventListener('change', drawScene);
     $('#scClear').onclick = () => { A().scene = { n: '', t: '', neg: '', on: SC().on, from: null }; save(); drawScene(); renderGen(); };
-    $('#scSave').onclick = async () => {
-        const sc = SC(); if (!String(sc.t).trim()) { toast('固定提示词还是空的'); return; }
-        if (savedOf().some(f => f.t === sc.t && (f.neg || '') === (sc.neg || ''))) { toast('这段已经存过了', { icon: 'info' }); return; }
-        let guess = sc.n || ''; if (!guess && AI.currentApi()) guess = await AI.nameFor(sc.t).catch(() => '');
-        const n = await ask({ title: '给这段起个名字', ok: '存下', input: guess || sc.t.slice(0, 10) }); if (!n) { openSheet('fixed2'); return; }
-        const tags = [...new Set([...autoTags(sc.t), ...(scSel.length && scTab === 'saved' ? scSel : [])])];
-        const f = { id: M.uid('f'), n, t: sc.t, neg: sc.neg || '', tags }; savedOf().unshift(f); sc.n = n; sc.from = f.id; scTab = 'saved'; save(); openSheet('fixed2'); toast(`存好了：「${n}」${tags.length ? '，标签 ' + tags.join(' ') : ''}`);
+    async function keepScene(sc,activate){
+        if(!sc.t?.trim())return toast('先写固定提示词');
+        const list=savedOf(),index=list.findIndex(f=>f.t===sc.t&&(f.neg||'')===(sc.neg||''));
+        const f=index>=0?list.splice(index,1)[0]:{id:M.uid('f'),n:(!sc.from&&sc.n)||Array.from(sc.t.trim()).slice(0,16).join(''),t:sc.t,neg:sc.neg||'',tags:[...new Set([...autoTags(sc.t),...(sc.tags||[]),...(scTab==='saved'?scSel:[])])]};
+        list.unshift(f);
+        if(activate){SC().n=f.n;SC().from=f.id;}
+        scTab='saved';scSel=[];scOpen=null;scQ=$('#scQ').value='';
+        drawScene();renderGen();
+        if(await save({flush:true})===false)return toast('保存失败，请检查存储空间后重试');
+        $('#scList').firstElementChild?.scrollIntoView({block:'nearest'});
+        toast('已保存到「我存的」');
+    }
+    $('#scSave').onclick=()=>keepScene(SC(),true);
+    $('#scOver').onclick=()=>{
+        const sc=SC(),f=savedOf().find(x=>x.id===sc.from);
+        if(!f||!sc.t.trim())return toast('先写固定提示词');
+        f.t=sc.t;f.neg=sc.neg||'';keepScene(sc,true);
     };
-    $('#scOver').onclick = () => { const sc = SC(), f = savedOf().find(x => x.id === sc.from); if (!f) return; f.t = sc.t; f.neg = sc.neg || ''; save(); drawScene(); toast('覆盖好了：「' + f.n + '」'); };
     $('#fxWrite').onclick = async () => {
         const t = $('#fxAsk').value.trim(); if (!t) { toast('先写一句想要的场景'); return; }
         const b = $('#fxWrite'); if (b.disabled) return; b.disabled = true;
-        try { const tags = await AI.fixedFromText(t); const n = await AI.nameFor(tags).catch(() => ''); A().scene = { n, t: tags, neg: SC().neg || '', on: true, from: null, tags: autoTags(tags + ' ' + t) }; $('#fxAsk').value = ''; save(); drawScene(); renderGen(); toast('写好了，满意就点「存下这段」'); }
+        try { const tags = await AI.fixedFromText(t); const n = await AI.nameFor(tags).catch(() => ''); A().scene = { n, t: tags, neg: SC().neg || '', on: true, from: null, tags: autoTags(tags + ' ' + t) }; $('#fxAsk').value = ''; save(); drawScene(); renderGen(); toast('写好了，满意就点「保存」'); }
         catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
     // 库
@@ -231,7 +241,7 @@ export function initGen2() {
     $('#scList').addEventListener('click', async e => {
         const w = e.target.closest('[data-i]'); if (!w) return; const p = $('#scList')._L[+w.dataset.i]; if (!p) return;
         if (e.target.closest('[data-use]')) { useScene(p); return; }
-        if (e.target.closest('[data-keep]')) { if (savedOf().some(f => f.t === p.t)) { toast('已经存过了', { icon: 'info' }); return; } savedOf().unshift({ id: M.uid('f'), n: p.n, t: p.t, neg: p.neg, tags: [...p.tags] }); save(); drawScene(); toast('已存一份到「我存的」，可以改'); return; }
+        if (e.target.closest('[data-keep]')) return keepScene(p,false);
         if (e.target.closest('[data-ex]')) { scOpen = scOpen === p.id ? null : p.id; drawScene(); return; }
         const f = savedOf().find(x => x.id === p.id); if (!f) return;
         if (e.target.closest('[data-share]')) { import('./extra.js').then(m => m.shareSheet({ kind: 'fixed', item: f })); return; }

@@ -28,10 +28,18 @@ export function trashPut({ kind, name, cover = '', payload }) {
     addLog({ kind: 'data', title: `删除 ${name}`, ok: true, detail: '放进回收站，手动清理' });
     return id;
 }
-const KIND = { group: '画师串', artist: '画师', img: '图', fixed: '固定提示词', char: '角色', outfit: '衣服', wild: '词卡', snip: '片段' };
+const KIND = { artBatch:'批量',group: '画师串', artist: '画师', img: '图', fixed: '固定提示词', char: '角色', outfit: '衣服', wild: '词卡', snip: '片段' };
 export function trashRestore(id) {
     const i = TR().findIndex(t => t.id === id); if (i < 0) return;
     const t = TR()[i], d = D(), p = t.payload;
+    if(t.kind==='artBatch'){
+        for(const a of p.artists)d.artists[a.id]??=a;
+        for(const g of p.groups)d.groups[g.id]??=g;
+        for(const {gid,m,idx} of p.links){
+            const g=d.groups[gid];if(g&&!g.members.some(x=>x.artistId===m.artistId))g.members.splice(idx,0,m);
+        }
+        if(!d.active&&p.active&&M.resolveTicket(d,p.active))d.active=p.active;
+    }
     if (t.kind === 'group') d.groups[p.g.id] = p.g;
     if (t.kind === 'artist') { d.artists[p.a.id] = p.a; for (const { gid, m, idx } of p.members || []) { const g = d.groups[gid]; if (g && !g.members.some(x => x.artistId === p.a.id)) g.members.splice(Math.min(idx, g.members.length), 0, m); } }
     if (t.kind === 'img') { if (p.image && p.owner) { const owner = M.resolveTicket(d, p.owner)?.item; if (owner && !owner.images?.some(i => i.path === p.image.path)) (owner.images ||= []).push(p.image); } else { const have = new Set(d.history.map(h => h.id)); for (const h of p.items || []) if (!have.has(h.id)) d.history.push(h); d.history.sort((a, b) => (b.at || 0) - (a.at || 0)); showHero(); } }
@@ -52,12 +60,12 @@ export function trashRestore(id) {
     TR().splice(i, 1); save(); renderLib(); renderGen();
     toast('已恢复 ' + t.name);
 }
-function pathsOf(t) { const p = t.payload; if (t.kind === 'group') return (p.g.images || []).map(i => i.path); if (t.kind === 'artist') return (p.a.images || []).map(i => i.path); if (t.kind === 'img') return p.image?.path ? [p.image.path] : (p.items || []).map(h => h.url); if (t.kind === 'char') return [p.c.avatar, p.c.image].filter(Boolean); if (t.kind === 'outfit') return [p.o.image].filter(Boolean); return []; }
-function usedPaths() { const d = D(), s = new Set(); for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) s.add(i.path); for (const h of d.history) s.add(h.url); for (const c of Object.values(d.characters || {})) { if (c.avatar) s.add(c.avatar); if (c.image) s.add(c.image); } for (const o of Object.values(d.outfits || {})) if (o.image) s.add(o.image); for (const b of d.comicStudio?.books || []) for (const p of b.pages || []) if (p.image) s.add(p.image); if (A().ref) s.add(A().ref.path); for (const t of TR()) for (const p of pathsOf(t)) s.add(p); return s; }
+function pathsOf(t) { const p = t.payload; if(t.kind==='artBatch')return [...p.groups,...p.artists].flatMap(x=>(x.images||[]).map(i=>i.path)); if (t.kind === 'group') return (p.g.images || []).map(i => i.path); if (t.kind === 'artist') return (p.a.images || []).map(i => i.path); if (t.kind === 'img') return p.image?.path ? [p.image.path] : (p.items || []).map(h => h.url); if (t.kind === 'char') return [p.c.avatar, p.c.image].filter(Boolean); if (t.kind === 'outfit') return [p.o.image].filter(Boolean); return []; }
+function usedPaths() { const d = D(), s = new Set(); for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) s.add(i.path); for (const h of d.history) s.add(h.url); for (const c of Object.values(d.characters || {})) { if (c.avatar) s.add(c.avatar); if (c.image) s.add(c.image); } for (const o of Object.values(d.outfits || {})) if (o.image) s.add(o.image); for (const b of d.comicStudio?.books || []) for (const p of b.pages || []) if (p.image) s.add(p.image); if (A().ref) s.add(A().ref.path); for(const p of A().brush?.palettes||[])if(p.path)s.add(p.path);for(const g of Object.values(d.vibeGroups||{}))for(const v of g.vibes||[])if(v?.path)s.add(v.path); for (const t of TR()) for (const p of pathsOf(t)) s.add(p); return s; }
 async function hardDelete(list) { const ids = new Set(list.map(t => t.id)); A().trash = TR().filter(t => !ids.has(t.id)); const used = usedPaths(); for (const t of list) for (const p of pathsOf(t)) if (!used.has(p)) await db.deleteImage(p).catch(() => {}); save(); }
 let trTab = 'all';
 function renderTrash() {
-    const L = TR().filter(t => trTab === 'all' || t.kind === trTab || (trTab === 'group' && t.kind === 'artist'));
+    const L = TR().filter(t => trTab === 'all' || t.kind === trTab || (trTab === 'group' && ['artist','artBatch'].includes(t.kind)));
     if (!L.length) { $('#trBody').innerHTML = '<div class="empty"><p>回收站是空的</p></div>'; return; }
     const today = L.filter(t => dayLabel(t.at) === '今天'), older = L.filter(t => dayLabel(t.at) !== '今天');
     const r = t => `<div class="srow static" data-tr="${t.id}"><i class="th" data-cv="${esc(t.cover || '')}"></i><span class="t">${esc(t.name)}</span><span class="v">${KIND[t.kind] || ''}</span><button class="mini" data-rs="${t.id}">${ico('undo', 16)}恢复</button></div>`;

@@ -91,12 +91,12 @@ export function chooseGender(c,done){
 
 export function viewer(act){
     const root=$('#viewer'),img=$('#vImg'),title=$('#vTitle'),pts=new Map();
-    let owner,paths,index,item,path,z,x,y,start,pinch,tap,hold,fade,moved,last=0;
+    let owner,paths,index,item,path,z,x,y,start,pinch,tap,hold,fade,moved,held,last=0;
     const bar=document.createElement('div');bar.id='viewerQuick';root.append(bar);
-    bar.innerHTML=[['grade','AI 调色'],['vibe','氛围'],['artist','调画师串'],['save','设为例图']].map(([id,t])=>`<button data-quick="${id}">${t}</button>`).join('');
+    bar.innerHTML=[['album','download','下载'],['grade','palette','调色'],['vibe','layers','氛围'],['artist','edit','调串'],['save','book','例图'],['more','more','更多']].map(([id,icon,t])=>`<button data-quick="${id}">${ico(icon,22)}${t}</button>`).join('');
     bar.insertAdjacentHTML('beforeend','<small>AI 重绘可能消耗点数</small>');
     bar.onpointerdown=e=>{e.stopPropagation();clearTimeout(tap);last=0;};
-    bar.onclick=e=>{const b=e.target.closest('button');if(b&&path)act(b.dataset.quick,path,item,index===0&&owner);};
+    bar.onclick=e=>{const b=e.target.closest('button');if(!b||!path)return;if(b.dataset.quick==='more')return actions();act(b.dataset.quick,path,item,index===0&&owner);};
     const reveal=()=>{title.style.opacity=1;clearTimeout(fade);fade=setTimeout(()=>title.style.opacity=0,2800);};
     function paint(){
         const k=Math.min(root.clientWidth/img.naturalWidth,root.clientHeight/img.naturalHeight);
@@ -127,12 +127,13 @@ export function viewer(act){
             try{await saveFile('智库_'+Date.now()+'.png',await (await fetch(await exportImage(await db.imageDataUrl(path)))).blob());}catch(e){toast(errText(e));}
         }else if(a && a!=='cancel')act(a,path,item,owner);
     }
+    root.addEventListener('leaving',()=>{clearTimeout(hold);clearTimeout(tap);pts.clear();});
     const distance=()=>{const [a,b]=pts.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1;};
     root.oncontextmenu=e=>e.preventDefault();
     root.onpointerdown=e=>{
         clearTimeout(hold);clearTimeout(tap);root.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);
         img.style.transition='none';reveal();
-        if(pts.size===1){start={a:e.clientX,b:e.clientY,x,y};moved=false;hold=setTimeout(actions,480);}
+        if(pts.size===1){start={a:e.clientX,b:e.clientY,x,y};held=false;moved=false;hold=setTimeout(()=>{if(pts.size!==1||moved||!root.classList.contains('on'))return;held=true;moved=true;last=0;act('album',path,item,owner);},520);}
         if(pts.size===2){pinch=z/distance();moved=true;}
     };
     root.onpointermove=e=>{
@@ -151,7 +152,7 @@ export function viewer(act){
         if(pts.size>1){pts.clear();return;}
         pts.clear();
         const dx=e.clientX-start.a,dy=e.clientY-start.b;
-        if(moved){if(z===1&&Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy))show(index-Math.sign(dx));return;}
+        if(moved){if(!held&&z===1&&Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy))show(index-Math.sign(dx));return;}
         if(Date.now()-last<290){z=z===1?2.5:1;x=y=0;paint();last=0;}
         else{last=Date.now();tap=setTimeout(()=>{if(root.classList.contains('on'))back();},295);}
     };

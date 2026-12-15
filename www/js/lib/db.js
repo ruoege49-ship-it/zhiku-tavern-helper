@@ -34,7 +34,7 @@ let saveTimer = null, pending = null, lastSaved = Promise.resolve();
 export function saveData(data, { flush = false } = {}) {
     pending = data;
     clearTimeout(saveTimer);
-    const run = () => { const v = pending; pending = null; if (!v) return lastSaved; v.options ||= {}; v.options.savedAt = Date.now(); lastSaved = lastSaved.then(() => kvSet('data', JSON.parse(JSON.stringify(v)))).catch(e => console.error('[智库] 存数据失败', e)); return lastSaved; };
+    const run = () => { const v = pending; pending = null; if (!v) return lastSaved; v.options ||= {}; v.options.savedAt = Date.now(); lastSaved = lastSaved.then(() => kvSet('data', JSON.parse(JSON.stringify(v)))).catch(e => { console.error('[智库] 存数据失败', e); return false; }); return lastSaved; };
     if (flush) return run();
     saveTimer = setTimeout(run, 400);
     return lastSaved;

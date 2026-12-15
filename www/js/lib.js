@@ -7,7 +7,38 @@ import { isBlocked, blockSheet, unblock, artistSkip, trashPut, trashRestore, rec
 import { openBatchArt } from './queue.js';
 
 let kind = 'str', q = '', shown = 0, list = [], hA = 0, hB = 0, obs = null, gen = 0, loading = false;
-const sel = new Set(); let selecting = false;
+const sel = new Set(); let selecting = false,deleting=false;
+let covers;
+function watchCovers(){
+    covers||=new IntersectionObserver(entries=>{
+        for(const {target:img,isIntersecting} of entries){
+            if(!isIntersecting)continue;
+            covers.unobserve(img);
+            const paths=JSON.parse(img.dataset.sources);
+            let n=0;
+            const next=async()=>{
+                while(n<paths.length&&img.isConnected){
+                    const url=await db.imageUrl(paths[n++]).catch(()=>'');
+                    if(!url||url===img.src&&img.naturalWidth===0&&img.complete)continue;
+                    const probe=new Image();probe.src=url;
+                    try{await probe.decode();}catch{continue;}
+                    if(img.isConnected){img.src=url;img.parentElement.style.aspectRatio=probe.naturalWidth+'/'+probe.naturalHeight;}
+                    return;
+                }
+                if(!img.isConnected)return;
+                if(img.naturalWidth){
+                    img.parentElement.insertAdjacentHTML('afterend','<span class="previewOnly">仅缩略图</span>');
+                }else{
+                    const ph=img.parentElement;ph.classList.add('noimg');ph.innerHTML=ico('img',24)+'<span>缺少原图</span>';
+                }
+            };
+            next();
+        }
+    },{root:$('#libScroll'),rootMargin:'160px'});
+    for(const img of $$('#lib img[data-sources]:not([data-watched])')){
+        img.dataset.watched='1';covers.observe(img);
+    }
+}
 
 export function setActive(ref, { quiet = false } = {}) {
     const d = D(); if (!ref || !d.active || !M.sameRef(ref,d.active)) delete A().gen.model; d.active = ref; if (ref) M.touchRecent(d, ref); save(); renderGen();
@@ -31,7 +62,7 @@ function counts() {
     a.textContent = `画师串 ${Object.keys(d.groups).length}`; b.textContent = `单个画师 ${Object.keys(d.artists).length}`; c.textContent = `收藏 ${fav}`;
 }
 export function renderLib() {
-    counts(); list = itemsFor(); shown = 0; hA = hB = 0; gen++; loading = false;
+    covers?.disconnect();counts(); list = itemsFor(); shown = 0; hA = hB = 0; gen++; loading = false;
     $('#colA').innerHTML = ''; $('#colB').innerHTML = '';
     $('#libMore').textContent = list.length ? '' : (q ? '没找到「' + q + '」' : kind === 'fav' ? '长按画师串可以收藏' : '画师库还是空的，点右上角 + 新建，或者到设置 → 数据导入');
     more();
@@ -53,25 +84,60 @@ async function more() {
         const ratio = t?.w && t?.h ? t.h / t.w : 0.67;
         const cur = M.sameRef(r, d.active), s = sel.has(x.type + ':' + x.id);
         const sub = x.type === 'group' ? [`${x.it.members.length} 位`, x.it.model ? modelShort(x.it.model) : '', x.it.note || ''].filter(Boolean).join('　') : [x.it.note || '', x.it.images.length ? x.it.images.length + ' 张例图' : ''].filter(Boolean).join('　');
-        const ph = t?.url ? `<span class="ph" style="aspect-ratio:${(1 / ratio).toFixed(4)}"><img draggable="false" src="${t.url}" alt="" loading="lazy"></span>` : `<span class="ph noimg">${ico('img', 24)}${cov ? '<span>图没导进来</span>' : ''}</span>`;
+        const sources=cov?[...new Set([cov.path,...x.it.images.filter(i=>!i.nsfw).map(i=>i.path)].filter(Boolean))]:[];
+        const ph=sources.length?`<span class="ph" style="aspect-ratio:${(1/ratio).toFixed(4)}"><img draggable="false" data-sources="${esc(JSON.stringify(sources))}" ${t?.url?'src="'+esc(t.url)+'"'+(t.w?' data-preview="1"':''):''} alt="" loading="lazy"></span>`:`<span class="ph noimg">${ico('img',24)}<span>暂无例图</span></span>`;
         const html = `<button class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${s ? '<span class="tick">✓</span>' : ''}${isBlocked(r) ? `<span class="banb" aria-label="拉黑了">${ico('ban', 18)}</span>` : ''}<b>${esc(nameOf(d, r))}</b><small>${esc(sub)}</small></button>`;
         const h = ratio * 170 + 64 + Math.ceil(nameOf(d, r).length / 9) * 20;
         if (hA <= hB) { A += html; hA += h; } else { B += html; hB += h; }
     }
     $('#colA').insertAdjacentHTML('beforeend', A); $('#colB').insertAdjacentHTML('beforeend', B);
-    loading = false;
+    watchCovers();loading = false;
     // 还没填满一屏就接着加载
     const m = $('#libMore').getBoundingClientRect(); if (m.top < innerHeight + 600) more();
 }
 const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI Diffusion ', 'NAI ');
 
-function selUi() { $('#selBar').hidden = !selecting; $('#selN').textContent = `选了 ${sel.size} 位`; }
+function selUi() {
+    $('#lib').classList.toggle('deleting',deleting);
+    $('#batchDelete').textContent=deleting?'取消':'批量删除';
+    $('#deleteBar').hidden=!deleting;
+    $('#delCount').textContent='已选 '+sel.size;
+    $('#delAll').textContent=list.length&&sel.size===list.length?'全不选':'全选';
+    $('#delConfirm').disabled=!sel.size;
+    $('#selBar').hidden = !selecting||deleting; $('#selN').textContent = `选了 ${sel.size} 位`; }
 function toggleSel(b, on) { const k = b.dataset.t + ':' + b.dataset.id; if (on ?? !sel.has(k)) sel.add(k); else sel.delete(k); const has = sel.has(k); b.classList.toggle('sel', has); b.querySelector('.tick')?.remove(); if (has) b.insertAdjacentHTML('afterbegin', '<span class="tick">✓</span>'); selUi(); }
-function endSel() { selecting = false; sel.clear(); $$('#lib .art.sel').forEach(b => { b.classList.remove('sel'); b.querySelector('.tick')?.remove(); }); selUi(); }
+function endSel() { deleting=false;selecting = false; sel.clear(); $$('#lib .art.sel').forEach(b => { b.classList.remove('sel'); b.querySelector('.tick')?.remove(); }); selUi(); }
 
 export function initLib() {
+    $('#batchDelete').onclick=()=>{
+        if(deleting)return endSel();
+        deleting=selecting=true;selUi();
+    };
+    $('#delCancel').onclick=endSel;
+    $('#delAll').onclick=()=>{
+        const clear=sel.size===list.length;sel.clear();
+        if(!clear)for(const x of list)sel.add(x.type+':'+x.id);
+        $$('#lib .art').forEach(b=>toggleSel(b,!clear));selUi();
+    };
+    $('#delConfirm').onclick=async()=>{
+        const d=D(),picked=list.filter(x=>sel.has(x.type+':'+x.id));
+        if(!picked.length)return;
+        const groups=picked.filter(x=>x.type==='group').map(x=>x.it);
+        const artists=picked.filter(x=>x.type==='artist').map(x=>x.it);
+        const artistIds=new Set(artists.map(a=>a.id)),links=[];
+        for(const g of Object.values(d.groups)){
+            if(groups.includes(g))continue;
+            g.members.forEach((m,idx)=>{if(artistIds.has(m.artistId))links.push({gid:g.id,idx,m});});
+        }
+        const note=links.length?'另有 '+new Set(links.map(l=>l.gid)).size+' 个画师串会移除这些成员。':'';
+        if(!await ask({title:'删除选中的 '+picked.length+' 项？',desc:`画师串 ${groups.length} 个，画师 ${artists.length} 位。${note}可从回收站恢复。`,ok:'移入回收站',danger:true}))return;
+        const id=trashPut({kind:'artBatch',name:'批量删除 '+picked.length+' 项',payload:structuredClone({groups,artists,links,active:d.active})});
+        for(const g of groups)M.deleteGroup(d,g.id);
+        for(const a of artists)M.deleteArtist(d,a.id);
+        endSel();save({flush:true});renderLib();renderGen();toast('已移入回收站',{action:'撤销',onAction:()=>trashRestore(id)});
+    };
     onTab.lib = () => { if (!list.length || $('#colA').children.length === 0) renderLib(); };
-    $('#libQ').addEventListener('input', () => { q = $('#libQ').value.trim(); renderLib(); });
+    $('#libQ').addEventListener('input', () => { q = $('#libQ').value.trim(); if(deleting)sel.clear();renderLib();selUi(); });
     $('#libTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $$('#libTabs button').forEach(x => x.classList.toggle('on', x === b)); kind = b.dataset.t; endSel(); renderLib(); $('#libScroll').scrollTop = 0; });
     obs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { root: $('#libScroll'), rootMargin: '600px' });
     obs.observe($('#libMore'));
@@ -79,12 +145,13 @@ export function initLib() {
     cols.addEventListener('click', e => {
         const b = e.target.closest('.art'); if (!b) return;
         const r = { type: b.dataset.t, id: b.dataset.id };
-        if (selecting) { if (r.type === 'artist') toggleSel(b); return; }
+        if (selecting) { if (deleting||r.type === 'artist') toggleSel(b); return; }
         setActive(r);
     });
     // 长按：单个画师进入多选（按住滑动连选）；画师串弹菜单
     let sweep = null;
     longPress(cols, '.art', (e, b) => {
+        if(deleting){toggleSel(b);return;}
         if (b.dataset.t === 'artist') { selecting = true; toggleSel(b, true); sweep = { on: true }; try { cols.setPointerCapture(e.pointerId); } catch { } return; }
         groupMenu({ type: b.dataset.t, id: b.dataset.id });
     });
