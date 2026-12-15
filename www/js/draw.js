@@ -305,13 +305,13 @@ function colors(canvas,cfg,refresh,stack,drop){
             b.style.setProperty('--start',hex(hsv(h,0,v)));
             b.oninput=()=>{if(!i)h=+b.value;else if(i===1)s=b.value/100;else v=b.value/100;paint();};
         });
-        cfg.color=field.value=hex(hsv(h,s,v));$('#sample').style.background=cfg.color;refresh();
+        cfg.color=field.value=hex(hsv(h,s,v));$('#sample').style.background=cfg.color;$('#hsv').style.setProperty('--picked',cfg.color);refresh();
         ctx.fillStyle=hex(hsv(h,1,1));ctx.fillRect(0,0,600,276);
         const white=ctx.createLinearGradient(0,0,600,0);white.addColorStop(0,'white');white.addColorStop(1,'transparent');
         ctx.fillStyle=white;ctx.fillRect(0,0,600,276);
         const black=ctx.createLinearGradient(0,0,0,276);black.addColorStop(0,'transparent');black.addColorStop(1,'black');
         ctx.fillStyle=black;ctx.fillRect(0,0,600,276);
-        ctx.beginPath();ctx.arc(s*600,(1-v)*276,16,0,Math.PI*2);ctx.strokeStyle='#444';ctx.lineWidth=7;ctx.stroke();ctx.strokeStyle='white';ctx.lineWidth=4;ctx.stroke();
+        ctx.beginPath();ctx.arc(Math.max(22,Math.min(578,s*600)),Math.max(22,Math.min(254,(1-v)*276)),18,0,Math.PI*2);ctx.fillStyle=cfg.color;ctx.fill();ctx.strokeStyle='#444';ctx.lineWidth=7;ctx.stroke();ctx.strokeStyle='white';ctx.lineWidth=4;ctx.stroke();
         $('#tones').innerHTML=swatches([.98,.78,.58,.38,.18].map(n=>hex(hsv(h,s,n))));
     }
     function select(color){
@@ -338,7 +338,7 @@ function colors(canvas,cfg,refresh,stack,drop){
     $('#paletteFile').onchange=async e=>{
         const file=e.target.files[0];if(!file)return;
         try{
-            active=await importColors(file);palettes();showActive();toast('已提取色卡，并用于生图');e.target.value='';
+            active=await importColors(file,false);palettes();showActive();toast('已存入色卡');e.target.value='';
         }catch(e){toast(errText(e));}
     };
     $('#analyze').onclick=async e=>{

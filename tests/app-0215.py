@@ -78,6 +78,8 @@ try:
         PNG=base64.b64decode(ev("(()=>{const c=document.createElement('canvas'),x=c.getContext('2d');x.fillStyle='#ff0000';x.fillRect(0,0,300,150);x.fillStyle='#0044ff';x.fillRect(0,0,70,150);return c.toDataURL().split(',')[1]})()"))
         page.set_input_files('#paletteFile',{'name':'测试.png','mimeType':'image/png','buffer':PNG})
         page.wait_for_timeout(650)
+        assert not ev('!!app.G().palette')
+        click('#useScheme')
         assert ev('!!app.G().palette'),ev('toastT.textContent')
         assert ev("app.G().palette.colors[0]")=='#FF0000'
         page.wait_for_timeout(2000)

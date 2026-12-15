@@ -23,7 +23,7 @@
     <button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty"></span><span id="heroMore" class="hero-more" hidden></span><span id="heroSave" class="hero-save" role="button" tabindex="0" aria-label="存成例图" hidden></span></button>
     <div class="card pc">
       <div class="strline" id="strLine"><span class="mono2" id="strTxt"></span><button class="act" id="strEdit" data-ic="edit">改</button></div>
-      <div class="pcbar"><button class="ib sm" id="posUndo" aria-label="撤销" data-ic="undo" data-is="20"></button><button class="ib sm" id="posRedo" aria-label="重做" data-ic="redo" data-is="20"></button><button class="ib sm" id="posBig" aria-label="展开编辑和常用片段" data-ic="expand" data-is="20"></button><button class="ib sm" id="promptBtn" aria-label="看提示词" data-ic="eye"></button><button class="ib sm" id="genPalette" aria-label="生图配色"></button><button class="ib sm" data-page="draw" id="openDraw" aria-label="画板" data-ic="pen" data-is="20"></button><button class="act" id="toTags" aria-label="写成标签" data-ic="wand" style="margin-left:auto">标签</button></div>
+      <div class="pcbar"><button class="ib sm" id="posUndo" aria-label="撤销" data-ic="undo" data-is="20"></button><button class="ib sm" id="posRedo" aria-label="重做" data-ic="redo" data-is="20"></button><button class="ib sm" id="posBig" aria-label="展开编辑和常用片段" data-ic="expand" data-is="20"></button><button class="ib sm" id="promptBtn" aria-label="看提示词" data-ic="eye"></button><button id="genPalette" aria-label="色卡 · AI 配色参考"></button><button class="ib sm" data-page="draw" id="openDraw" aria-label="画板" data-ic="pen" data-is="20"></button><button class="act" id="toTags" aria-label="写成标签" data-ic="wand" style="margin-left:auto">标签</button></div>
       <textarea id="pos" class="line" rows="3" placeholder="画什么，中文英文都行"></textarea>
       <div class="ents ents4">
         <button class="ent" data-sheet="cast"><span class="ei" data-ic="user"></span><span class="et" id="entCast"></span></button>
@@ -203,6 +203,7 @@
   <div class="cmp" id="cmpBody"></div>
 </section>
 
+<div class="sheet" id="sh-colorRef"></div>
 <div class="sheet" id="sh-editor"><div id="editor"></div></div>
 <section class="page" id="viewer" aria-label="这张图">
   <span id="vTitle"></span><img id="vImg" draggable="false" alt="">

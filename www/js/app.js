@@ -1,4 +1,4 @@
-import {palettePrompt,grade,initPalette,strip,importColors} from './palette.js';
+import {palettePrompt,initPalette,strip,importColors} from './palette.js';
 import {worn} from './wardrobe.js';
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
 import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, pick, saveToAlbum, saveFile, M, db } from './ui.js';
@@ -19,7 +19,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.15';
+export const VERSION = '0.2.16';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -101,7 +101,7 @@ export function renderGen() {
     const t = d.active && M.resolveTicket(d, d.active);
     $('#modelBtn').innerHTML=esc(modelShort(currentModel()).replace('Anime ','')) + '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>';
     vibeButton();
-    $('#genPalette').innerHTML=g.palette?`<span class="spectrum">${strip(g.palette.colors)}</span>`:ico('palette',20);
+    $('#genPalette').innerHTML=(g.palette?`<span class="spectrum">${strip([g.palette.main,...g.palette.colors.filter(c=>c!==g.palette.main)])}</span>`:ico('palette',19))+'色卡';
     if(!heroPath) $('#hero').style.aspectRatio=sizeOf().join('/');
     $('#artCount').textContent = t ? (t.type === 'group' ? `${t.item.members.length} 位` : '单个画师') : '';
     const cov = d.active && M.ticketCover(d, d.active), sw = $('#artSw');
@@ -334,10 +334,7 @@ export async function genOne(snap, { posText, charExtra, scene, seed, from = '�
     const model=currentModel(snap);
     p.refs=await vibeRefs(snap,model,p.director,signal);
     const r = await N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, seed, signal })));
-    if(snap.palette){
-        r.sent.palette=snap.palette;
-        try{r.image=await grade(r.image,snap.palette);}catch{toast('叠色未成功，保留生成结果');}
-    }
+    if(snap.palette)r.sent.palette=snap.palette;
     return storeResult(r, from, snap.active,snap.projectId||null);
 }
 export async function storeResult(r, from, ref = null,projectId=A().projectId) {
@@ -360,10 +357,7 @@ export async function generate({ raw } = {}) {
         if (raw) {
             const w = raw.params?.width || sizeOf()[0], h = raw.params?.height || sizeOf()[1];
             const r = await N.withModel(currentModel(),()=>N.generate({ positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal }));
-            if(raw.palette){
-                r.sent.palette=raw.palette;
-                try{r.image=await grade(r.image,raw.palette);}catch{toast('叠色未成功，保留生成结果');}
-            }
+            if(raw.palette)r.sent.palette=raw.palette;
             item = await storeResult(r, '生图');
         } else item = await genOne(snapshot(), { signal: ctl.signal });
         showHero(item.url);
