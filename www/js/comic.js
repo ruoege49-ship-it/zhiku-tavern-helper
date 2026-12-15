@@ -1,3 +1,4 @@
+import {charPrompt} from './app.js';
 import { $, esc, D, A, save, toast, errText, onTab, onPage, push, back, ask, pick, db, M, saveToAlbum } from './ui.js';
 import * as AI from './lib/ai.js';
 import * as N from './lib/nai.js';
@@ -17,7 +18,7 @@ function pages() {
 function render(id) { book=books().find(b=>b.id===id); if(!book){back();return;}$('#comicTitle').textContent=book.name;$('#comicStory').value=book.story||'';$('#comicMode [data-mode=ai]').classList.toggle('on',book.mode!=='own');$('#comicMode [data-mode=own]').classList.toggle('on',book.mode==='own');pages(); }
 async function drawPage(i) {
     const p=book.pages[i];if(!p)return;
-    const cast=book.cast.map(k=>D().characters?.[k]).filter(Boolean).map(c=>[c.name,...(c.appearance||[]).map(t=>t.en||t)].join(', ')).join('; ');
+    const cast=book.cast.map(k=>D().characters?.[k]).filter(Boolean).map(c=>[c.name,charPrompt(c)].join(', ')).join('; ');
     const prompt=await AI.translateToTags([p.scene,p.camera,cast].filter(Boolean).join('；'));
     const r=await N.generate({positive:prompt,negative:'',chars:[],width:832,height:1216});
     const img=await db.putImage(r.image);p.image=img.path;p.sent=r.sent;book.updatedAt=Date.now();save();pages();

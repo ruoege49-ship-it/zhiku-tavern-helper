@@ -1,3 +1,4 @@
+import {worn} from './wardrobe.js';
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
 import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, pick, saveToAlbum, saveFile, M, db } from './ui.js';
 import * as N from './lib/nai.js';
@@ -17,7 +18,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.13';
+export const VERSION = '0.2.14';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -241,8 +242,8 @@ function lookTags(c) {
     return [tag, rest].filter(Boolean).join(', ');
 }
 export function charPrompt(c) {
-    const o = c.outfitMode === 'fixed' ? (c.outfits || []).find(x => x.id === c.outfitId) || c.outfits?.[0] : null;
-    return joinTags([genderChoice(c)?.tags || genderOf(c), dropRepeats(lookTags(c),genderChoice(c)?.tags), tagText(o?.tags)]);
+    const tags=[...worn(c,D().outfits||{}).values()].flatMap(o=>o.tags||[]);
+    return joinTags([genderChoice(c)?.tags || genderOf(c), dropRepeats(lookTags(c),genderChoice(c)?.tags), dropRepeats(tagText(tags))]);
 }
 export function peopleTags(cs) {
     const n = { girl: 0, boy: 0, other: 0 }; for (const c of cs) n[genderOf(c)]++;

@@ -1,3 +1,4 @@
+import {exportImage,editWatermark} from './watermark.js';
 import { $,D,A,save,toast,errText,db,saveFile,onPage,back,dayLabel,openSheet,closeSheet,pick,ask,longPress,esc,M } from './ui.js';
 import {ico} from './kit.js';
 import {currentModel,renderGen,genderOf} from './app.js';
@@ -112,10 +113,11 @@ export function viewer(act){
     async function actions(){
         if(!root.classList.contains('on'))return;
         moved=true;
-        const rows=[['album','download','存到相册'],['i2i','img','拿去垫图'],['inpaint','pen','局部重绘'],['again','refresh','再来一张'],['copy','copy','复制提示词'],['save','book','存成例图'],['find','search','找像的画师'],['share','share','分享'],['del','trash','删掉'],['cancel','x','取消']];
+        const rows=[['album','download','存到相册'],['i2i','img','拿去垫图'],['inpaint','pen','局部重绘'],['again','refresh','再来一张'],['copy','copy','复制提示词'],['save','book','存成例图'],['find','search','找像的画师'],['watermark','pen','水印'],['share','share','分享'],['del','trash','删掉'],['cancel','x','取消']];
         const a=await pick(title.textContent+(item?.sent?.prompt?'\n'+item.sent.prompt.slice(0,55):''),rows.map(([v,ic,t])=>({v,ic,t,danger:v==='del'})));
+        if(a==='watermark')return editWatermark(null,img);
         if(a==='share'){
-            try{await saveFile('智库_'+Date.now()+'.png',await (await fetch(await db.imageDataUrl(path))).blob());}catch(e){toast(errText(e));}
+            try{await saveFile('智库_'+Date.now()+'.png',await (await fetch(await exportImage(await db.imageDataUrl(path)))).blob());}catch(e){toast(errText(e));}
         }else if(a && a!=='cancel')act(a,path,item);
     }
     const distance=()=>{const [a,b]=pts.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1;};

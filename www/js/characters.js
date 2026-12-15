@@ -1,3 +1,4 @@
+import {worn,wear,isAccessory} from './wardrobe.js';
 import {chooseGender,genderChoice} from './controls.js';
 import { $, $$, esc, D, A, save, toast, errText, onPage, onTab, push, back, tab, ask, menu, seg, segSet, longPress, M, db } from './ui.js';
 import { trashPut, trashRestore, shareSheet } from './extra.js';
@@ -33,22 +34,20 @@ function charCards() {
     return sections.map(g=>`<div class="char-group"><h2>${esc(g.name)}</h2><div class="char-subgrid">${g.items.map(tile).join('')}</div></div>`).join('');
 }
 // 配饰：自己标了是配饰，或者名字写着配饰，或者所有标签都是饰品类。以前「有一个饰品标签就算配饰」，整套衣服带个发饰、项链就跑进配饰里了
-const ACC=/accessor|jewel|necklace|earring|bracelet|ring\b|hair ornament|hairclip|hair ?clip|hairband|hair ?bow|headband|headwear|hat\b|cap\b|beret|ribbon|bow\b|choker|glasses|eyewear|mask|gloves?\b|scarf|bag\b|brooch|pin\b|tiara|crown|veil|wristband|anklet|belt\b|配饰|饰品|项链|耳环|耳饰|手链|手镯|戒指|发饰|发夹|发箍|发带|蝴蝶结|帽|眼镜|项圈|手套|围巾|包\b|胸针|头饰|面具/i;
-function isAccessory(o){
-    if(o.kind)return o.kind==='accessory';
-    if(/配饰|饰品|项链|耳环|手链|发饰|头饰/.test(o.name||''))return true;
-    const tags=(o.tags||[]).map(t=>String(t.en||t)).filter(Boolean);
-    return tags.length>0&&tags.every(t=>ACC.test(t));
-}
 function outfitCards() {
     const q=$('#charQ').value.trim().toLowerCase(), filter=A().wardrobeFilter||'all';
+    const byPiece=new Map();
+    for(const c of Object.values(C()))for(const id of worn(c,O()).keys()){
+        if(!byPiece.has(id))byPiece.set(id,[]);
+        byPiece.get(id).push(c.name);
+    }
     const outfits=Object.values(O()).filter(o=>{
         const accessory=isAccessory(o);
-        const worn=Object.values(C()).some(c=>(c.outfits||[]).some(x=>x.id===o.id));
-        return (!q||[o.name,...(o.tags||[]).map(t=>t.en||t)].join(' ').toLowerCase().includes(q))&&(filter==='accessory'?accessory:filter==='unworn'?!worn:!accessory);
+        const used=byPiece.has(o.id);
+        return (!q||[o.name,...(byPiece.get(o.id)||[]),...(o.tags||[]).map(t=>t.en||t)].join(' ').toLowerCase().includes(q))&&(filter==='accessory'?accessory:filter==='unworn'?!used:!accessory);
     });
     return outfits.length ? outfits.map((o,i) => {
-        const wearers = Object.values(C()).filter(c => (c.outfits || []).some(x => x.id === o.id)).map(c => c.name);
+        const wearers = byPiece.get(o.id)||[];
         return `<button class="wardrobe-tile" data-outfit-id="${esc(o.id)}">${o.recognition?`<em>${esc(o.recognition)}</em>`:''}<i class="wardrobe-photo" data-image="${esc(o.image || '')}" style="--ratio:${i%3===1?'4/5':'3/4'}">${o.image?'':'衣'}</i><span class="wardrobe-copy"><b>${esc(o.name || '未命名')}</b><small>${esc(wearers.join('、') || '未穿')}</small></span></button>`;
     }).join('') : '<div class="empty"><p>这里还没有衣服</p><button class="pbtn" id="outfitEmptyNew">新建衣服</button></div>';
 }
@@ -67,7 +66,8 @@ function createChar(name) {
     save(); renderCharacters(); push('charDetail', key);
 }
 function createOutfit(name) {
-    const id = M.uid('o_'); O()[id] = { id, name, tags: [], image: '', createdAt: Date.now() };
+    const id = M.uid('o_'); O()[id] = { id, name, kind:section==='outfits'&&A().wardrobeFilter==='accessory'?'accessory':'set', tags: [], image: '', createdAt: Date.now() };
+    if($('#charDetail').classList.contains('on')&&C()[charId])wear(C()[charId],O()[id],O());
     save(); renderCharacters(); push('outfitDetail', id);
 }
 async function importCard(file) {
@@ -97,7 +97,10 @@ function renderCharDetail(key) {
     $('#charAvatar').textContent = c.avatar ? '' : (c.name || '?').slice(0,1);
     $('#charAvatar').dataset.image=c.avatar||''; $('#charAvatar').style.backgroundImage=''; paintImages($('#charDetail'));
     $('#charLooks').innerHTML = (c.appearance||[]).map((t,i)=>({t,i})).filter(({t}) => !/^1?(girl|boy|other)$/i.test(String(t.en||t))).map(({t,i})=>`<button class="tag-edit" data-look="${i}">${esc(t.en||t)}${t.zh?`<small>${esc(t.zh)}</small>`:''}</button>`).join('') + '<button class="tag-edit add" id="charAddLook">＋ 加</button>';
-    $('#charOutfits').innerHTML = (c.outfits||[]).map(o=>`<button class="char-outfit-card${c.outfitMode==='fixed'&&c.outfitId===o.id?' on':''}" data-wear="${esc(o.id)}"><i data-image="${esc(o.image||'')}"></i><b>${esc(o.name||'未命名')}</b><small>${c.outfitMode==='fixed'&&c.outfitId===o.id?'在穿':`${(o.tags||[]).length} 个标签`}</small></button>`).join('') + '<button class="char-outfit-card add" id="charNewOutfit"><i>＋</i><b>新的一套</b></button>';
+    const active=worn(c,O());
+    const choices=new Map(active);
+    for(const o of c.outfits||[])if(!choices.has(o.id))choices.set(o.id,O()[o.id]||o);
+    $('#charOutfits').innerHTML = [...choices.values()].map(o=>`<button class="char-outfit-card${active.has(o.id)?' on':''}" data-wear="${esc(o.id)}"><i data-image="${esc(o.image||'')}"></i><b>${esc(o.name||'未命名')}</b><small>${active.has(o.id)?'在穿':`${(o.tags||[]).length} 个标签`}</small></button>`).join('') + '<button class="char-outfit-card add" id="charNewOutfit"><i>＋</i><b>新的一套</b></button>';
     paintImages($('#charOutfits'));
     const group = D().charRefGroups?.[c.charRef];
     $('#charRefCount').textContent=`${group?.refs?.length||0} 张`+(group?.refs?.length?`　强度 ${group.refs[0].strength??0.6}`:'');
@@ -109,6 +112,7 @@ function renderOutfitDetail(id) {
     const o=O()[id]; if (!o) { back(); return; } outfitId=id;
     for(const b of $('#outfitKind').querySelectorAll('[data-k]')) b.classList.toggle('on',(b.dataset.k==='accessory')===isAccessory(o));
     $('#outfitTitle').textContent=o.name;
+    $('#outfitAccessories').hidden=$('#outfitAddAccessory').parentElement.hidden=isAccessory(o);
     $('#retryOutfit').hidden=!o.image;
     $('#retryOutfit').disabled=['排队','识别中'].includes(o.recognition);
     $('#outfitImage').style.backgroundImage=''; $('#outfitImage span').hidden=!!o.image;
@@ -116,7 +120,7 @@ function renderOutfitDetail(id) {
     $('#outfitTags').innerHTML=(o.tags||[]).map((t,i)=>`<button class="tag-edit" data-tag="${i}">${esc(t.en||t)}${t.zh?`<small>${esc(t.zh)}</small>`:''}</button>`).join('')+'<button class="tag-edit add" id="outfitAddTag">＋ 加</button>';
     $('#outfitAccessories').innerHTML=(o.accessories||[]).map(id=>O()[id]).filter(Boolean).map(a=>`<button class="accessory-card" data-accessory="${esc(a.id)}"><i data-image="${esc(a.image||'')}"></i><b>${esc(a.name)}</b></button>`).join('')||'<p class="empty-line">还没有配饰</p>';
     paintImages($('#outfitAccessories'));
-    $('#outfitWearers').innerHTML=Object.values(C()).map(c=>`<button class="srow" data-wearer="${esc(c.key)}"><i data-image="${esc(charImage(c)||'')}"></i><b>${esc(c.name)}</b><span class="box${(c.outfits||[]).some(x=>x.id===id)?' on':''}"></span></button>`).join('')||'<p class="empty-line">还没有角色</p>';
+    $('#outfitWearers').innerHTML=Object.values(C()).map(c=>`<button class="srow" data-wearer="${esc(c.key)}"><i data-image="${esc(charImage(c)||'')}"></i><b>${esc(c.name)}</b><span class="box${worn(c,O()).has(id)?' on':''}"></span></button>`).join('')||'<p class="empty-line">还没有角色</p>';
     paintImages($('#outfitWearers'));
 }
 
@@ -156,6 +160,8 @@ function enqueue(id){
     }).catch(e=>toast(errText(e))).finally(()=>{waiting.delete(id);update();});
 }
 export function initCharacters() {
+    onTab['char:back']=renderCharacters;
+    onPage['charDetail:back']=()=>renderCharDetail(charId);
     onTab.char=renderCharacters; onPage.charDetail=renderCharDetail; onPage.outfitDetail=renderOutfitDetail;
     seg($('#charTabs'),v=>{section=v;renderCharacters();});
     $('#wardrobeFilters').onclick=e=>{const b=e.target.closest('[data-filter]');if(!b)return;A().wardrobeFilter=b.dataset.filter;save();renderCharacters();};
@@ -163,7 +169,7 @@ export function initCharacters() {
     $('#wardrobeFiles').onchange=async e=>{
         const files=[...e.target.files];e.target.value='';let count=0, imported=[];
         for(const file of files){
-            try{const im=await db.putImage(file);const id=M.uid('o_');O()[id]={id,name:'新衣服',recognition:'排队',tags:[],image:im.path,createdAt:Date.now()};imported.push({id,path:im.path});count++;}
+            try{const im=await db.putImage(file);const id=M.uid('o_');O()[id]={id,name:'新衣服',...(A().wardrobeFilter==='accessory'?{kind:'accessory'}:{}),recognition:'排队',tags:[],image:im.path,createdAt:Date.now()};imported.push({id,path:im.path});count++;}
             catch(er){toast(errText(er));}
         }
         if(count){await save({flush:true});renderCharacters();toast(`已导入 ${count} 张衣服图片`);}
@@ -194,8 +200,14 @@ export function initCharacters() {
     $('#charLooks').onclick=async e=>{if(e.target.closest('#charAddLook')){const t=await ask({title:'添加外貌标签',ok:'添加',input:''});if(t){C()[charId].appearance.push({en:t,zh:''});save();renderCharDetail(charId);}return;}const b=e.target.closest('[data-look]');if(!b)return;const c=C()[charId],i=+b.dataset.look,t=c.appearance[i];const v=await ask({title:'修改标签（清空即删除）',ok:'保存',input:t.en||t});if(v===null)return;if(v)c.appearance[i]={...t,en:v};else c.appearance.splice(i,1);save();renderCharDetail(charId);};
     $('#charFromImage').onclick=()=>{const input=document.createElement('input');input.type='file';input.accept='image/*';input.onchange=async()=>{const f=input.files[0];if(!f)return;try{const data=await db.blobToDataUrl(f);const raw=await AI.askVision('只输出 JSON：{"tags":[{"en":"English Danbooru tag","zh":"中文"}]}。识别人物的发型、眼睛、身体外貌，不写衣服或背景。', '识别这张图的人物外貌', data,{fn:'vision'});const tags=AI.pickJson(raw).tags;if(!Array.isArray(tags))throw new Error('AI 没返回外貌标签');C()[charId].appearance.push(...tags.filter(t=>t.en).map(t=>({en:String(t.en),zh:String(t.zh||'')})));save();renderCharDetail(charId);toast('已读入外貌');}catch(er){toast(errText(er));}};input.click();};
     $('#charAvatar').onclick=()=>{const input=document.createElement('input');input.type='file';input.accept='image/*';input.onchange=async()=>{if(!input.files[0])return;const im=await db.putImage(input.files[0]);C()[charId].avatar=im.path;save();renderCharDetail(charId);renderCharacters();};input.click();};
-    $('#charPickOutfit').onclick=async()=>{const list=Object.values(O());if(!list.length){toast('衣柜还是空的');return;}const id=await menu('从衣柜挑',list.map(o=>({t:o.name})));if(id==null)return;const o=list[id],c=C()[charId];c.outfits||=[];if(!c.outfits.some(x=>x.id===o.id))c.outfits.push({...o});c.outfitMode='fixed';c.outfitId=o.id;save();renderCharDetail(charId);};
-    $('#charOutfits').onclick=e=>{if(e.target.closest('#charNewOutfit')){createOutfit('新的一套');return;}const b=e.target.closest('[data-wear]');if(!b)return;const c=C()[charId];c.outfitMode='fixed';c.outfitId=b.dataset.wear;save();renderCharDetail(charId);};
+    $('#charPickOutfit').onclick=async()=>{
+        const list=Object.values(O()),c=C()[charId],active=worn(c,O());
+        if(!list.length)return toast('衣柜还是空的');
+        const i=await menu('选穿，再点脱下',list.map(o=>({t:o.name,ic:active.has(o.id)?'check':isAccessory(o)?'star':'user'})));
+        if(i==null)return;
+        wear(c,list[i],O());save();renderGen();renderCharDetail(charId);
+    };
+    $('#charOutfits').onclick=e=>{if(e.target.closest('#charNewOutfit')){createOutfit('新的一套');return;}const b=e.target.closest('[data-wear]');if(!b)return;const c=C()[charId];const o=O()[b.dataset.wear]||c.outfits.find(x=>x.id===b.dataset.wear);if(!o)return;wear(c,o,O());save();renderGen();renderCharDetail(charId);};
     $('#charRefFile').onchange=async e=>{const c=C()[charId];D().charRefGroups||={};if(!c.charRef){c.charRef=M.uid('cr_');D().charRefGroups[c.charRef]={id:c.charRef,name:c.name,refs:[]};}for(const f of e.target.files){const im=await db.putImage(f);D().charRefGroups[c.charRef].refs.push({id:M.uid('r_'),path:im.path,type:'character',strength:.6});}e.target.value='';save();renderCharDetail(charId);};
     $('#charRefs').onclick=async e=>{if(e.target.closest('#charRefAdd')){$('#charRefFile').click();return;}const b=e.target.closest('[data-ref]');if(!b)return;const c=C()[charId],g=D().charRefGroups[c.charRef];if(await ask({title:'删除这张角色参考？',ok:'删除',danger:true})){g.refs=g.refs.filter(r=>r.id!==b.dataset.ref);save();renderCharDetail(charId);}};
     $('#charGenerate').onclick=e=>{const b=e.target.closest('[data-shot]');if(!b)return;A().cast=[charId];A().gen.pos=({portrait:'portrait, face focus',bust:'upper body',fullbody:'full body'}[b.dataset.shot]);save();back();tab('gen');renderGen();$('#go').click();};
@@ -203,12 +215,21 @@ export function initCharacters() {
     $('#outfitRename').onclick=async()=>{const o=O()[outfitId],name=await ask({title:'改衣服名',ok:'保存',input:o.name});if(name){o.name=name;syncOutfit(o);save();renderOutfitDetail(outfitId);renderCharacters();}};
     $('#outfitFile').onchange=async e=>{if(!e.target.files[0])return;const im=await db.putImage(e.target.files[0]);O()[outfitId].image=im.path;O()[outfitId].recognition='没识别';syncOutfit(O()[outfitId]);save();renderOutfitDetail(outfitId);};
     $('#outfitTags').onclick=async e=>{if(e.target.closest('#outfitAddTag')){const t=await ask({title:'添加衣服标签',ok:'添加',input:''});if(t){O()[outfitId].tags.push({en:t,zh:''});syncOutfit(O()[outfitId]);save();renderOutfitDetail(outfitId);}return;}const b=e.target.closest('[data-tag]');if(!b)return;const o=O()[outfitId],i=+b.dataset.tag,t=o.tags[i];const v=await ask({title:'修改标签（清空即删除）',ok:'保存',input:t.en||t});if(v===null)return;if(v)o.tags[i]={...t,en:v};else o.tags.splice(i,1);syncOutfit(o);save();renderOutfitDetail(outfitId);};
-    $('#outfitAddAccessory').onclick=async()=>{const choices=Object.values(O()).filter(o=>o.id!==outfitId&&!(O()[outfitId].accessories||[]).includes(o.id));if(!choices.length){toast('衣柜里没有可搭配的配饰');return;}const pick=await menu('搭一件',choices.map(o=>({t:o.name})));if(pick==null)return;const o=O()[outfitId];o.accessories||=[];o.accessories.push(choices[pick].id);syncOutfit(o);save();renderOutfitDetail(outfitId);};
+    $('#outfitAddAccessory').onclick=async()=>{const choices=Object.values(O()).filter(o=>isAccessory(o)&&o.id!==outfitId&&!(O()[outfitId].accessories||[]).includes(o.id));if(!choices.length){toast('衣柜里没有可搭配的配饰');return;}const pick=await menu('搭一件',choices.map(o=>({t:o.name})));if(pick==null)return;const o=O()[outfitId];o.accessories||=[];o.accessories.push(choices[pick].id);syncOutfit(o);save();renderOutfitDetail(outfitId);};
     $('#outfitAccessories').onclick=async e=>{const b=e.target.closest('[data-accessory]');if(!b)return;const o=O()[outfitId];if(await ask({title:'移除这件配饰？',ok:'移除'})){o.accessories=(o.accessories||[]).filter(id=>id!==b.dataset.accessory);syncOutfit(o);save();renderOutfitDetail(outfitId);}};
     $('#outfitAi').onclick=async()=>{try{const o=O()[outfitId],raw=await AI.askLLM('为角色设计一套衣服，只输出英文 Danbooru 标签，用逗号分隔，不写人物外貌或背景。',o.name,{fn:'outfit'});o.tags=raw.split(',').map(t=>({en:t.trim(),zh:''})).filter(t=>t.en);syncOutfit(o);save();renderOutfitDetail(outfitId);toast('已写好衣服标签');}catch(e){toast(errText(e));}};
-    $('#outfitWearers').onclick=e=>{const b=e.target.closest('[data-wearer]');if(!b)return;const c=C()[b.dataset.wearer],o=O()[outfitId];c.outfits||=[];if(c.outfits.some(x=>x.id===o.id)){c.outfits=c.outfits.filter(x=>x.id!==o.id);if(c.outfitId===o.id){c.outfitId='';c.outfitMode='story';}}else{c.outfits.push({...o});c.outfitId=o.id;c.outfitMode='fixed';}save();renderOutfitDetail(outfitId);};
+    $('#outfitWearers').onclick=e=>{const b=e.target.closest('[data-wearer]');if(!b)return;const c=C()[b.dataset.wearer],o=O()[outfitId];wear(c,o,O());save();renderGen();renderOutfitDetail(outfitId);renderCharacters();};
     $('#outfitShare').onclick=()=>shareSheet({kind:'outfit',item:O()[outfitId]});
-    $('#outfitKind').onclick=e=>{const b=e.target.closest('[data-k]');const o=O()[outfitId];if(!b||!o)return;o.kind=b.dataset.k;save();renderOutfitDetail(outfitId);renderCharacters();};
-    $('#outfitDelete').onclick=async()=>{const o=O()[outfitId];if(!(await ask({title:`删除「${o.name}」？`,ok:'删除',danger:true})))return;const row=trashPut({kind:'outfit',name:o.name,cover:o.image||'',payload:{o:structuredClone(o)}});delete O()[outfitId];for(const other of Object.values(O())){other.accessories=(other.accessories||[]).filter(id=>id!==outfitId);syncOutfit(other);}for(const c of Object.values(C())){c.outfits=(c.outfits||[]).filter(x=>x.id!==outfitId);if(c.outfitId===outfitId){c.outfitId='';c.outfitMode='story';}}save();back();renderCharacters();toast('已放进回收站',{action:'撤销',onAction:()=>{trashRestore(row);renderCharacters();}});};
+    $('#outfitKind').onclick=e=>{const b=e.target.closest('[data-k]');const o=O()[outfitId];if(!b||!o)return;if(isAccessory(o)!==(b.dataset.k==='accessory')){
+            const users=Object.values(C()).filter(c=>worn(c,O()).has(o.id));
+            if(b.dataset.k==='set'&&users.some(c=>c.outfitMode==='fixed'&&c.outfitId!==o.id))return toast('请先从当前搭配中取下配饰');
+            o.kind=b.dataset.k;
+            for(const c of users){
+                if(isAccessory(o)){c.outfitId='';c.outfitMode='story';c.accessoryIds=[...new Set([...(c.accessoryIds||[]),o.id])];}
+                else{c.accessoryIds=(c.accessoryIds||[]).filter(x=>x!==o.id);c.outfitMode='fixed';c.outfitId=o.id;}
+            }
+        }else o.kind=b.dataset.k;
+        syncOutfit(o);save();renderGen();renderOutfitDetail(outfitId);renderCharacters();};
+    $('#outfitDelete').onclick=async()=>{const o=O()[outfitId];if(!(await ask({title:`删除「${o.name}」？`,ok:'删除',danger:true})))return;const row=trashPut({kind:'outfit',name:o.name,cover:o.image||'',payload:{o:structuredClone(o),parents:Object.values(O()).filter(t=>t.accessories?.includes(o.id)).map(t=>t.id),owners:Object.values(C()).filter(c=>c.outfits?.some(x=>x.id===o.id)||c.outfitId===o.id||c.accessoryIds?.includes(o.id)).map(c=>({key:c.key,active:c.outfitId===o.id,extra:c.accessoryIds?.includes(o.id)}))}});delete O()[outfitId];for(const other of Object.values(O())){other.accessories=(other.accessories||[]).filter(id=>id!==outfitId);syncOutfit(other);}for(const c of Object.values(C())){c.accessoryIds=(c.accessoryIds||[]).filter(id=>id!==outfitId);c.outfits=(c.outfits||[]).filter(x=>x.id!==outfitId);if(c.outfitId===outfitId){c.outfitId='';c.outfitMode='story';}}save();back();renderCharacters();toast('已放进回收站',{action:'撤销',onAction:()=>{trashRestore(row);renderCharacters();}});};
 }
 function syncOutfit(o){for(const c of Object.values(C()))c.outfits=(c.outfits||[]).map(x=>x.id===o.id?{...o}:x);}

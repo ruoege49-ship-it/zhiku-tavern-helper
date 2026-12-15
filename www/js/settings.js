@@ -1,3 +1,4 @@
+import {editWatermark} from './watermark.js';
 // 设置：NovelAI、AI 预设（预设 / 快捷修正 / 每个功能用哪个 / 接口）、数据（导入酒馆版、画师串包、导出、备份）、外观
 import { $, $$, esc, S, D, A, save, toast, errText, onPage, push, back, ask, pick, menu, saveFile, dayLabel, fmtSize, M, db } from './ui.js';
 import * as N from './lib/nai.js';
@@ -18,6 +19,7 @@ export function initSettings() {
     onPage.pedit = id => renderPedit(id); onPage.apiEdit = id => renderApiEdit(id); onPage.data = renderData; onPage['data:back'] = renderData;
     const go = async e => {
         const b = e.target.closest('[data-go]'); if (!b) return;
+        if(b.dataset.go==='watermark')return editWatermark(renderSettings);
         if (b.dataset.go === 'theme') { const v = await pick('外观', [{ v: '', t: '跟着系统', ic: 'palette' }, { v: 'light', t: '浅色', ic: 'palette' }, { v: 'dark', t: '夜间', ic: 'palette' }], A().theme || ''); if (v === undefined) return; A().theme = v; save(); applyTheme(); renderSettings(); return; }
         push(b.dataset.go);
     };
@@ -34,6 +36,7 @@ function renderSettings() {
         row({ ic: 'log', t: '日志', v: ec ? ec + ' 条出错' : '', attrs: ' data-go="log"' }),
         row({ ic: 'ban', t: '黑名单', v: bl || '', attrs: ' data-go="blacklist"' }),
         row({ ic: 'trash', t: '回收站', v: tr ? tr + ' 项' : '', attrs: ' data-go="trash"' }),
+        row({ic:'pen',t:'导出水印',v:A().watermark?.on?'已开':'关闭',attrs:' data-go="watermark"'}),
         row({ ic: 'palette', t: '外观', v: { light: '浅色', dark: '夜间' }[A().theme] || '跟着系统', attrs: ' data-go="theme"' }),
     ].join('');
     $('#setList2').innerHTML = [

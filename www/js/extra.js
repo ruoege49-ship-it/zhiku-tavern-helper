@@ -37,7 +37,16 @@ export function trashRestore(id) {
     if (t.kind === 'img') { if (p.image && p.owner) { const owner = M.resolveTicket(d, p.owner)?.item; if (owner && !owner.images?.some(i => i.path === p.image.path)) (owner.images ||= []).push(p.image); } else { const have = new Set(d.history.map(h => h.id)); for (const h of p.items || []) if (!have.has(h.id)) d.history.push(h); d.history.sort((a, b) => (b.at || 0) - (a.at || 0)); showHero(); } }
     if (t.kind === 'fixed') { A().fixed.splice(Math.min(p.i, A().fixed.length), 0, p.f); renderFix(); }
     if (t.kind === 'char') d.characters[p.c.key] = p.c;
-    if (t.kind === 'outfit') (d.outfits ||= {})[p.o.id] = p.o;
+    if (t.kind === 'outfit') {
+        (d.outfits ||= {})[p.o.id] = p.o;
+        for(const id of p.parents||[])if(d.outfits[id])d.outfits[id].accessories=[...new Set([...(d.outfits[id].accessories||[]),p.o.id])];
+        for(const link of p.owners||[]){
+            const c=d.characters[link.key];if(!c)continue;
+            if(!c.outfits.some(o=>o.id===p.o.id))c.outfits.push(structuredClone(p.o));
+            if(link.active&&!c.outfitId){c.outfitId=p.o.id;c.outfitMode='fixed';}
+            if(link.extra)c.accessoryIds=[...new Set([...(c.accessoryIds||[]),p.o.id])];
+        }
+    }
     if (t.kind === 'wild') (A().wild ||= {})[p.w.id] = p.w;
     if (t.kind === 'snip') (A().snips ||= []).splice(Math.min(p.i, A().snips.length), 0, p.s);
     TR().splice(i, 1); save(); renderLib(); renderGen();

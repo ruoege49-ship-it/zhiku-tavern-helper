@@ -1,3 +1,4 @@
+import {exportImage} from './watermark.js';
 // 公用：状态、存盘、导航（标签页 / 推入页 / 底部面板）、提示、确认框、滑块
 import * as db from './lib/db.js';
 import * as M from './lib/model.js';
@@ -159,6 +160,7 @@ export async function saveFile(name, blob) {
 }
 /** 图片存到相册：APP 里用系统相册插件，浏览器里下载 */
 export async function saveToAlbum(dataUrl, name, { quiet = false } = {}) {
+    dataUrl=await exportImage(dataUrl);
     const cap = window.Capacitor;
     const media = cap?.Plugins?.Media;
     if (cap?.isNativePlatform?.() && media?.savePhoto && !saveToAlbum.broken) {
