@@ -151,7 +151,7 @@
 #vibe #vb button{min-height:44px;padding:8px}
 #sh-editor:has(#vEdit){padding:0 24px calc(16px + env(safe-area-inset-bottom));background:var(--bg)}
 #vEdit header,#phone #vEdit label,#phone #vEdit #vd,#vPreview{display:flex;align-items:center;gap:8px}
-#vEdit header{justify-content:space-between;min-height:64px}
+#vEdit header{position:sticky;top:0;z-index:2;background:var(--bg);justify-content:space-between;min-height:64px}
 #phone #vEdit h2{font-size:20px;margin:0}
 #vEdit header button{font-size:17px;font-weight:600;min-height:48px}
 #vPreview{justify-content:center;background:center/contain no-repeat;color:var(--sub);min-height:44px;font-size:16px}
@@ -215,3 +215,21 @@
 #delConfirm:disabled{opacity:.45}
 #lib.deleting .art:not(.sel)::after{content:'';position:absolute;right:8px;top:8px;width:20px;height:20px;border:2px solid white;background:#0005;box-shadow:0 1px 5px #0004;border-radius:6px}
 #lib .previewOnly{display:block;color:var(--sub);font-size:14px;margin-top:4px}
+
+#vibe .vMain .vLong{display:grid;grid-template-columns:auto 1fr;gap:8px 12px}
+#vibe .vLong .vMosaic{grid-row:1/3}
+#vibe .vLong span:nth-child(2){grid-column:2}
+#vibe .vLong .vState{grid-column:2;justify-self:start}
+#vibe .vLong:has(.vMosaic:empty){grid-template-columns:1fr;column-gap:0}
+#vibe .vLong:has(.vMosaic:empty)>span{grid-column:1}
+#vEdit .vSelect{position:relative}
+#vEdit .vSelect span{text-wrap:balance;flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:right;padding:8px 0}
+#vEdit .vSelect svg{flex:none}
+#phone #vEdit .vSelect select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#vEdit .vSelect:has(select:focus-visible){outline:2px solid var(--ink)}
+#phone #vibe #vc .vRow small{font-size:15px}
+#phone #vibe #vc .vRow span{overflow-wrap:anywhere}
+#vibe .vMain button:focus-visible,#vibe .vRow button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+#vibe .vMain button:active,#vibe .vRow button:active{opacity:.7}
+#phone #vibe #vg,#phone #vibe .top{padding-inline:24px}
+@media(max-width:370px){#phone #vibe #vg,#phone #vibe .top{padding-inline:16px}#phone #vibe #vb{margin-inline:16px}}

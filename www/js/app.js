@@ -96,7 +96,7 @@ export function renderGen() {
     const d = D(), g = G();
     const name = d.active ? M.ticketName(d, d.active) : '';
     const blocked = d.active && isBlocked(d.active);
-    $('#artName').innerHTML = (blocked ? `<span class="ban">${ico('ban', 16)}</span>` : '') + esc(name || '没选画师串');
+    $('#artName').innerHTML = (blocked ? `<span class="ban">${ico('ban', 16)}</span>` : '') + esc(name || '画师串');
     $('#artName').style.display = 'flex'; $('#artName').style.alignItems = 'center'; $('#artName').style.gap = '4px';
     const t = d.active && M.resolveTicket(d, d.active);
     $('#modelBtn').innerHTML=esc(modelShort(currentModel()).replace('Anime ','')) + '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>';

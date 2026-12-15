@@ -85,7 +85,9 @@ export function vibeButton(){
     const b=$('#entVibe'), v=selected()[0],g=fullGroup();
     b.classList.toggle('on',!!v);
     const i=b.firstElementChild;i.removeAttribute('title');i._thumb=null;i.style.backgroundImage='';i.innerHTML=ico('layers',20);
-    b.lastElementChild.textContent=v?(g?.name||'氛围 '+ids().length):'氛围组';
+    b.lastElementChild.textContent='氛围';
+    b.setAttribute('aria-label',g?'氛围组 '+g.name:'氛围');
+    b.setAttribute('aria-pressed',String(!!v));
     if(v)thumb(i,v);
 }
 function refresh(){syncGroup();save();render();renderGen();}
@@ -104,12 +106,12 @@ function render(){
         const id=esc(g.id),open=group===g.id,on=g===active,name=esc(g.name||'未命名组');
         const covers=g.vibes.filter(v=>[v.path,v.thumb,v.thumbnail].some(db.canResolve)).slice(0,4);
         return `<section class="vSection"><div class="vMain">
-          <button data-use-group="${id}" aria-pressed="${on}">
+          <button class="${Array.from(g.name||'').length>6?'vLong':''}" data-use-group="${id}"  aria-pressed="${on}">
             <span class="vMosaic">${covers.map(v=>`<i data-cover="${esc(v.id)}"></i>`).join('')}</span>
             <span><strong>${name}</strong><small>${g.vibes.length?g.vibes.length+' 张'+(!covers.length&&g.vibes.every(encoded)?'　仅编码':''):'待导入'}</small></span>
             ${!g.loose&&g.vibes.length?`<span class="vState">${on?ico('check',18)+'在用':'使用'}</span>`:''}
           </button>
-          <button data-group="${id}" aria-expanded="${open}" aria-label="展开${name}">${ico(open?'down':'go',22)}</button></div>
+          <button data-group="${id}" aria-expanded="${open}" aria-label="${open?'收起':'展开'}${name}" >${ico(open?'down':'go',22)}</button></div>
           ${open?`<div class="vOptions">${g.loose?'':`<button data-group-edit="${id}">${ico('edit',18)}编辑组</button>`}<button data-add="${id}">${ico('plus',18)}加图</button></div>${g.vibes.map(row).join('')}`:''}</section>`;
     };
     $('#vc').innerHTML=visible.sort((a,b)=>Number(!!a.loose)-Number(!!b.loose)).map(panel).join('')||
@@ -117,7 +119,7 @@ function render(){
     const byId=new Map(pictures().map(v=>[String(v.id),v]));
     for(const el of $('#vc').querySelectorAll('[data-cover], [data-vibe] i'))thumb(el,byId.get(el.dataset.cover||el.parentElement.dataset.vibe));
     const bar=$('#vb');bar.hidden=!chosen.length;
-    bar.innerHTML=`<span>${active?esc(active.name):'已选'}　${chosen.length} 张</span><button id="vClear">清空</button><button class="pbtn" id="vGo">去生图</button>`;
+    bar.innerHTML=`<span>已选 ${chosen.length} 张</span><button id="vClear">清空</button><button class="pbtn" id="vGo">去生图</button>`;
     $('#vClear').onclick=()=>{D().vibeActive=null;A().vibeIds=[];refresh();};
     $('#vGo').onclick=()=>tab('gen');
 }
@@ -127,11 +129,12 @@ function edit(v){
         <header><h2>调整参考图</h2><button id="vs">保存</button></header>
         <div id="vPreview"></div>
         <section><label>${ico('edit',21)}名称<input id="vn" value="${esc(label(v))}"></label>
-        <label>${ico('layers',21)}分组<select id="vm">${groups().map(g=>`<option value="${esc(g.id)}" ${g===from?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label></section>
+        <label class="vSelect">${ico('layers',21)}分组<span>${esc(from.name)}</span>${ico('down',16)}<select id="vm" aria-label="分组">${groups().map(g=>`<option value="${esc(g.id)}" ${g===from?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label></section>
         <section class="vSliders">${[['strength','参考强度',.6],['info','信息提取',1]].map(([k,t,d])=>`<div class="vSlider">
           <label for="v-${k}">${t}</label><input class="vValue" aria-label="${t}数值" type="number" min="0" max="1" step=".01" inputmode="decimal">
           <input type="range" min="0" max="1" step=".01" id="v-${k}" value="${Number(v[k]??d)}"></div>`).join('')}</section>
         <button id="vd">${ico('trash',21)}删除参考图</button></div>`;
+    $('#vm').onchange=e=>root.querySelector('.vSelect span').textContent=e.target.selectedOptions[0].textContent;
     thumb($('#vPreview'),v,true);
     root.querySelectorAll('[type=range]').forEach(b=>{
         const field=b.previousElementSibling;
@@ -146,7 +149,13 @@ function edit(v){
             b.parentElement.insertAdjacentHTML('beforeend','<small>仅保留原提取值</small>');
         }
     });
+    const opener=document.activeElement;
     openSheet('editor');$('#sh-editor').scrollTop=0;
+    $('#sh-editor').addEventListener('closed',()=>requestAnimationFrame(()=>{
+        if(document.querySelector('.sheet.on'))return;
+        const target=opener?.isConnected?opener:[...document.querySelectorAll('[data-adjust]')].find(b=>b.dataset.adjust===v.id);
+        target?.focus({preventScroll:true});
+    }),{once:true});
     $('#vs').onclick=()=>{
         const to=groups().find(g=>g.id===$('#vm').value);
         const info=+$('#v-info').value;
