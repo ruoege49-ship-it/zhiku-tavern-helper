@@ -49,13 +49,11 @@ function outfitCards() {
     });
     return outfits.length ? outfits.map((o,i) => {
         const wearers = Object.values(C()).filter(c => (c.outfits || []).some(x => x.id === o.id)).map(c => c.name);
-        return `<button class="wardrobe-tile" data-outfit-id="${esc(o.id)}">${o.recognition?`<em>${esc(o.recognition)}</em>`:''}<i class="wardrobe-photo" data-image="${esc(o.image || '')}" style="--ratio:${i%3===1?'4/5':'3/4'}">${o.image?'':'衣'}</i><span class="wardrobe-copy"><b>${esc(o.name || '未命名')}</b><small>${esc(wearers.join('　') || '没人穿')}</small></span></button>`;
+        return `<button class="wardrobe-tile" data-outfit-id="${esc(o.id)}">${o.recognition?`<em>${esc(o.recognition)}</em>`:''}<i class="wardrobe-photo" data-image="${esc(o.image || '')}" style="--ratio:${i%3===1?'4/5':'3/4'}">${o.image?'':'衣'}</i><span class="wardrobe-copy"><b>${esc(o.name || '未命名')}</b><small>${esc(wearers.join('、') || '未穿')}</small></span></button>`;
     }).join('') : '<div class="empty"><p>这里还没有衣服</p><button class="pbtn" id="outfitEmptyNew">新建衣服</button></div>';
 }
 export function renderCharacters() {
     const wardrobe=section==='outfits';
-    $('#charTabs [data-t=characters]').textContent='角色 '+Object.keys(C()).length;
-    $('#charTabs [data-t=outfits]').textContent='衣柜 '+Object.keys(O()).length;
     $('#charQ').placeholder=wardrobe?'衣服、配饰、标签':'名字、别名、原作名';
     $('#charNew').hidden=wardrobe; $('#wardrobeImport').hidden=!wardrobe; $('#charView').hidden=wardrobe; $('#wardrobeFilters').hidden=!wardrobe;
     for(const b of $('#wardrobeFilters').querySelectorAll('button'))b.classList.toggle('on',b.dataset.filter===(A().wardrobeFilter||'all'));
@@ -152,7 +150,7 @@ function enqueue(id){
         }catch(e){
             o.recognition='没识别';
             if([401,403].includes(e.status)||/missing key|key is missing/i.test(e.message))
-                toast(`衣服识别没做：${api?.name||'AI'} 接口还没填 key\n图都存好了，填完 key 再点重新识别`,{err:false,icon:'key',action:'去填',actionIcon:'edit',onAction:()=>push('preset')});
+                toast(`衣服识别没做：${api?.name||'AI'} 接口还没填 key\n图都存好了，填完 key 再点「重试」`,{err:false,icon:'key',action:'去填',actionIcon:'edit',onAction:()=>push('preset')});
             else toast('衣服识别没成功：'+(e.status||'')+' '+(e.status===429?'请求太频繁':e.status>=500?'接口暂时不可用':e.status?'请检查模型是否支持读图':'网络或返回格式异常'),{action:'详情',actionIcon:'info',onAction:()=>ask({title:'识别详情',desc:e.message,ok:'知道了'})});
         }
     }).catch(e=>toast(errText(e))).finally(()=>{waiting.delete(id);update();});

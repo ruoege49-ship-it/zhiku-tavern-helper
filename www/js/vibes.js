@@ -48,14 +48,14 @@ function render(){
     hydrate();
     const gs=groups(), all=pictures(), chosen=selected();
     const rows=gs.filter(g=>!group||g.id===group).flatMap(g=>g.vibes.filter(v=>v&&typeof v==='object'&&(label(v)+' '+g.name).toLowerCase().includes(filter)));
-    $('#vg').innerHTML=[{name:'全部',id:'',vibes:all},...gs].map(g=>`<button data-group="${esc(g.id)}" class="${g.id===group?'chosen':''}">${esc(g.name)}　${g.vibes.length}</button>`).join('')+'<button id="newVibe">＋ 新组</button>';
+    $('#vg').innerHTML=[{name:'全部',id:'',vibes:all},...gs].map(g=>`<button data-group="${esc(g.id)}" class="${g.id===group?'chosen':''}">${esc(g.name)} (${g.vibes.length})</button>`).join('')+'<button id="newVibe">＋ 新组</button>';
     $('#vc').innerHTML=rows.map(v=>{
         const n=chosen.indexOf(v)+1;
         return `<button data-vibe="${esc(v.id)}"><i><b>${n||''}</b></i><strong>${esc(label(v))}</strong><small>强度 ${Number(v.strength??.6).toFixed(2).replace(/(\.\d)0$/,'$1')}　信息 ${Number(v.info??1).toFixed(2).replace(/(\.\d)0$/,'$1')}</small></button>`;
-    }).join('')+`<p class="ctr sub">${rows.length?'点图选进生图，长按改强度、名字和分组':'导入图片，或换个关键词试试'}</p>`;
+    }).join('')+`<p class="ctr sub">${rows.length?'点选，长按编辑':'导入图片，或换个关键词试试'}</p>`;
     $('#vc').querySelectorAll('i').forEach((el,i)=>thumb(el,rows[i]));
     const bar=$('#vb');bar.hidden=!chosen.length;
-    bar.innerHTML=chosen.slice(0,2).map(()=>'<i></i>').join('')+`<span>生图会带上 ${chosen.length} 张</span><button id="vClear">清空</button><button class="pbtn" id="vGo">${ico('star',16)}去生图</button>`;
+    bar.innerHTML=chosen.slice(0,2).map(()=>'<i></i>').join('')+`<span>已选 ${chosen.length} 张</span><button id="vClear">清空</button><button class="pbtn" id="vGo">${ico('star',16)}生图</button>`;
     bar.querySelectorAll('i').forEach((el,i)=>thumb(el,chosen[i]));
     $('#vClear').onclick=()=>{A().vibeIds=[];refresh();};
     $('#vGo').onclick=()=>tab('gen');

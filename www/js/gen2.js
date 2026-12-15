@@ -109,7 +109,7 @@ const GC = () => (G().combo ||= []);
 function drawCombo() {
     const list = GC(), on = !!G().comboOn;
     $('#fxComboOn').classList.toggle('on', on); $('#fxComboOn').setAttribute('aria-checked', on);
-    $('#fxCombo').innerHTML = list.length ? list.map((x, i) => `<button class="cchip${x.lock ? ' lock' : ''}${x.it ? '' : ' off'}" data-ci="${i}">${ico(x.ic, 16)}${esc(x.it ? x.it[0] : x.why || '')}</button>`).join('') : '<span class="sub" style="font-size:13px">点「全部换」抽一套，点一块只换那一块，长按锁住</span>';
+    $('#fxCombo').innerHTML = list.length ? list.map((x, i) => `<button class="cchip${x.lock ? ' lock' : ''}${x.it ? '' : ' off'}" data-ci="${i}">${ico(x.ic, 16)}${esc(x.it ? x.it[0] : x.why || '')}</button>`).join('') : '<span class="sub" style="font-size:14px">点「全部换」抽一套，点一块只换那一块，长按锁住</span>';
     $('#fxCats').innerHTML = cats().map(c => { const n = poolItems(c.k).length; return `<div class="srow" data-cat="${esc(c.k)}">${ico(c.ic, 22)}<span class="t">${esc(c.n)}</span><span class="v">${n === c.total ? n + ' 个' : `用 ${n} / ${c.total}`}</span>${ico('go', 16, ' class="go"').replace('class="i" ', '')}<span class="box tgl${isOn(c.k) ? ' on' : ''}" data-tog="${esc(c.k)}" role="checkbox" aria-checked="${isOn(c.k)}" aria-label="抽${esc(c.n)}"></span></div>`; }).join('');
 }
 export function openFixed(section) { fxSeg = section === 'combo' ? 'combo' : 'scene'; openSheet('fixed2'); }
@@ -309,11 +309,11 @@ export function initGen2() {
 }
 export function renderStrLine() {
     const d = D(), r = d.active, t = r && M.resolveTicket(d, r);
-    $('#strTxt').textContent = t ? M.ticketString(d, r) + (M.ticketNeg(d, r) ? '　负面：' + M.ticketNeg(d, r) : '') : '还没选画师串，点「改」直接写一串';
-    const scOn = fixedOn().length > 0, cOn = G().comboOn && GC().some(x => x.it); $('#entFixed').textContent = '固定词'; $('#entFixedB').classList.toggle('on', scOn || cOn);
+    $('#strTxt').textContent = t ? M.ticketString(d, r) + (M.ticketNeg(d, r) ? '　负面：' + M.ticketNeg(d, r) : '') : '点「改」填写画师串';
+    const scOn = fixedOn().length > 0, cOn = G().comboOn && GC().some(x => x.it); $('#entFixed').textContent = '固定'; $('#entFixedB').classList.toggle('on', scOn || cOn);
     $$('#shpSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === orientOf(G().size)));
     drawRefQ();
-    $('#entNeg').textContent = G().neg ? '负面 改了' : '负面'; $('#entNegB').classList.toggle('on', !!G().neg);
+    $('#entNeg').textContent = '负面'; $('#entNegB').classList.toggle('on', !!G().neg);
     $('#entRefB').classList.toggle('on', !!A().ref || !$('#refQ').hidden);
     $('#entIpB').classList.toggle('on', !$('#ipQ').hidden);
 }
@@ -323,13 +323,13 @@ export function drawRefQ() {
     const q = $('#refQ'); if (q.hidden) return;
     const r = A().ref;
     if (r) {
-        q.innerHTML = `<div class="refhead"><b>垫图</b><span>尺寸跟着底图：${orientOf(G().size)} ${sizeOf().join('×')}</span><button data-rq="x" aria-label="不用垫图">${ico('x',18)}</button></div><img id="rqImg"  alt="底图"><div class="flex1" style="display:flex;flex-direction:column;gap:0"><div class="knobrow"><button class="sub sm" id="refHelp">重绘强度${ico('info',14)}</button><div class="knob" id="rqK" role="slider" tabindex="0" aria-label="重绘强度，越大越不像底图" aria-valuemin="1" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqN">${Math.round((r.strength ?? 0.6) * 100)}</span></div><div class="knobrow"><span class="sub sm" style="width:56px">噪声</span><div class="knob" id="rqZ" role="slider" tabindex="0" aria-label="噪声，加一点多些细节" aria-valuemin="0" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqZN">${Math.round((r.noise ?? 0) * 100)}</span></div></div>`;
+        q.innerHTML = `<div class="refhead"><b>垫图</b><span>底图 ${orientOf(G().size)} ${sizeOf().join('×')}</span><button data-rq="x" aria-label="不用垫图">${ico('x',18)}</button></div><img id="rqImg"  alt="底图"><div class="flex1" style="display:flex;flex-direction:column;gap:0"><div class="knobrow"><button class="sub sm" id="refHelp">重绘强度${ico('info',14)}</button><div class="knob" id="rqK" role="slider" tabindex="0" aria-label="重绘强度，越大越不像底图" aria-valuemin="1" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqN">${Math.round((r.strength ?? 0.6) * 100)}</span></div><div class="knobrow"><span class="sub sm" style="width:56px">噪声</span><div class="knob" id="rqZ" role="slider" tabindex="0" aria-label="噪声，加一点多些细节" aria-valuemin="0" aria-valuemax="99"><i></i><b></b><span></span></div><span class="knobn" id="rqZN">${Math.round((r.noise ?? 0) * 100)}</span></div></div>`;
         db.thumbUrl(r.path).then(t => { const i = $('#rqImg'); if (i) i.src = t.url; }).catch(() => {});
         $('#refHelp').onclick=()=>toast('越小越像底图，照着草图构图用 45–60',{icon:'info'});
         rqSet = knob($('#rqK'), 1, 99, Math.round((r.strength ?? 0.6) * 100), v => { if (A().ref) { A().ref.strength = v / 100; $('#rqN').textContent = v; save(); } });
         knob($('#rqZ'), 0, 99, Math.round((r.noise ?? 0) * 100), v => { if (A().ref) { A().ref.noise = v / 100; $('#rqZN').textContent = v; save(); } });
     } else {
-        q.innerHTML = `<label class="rq">${ico('img', 20)}相册<input type="file" id="rqFile" accept="image/*" hidden></label><button class="rq" data-rq="draw">${ico('pen', 20)}自己画</button><button class="rq" data-rq="his">${ico('clock', 20)}历史</button><button class="rq" data-rq="last">${ico('refresh', 20)}刚出的</button>`;
+        q.innerHTML = `<label class="rq">${ico('img', 20)}相册<input type="file" id="rqFile" accept="image/*" hidden></label><button class="rq" data-rq="draw">${ico('pen', 20)}画板</button><button class="rq" data-rq="his">${ico('clock', 20)}历史</button><button class="rq" data-rq="last">${ico('refresh', 20)}刚出的</button>`;
     }
 }
 

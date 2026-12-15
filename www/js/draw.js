@@ -41,7 +41,7 @@ export function initDraw(){
         const lim=(offset,over)=>Math.sign(offset)*Math.min(Math.abs(offset),Math.max(0,over/2));
         tx=lim(tx,c.clientWidth*z-stage.clientWidth);ty=lim(ty,c.clientHeight*z-stage.clientHeight);
         c.style.transform=`translate(${tx}px,${ty}px) scale(${z})`;
-        $('#zoom').textContent='双指缩放 '+Math.round(z*100)+'%';
+        $('#zoom').textContent=''+Math.round(z*100)+'%';
     }
     new ResizeObserver(()=>{
         const k=Math.min((stage.clientWidth-16)/c.width,(stage.clientHeight-8)/c.height);
@@ -143,9 +143,9 @@ function colors(canvas,cfg,refresh,drop){
     const root=$('#editor');
     root.innerHTML=`<div class="rowc gap8"><i id="sample"></i><div class="flex1"><b>选颜色</b><input id="hex" maxlength="7"></div><button id="drop">${ico('pen',16)} 吸色</button></div>
     <canvas width="480" height="480" id="wheel"></canvas>
-    <h3>最近用过</h3><div id="recent"></div>
-    <h3>色卡<label>${ico('img',16)} 导入色卡<input hidden type="file" id="paletteFile" accept=".json,.txt,.gpl,image/*"></label></h3><div id="palettes"></div>
-    <h3>AI 配色<button id="analyze">${ico('refresh',16)} 重新看</button></h3><div id="suggest"></div>`;
+    <h3>最近</h3><div id="recent"></div>
+    <h3>色卡<label>${ico('img',16)} 导入<input hidden type="file" id="paletteFile" accept=".json,.txt,.gpl,image/*"></label></h3><div id="palettes"></div>
+    <h3>AI 配色<button id="analyze">${ico('refresh',16)} 重看</button></h3><div id="suggest"></div>`;
     openSheet('editor');
     const wheel=$('#wheel'),ctx=wheel.getContext('2d'), field=$('#hex');
     let h=0,s=0,v=1,drag;

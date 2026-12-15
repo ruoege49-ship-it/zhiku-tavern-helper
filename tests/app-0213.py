@@ -137,6 +137,11 @@ try:
         page.set_input_files('#wardrobeFiles',[file,file])
         page.wait_for_function("Object.values(__zk.D().outfits).filter(x=>x.recognition==='没识别').length===2")
         shot('wardrobe')
+        for width in [320,360,390,412]:
+            page.set_viewport_size({'width':width,'height':844})
+            assert ev('''()=>{const a=charTabs.getBoundingClientRect(),b=wardrobeFilters.getBoundingClientRect();return a.right<=b.left&&b.right<=innerWidth&&[...charTabs.children,...wardrobeFilters.children].every(el=>el.scrollWidth<=el.clientWidth+1)}''')
+            assert ev("go.scrollWidth<=go.clientWidth+1")
+        page.set_viewport_size({'width':390,'height':844})
         ev("document.documentElement.dataset.theme='dark';ui.tab('vibe')")
         shot('dark')
         ev("async()=>{await __zk.save({flush:true})}")

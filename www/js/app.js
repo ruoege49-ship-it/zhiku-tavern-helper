@@ -105,14 +105,16 @@ export function renderGen() {
     sw.style.backgroundImage = '';
     if (cov) db.thumbUrl(cov.path).then(x => { sw.style.backgroundImage = `url("${x.url}")`; }).catch(() => {});
     const cs = castList();
-    $('#entCast').innerHTML = cs.length ? cs.slice(0, 3).map(c => `<i data-av="${esc(c.key)}"></i>`).join('') + `<b style="font-weight:400">${cs.length > 3 ? '+' + (cs.length - 3) : cs.length === 1 ? esc(c0name(cs[0])) : cs.length + ' 个'}</b>` : '角色';
-    paintAvatars($('#entCast'));
-    $('#entRef').innerHTML = A().ref ? `<img id="entRefImg" alt="">垫图` : '垫图';
+    $('#entCast').textContent='角色';
+    $('#entCast').previousElementSibling.innerHTML=cs.length?`<i data-av="${esc(cs[0].key)}"></i>`:ico('user',20);
+    paintAvatars($('#entCast').parentElement);
+    $('#entRef').textContent='垫图';
+    $('#entRef').previousElementSibling.innerHTML=A().ref?'<img id="entRefImg" alt="">':ico('img',20);
     renderStrLine();
     if (A().ref) db.thumbUrl(A().ref.path).then(t => { const i = $('#entRefImg'); if (i) i.src = t.url; });
     const [w, h] = sizeOf();
-    $('#parTxt').textContent = `${sizeName(g.size)}　${w}×${h}　${g.steps} 步　CFG ${naiCfg().nai3Scale}`;
-    $('#goNote').textContent = costs() ? '会花 Anlas' : '不花 Anlas';
+    $('#parTxt').textContent = `${sizeName(g.size)} ${w}×${h}  ${g.steps} 步  CFG ${naiCfg().nai3Scale}`;
+    $('#goNote').textContent = costs() ? '会花 Anlas' : '免费';
     if ($('#pos').value !== g.pos && document.activeElement !== $('#pos')) $('#pos').value = g.pos;
     $('#posUndo').disabled = !posUndo.canUndo(); $('#posRedo').disabled = !posUndo.canRedo();
     const he = $('#heroEmpty');
@@ -256,7 +258,7 @@ export async function toEnglish(text,model=currentModel()) {
     if (A().trCache[text]) return A().trCache[text];
     if (!AI.currentApi()) {
         if (/nai-diffusion-5/.test(model)) return text;
-        throw new Error('NovelAI 4.5 看不懂中文：先点「写成标签」，或者到设置 → AI 预设加一个接口');
+        throw new Error('NovelAI 4.5 看不懂中文：先点「标签」，或者到设置 → AI 预设加一个接口');
     }
     toast('先把中文写成标签…');
     const en = await AI.translateToTags(text);

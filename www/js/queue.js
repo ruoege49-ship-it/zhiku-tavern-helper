@@ -251,7 +251,7 @@ export function openBatchArt(refs) { ba = baDefaults(); ba.refs = refs?.length ?
 const inTags = a => !ba.tags?.length || (a.collections || []).some(c => ba.tags.includes(c));
 function tagChips() {
     const d = D(), cols = Object.values(d.collections || {});
-    if (!cols.length) return '<p class="ctr sub" style="font-size:13px">还没有画师标签：在画师库长按画师多选，点「⋯」→「加到标签」</p>';
+    if (!cols.length) return '<p class="ctr sub" style="font-size:14px">还没有画师标签：在画师库长按画师多选，点「⋯」→「加到标签」</p>';
     const cnt = id => Object.values(d.artists).filter(a => (a.collections || []).includes(id)).length;
     return `<div class="tagrow mx16" style="flex-wrap:wrap"><button data-tagc=""${ba.tags.length ? '' : ' class="on"'}>全部画师</button>${cols.map(c => `<button data-tagc="${esc(c.id)}"${ba.tags.includes(c.id) ? ' class="on"' : ''}>#${esc(c.name)} ${cnt(c.id)}</button>`).join('')}</div>`;
 }

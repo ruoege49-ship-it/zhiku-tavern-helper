@@ -13,7 +13,7 @@ export function initControls(){
         box.innerHTML=list.map(([id,label])=>{
             const name=label.replace('NAI Diffusion ','');
             return `<button data-model="${id}" class="${currentModel()===id?'chosen':''}"><span>NAI ${name.replace('Anime ','')}<small>${hints[name]||''}</small></span>${currentModel()===id?ico('check',16):''}</button>`;
-        }).join('')+`<button class="chosen">${ico('sliders',16)} 采样、CFG、种子</button>`;
+        }).join('')+`<button class="chosen">${ico('sliders',16)} 采样 / CFG / 种子</button>`;
         box.hidden=!box.hidden;
     };
     document.addEventListener('pointerdown',e=>{if(!e.target.closest('#modelBtn,#models'))box.hidden=true;});
@@ -63,7 +63,7 @@ const genders=()=>builtins.concat(Array.isArray(D().genders)?D().genders.filter(
 export const genderChoice=c=>genders().find(g=>g.id===c.genderId);
 export function chooseGender(c,done){
     const root=$('#editor'), list=genders(), id=genderChoice(c)?.id||genderOf(c);
-    root.innerHTML=`<h2>性别<small>下面一行是会发的标签</small></h2><div class="gendergrid">${list.map((g,i)=>`<button class="${g.id===id?'chosen':''}" data-g="${i}"><b>${esc(g.name)}</b><small>${esc(g.tags)}</small></button>`).join('')}<button id="addGender">＋ 自己加一种</button></div><p class="sub ctr">自己加的长按能改名字、标签和人数算男还是女</p>`;
+    root.innerHTML=`<h2>性别<small>发送标签</small></h2><div class="gendergrid">${list.map((g,i)=>`<button class="${g.id===id?'chosen':''}" data-g="${i}"><b>${esc(g.name)}</b><small>${esc(g.tags)}</small></button>`).join('')}<button id="addGender">＋ 自定义</button></div><p class="sub ctr">长按编辑自定义性别</p>`;
     openSheet('editor');
     const finish=()=>{closeSheet();save();done();renderGen();};
     const edit=g=>{
