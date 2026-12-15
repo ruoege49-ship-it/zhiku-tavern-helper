@@ -87,10 +87,34 @@ export async function putImage(src) {
 const urlCache = new Map(), thumbCache = new Map();
 let tavernBase = '';
 /** 酒馆版导进来的图（/user/images/...）：填了酒馆地址就从酒馆拿 */
-export function setTavernBase(u) { tavernBase = String(u || '').trim().replace(/\/+$/, ''); }
+const unavailable=new Set();
+export function historyPath(h){
+    return [h.url,h.thumb].find(p=>canResolve(p)&&!unavailable.has(p));
+}
+export function missing(path){unavailable.add(path);}
+export function setTavernBase(u) {unavailable.clear(); tavernBase = String(u || '').trim().replace(/\/+$/, ''); }
 const appId = p => (String(p || '').startsWith('app:') ? String(p).slice(4) : null);
 /** 原图地址（给 <img> 用） */
+export function canResolve(path){
+    return typeof path==='string'&&!!path&&(/^(?:app:|https?:|data:image\/|blob:)/i.test(path)||!!tavernBase&&!/^idb:/.test(path));
+}
+export async function hasOriginal(path){
+    const id=appId(path);if(!id)return false;
+    const fs=FS();
+    if(!fs)return !!(await tx('img','readonly',s=>s.getKey(id)));
+    try{return (await fs.stat({path:`img/${id}.png`,directory:'DATA'})).size>0;}catch{return false;}
+}
+export async function preview(path){
+    if(!canResolve(path))return '';
+    try{
+        const t=await thumbUrl(path);
+        if(!t?.url)return '';
+        if(!t.w)await loadImg(t.url);
+        return t.url;
+    }catch{return '';}
+}
 export async function imageUrl(path) {
+    if(!canResolve(path))return '';
     const id = appId(path);
     if (!id) return /^(https?:|data:|blob:)/.test(path) ? path : (tavernBase && path ? tavernBase + '/' + String(path).replace(/^\/+/, '') : '');
     if (urlCache.has(path)) return urlCache.get(path);

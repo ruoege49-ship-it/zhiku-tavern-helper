@@ -29,7 +29,7 @@ function watchCovers(){
                 if(img.naturalWidth){
                     img.parentElement.insertAdjacentHTML('afterend','<span class="previewOnly">仅缩略图</span>');
                 }else{
-                    const ph=img.parentElement;ph.classList.add('noimg');ph.innerHTML=ico('img',24)+'<span>缺少原图</span>';
+                    img.parentElement.remove();
                 }
             };
             next();
@@ -84,10 +84,10 @@ async function more() {
         const ratio = t?.w && t?.h ? t.h / t.w : 0.67;
         const cur = M.sameRef(r, d.active), s = sel.has(x.type + ':' + x.id);
         const sub = x.type === 'group' ? [`${x.it.members.length} 位`, x.it.model ? modelShort(x.it.model) : '', x.it.note || ''].filter(Boolean).join('　') : [x.it.note || '', x.it.images.length ? x.it.images.length + ' 张例图' : ''].filter(Boolean).join('　');
-        const sources=cov?[...new Set([cov.path,...x.it.images.filter(i=>!i.nsfw).map(i=>i.path)].filter(Boolean))]:[];
-        const ph=sources.length?`<span class="ph" style="aspect-ratio:${(1/ratio).toFixed(4)}"><img draggable="false" data-sources="${esc(JSON.stringify(sources))}" ${t?.url?'src="'+esc(t.url)+'"'+(t.w?' data-preview="1"':''):''} alt="" loading="lazy"></span>`:`<span class="ph noimg">${ico('img',24)}<span>暂无例图</span></span>`;
+        const sources=cov?[...new Set([cov.path,...x.it.images.filter(i=>!i.nsfw).map(i=>i.path)].filter(db.canResolve))]:[];
+        const ph=sources.length?`<span class="ph" style="aspect-ratio:${(1/ratio).toFixed(4)}"><img draggable="false" data-sources="${esc(JSON.stringify(sources))}" ${t?.url?'src="'+esc(t.url)+'"'+(t.w?' data-preview="1"':''):''} alt="" loading="lazy"></span>`:'';
         const html = `<button class="art${cur ? ' cur' : ''}${s ? ' sel' : ''}" data-t="${x.type}" data-id="${esc(x.id)}">${ph}${s ? '<span class="tick">✓</span>' : ''}${isBlocked(r) ? `<span class="banb" aria-label="拉黑了">${ico('ban', 18)}</span>` : ''}<b>${esc(nameOf(d, r))}</b><small>${esc(sub)}</small></button>`;
-        const h = ratio * 170 + 64 + Math.ceil(nameOf(d, r).length / 9) * 20;
+        const h = (sources.length?ratio * 170:0) + 64 + Math.ceil(nameOf(d, r).length / 9) * 20;
         if (hA <= hB) { A += html; hA += h; } else { B += html; hB += h; }
     }
     $('#colA').insertAdjacentHTML('beforeend', A); $('#colB').insertAdjacentHTML('beforeend', B);
@@ -272,7 +272,16 @@ async function drawImgs() {
     if (!item) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="sec"><h2>例图 ${item.images.length || ''}</h2><label class="act">${ico('plus', 16)}从相册加<input type="file" id="aeAdd" accept="image/*" multiple hidden></label></div>` + (item.images.length ? `<div class="imgs">${item.images.map(i => `<button data-p="${esc(i.path)}" aria-label="例图"></button>`).join('')}</div>` : '<p class="ctr sub">还没有例图，长按画师串可以出一张</p>');
     $('#aeAdd').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) { try { const im = await db.putImage(f); item.images.push({ id: M.uid('i'), path: im.path, nsfw: false, template: '', createdAt: Date.now() }); } catch (er) { toast(errText(er)); } } save(); drawImgs(); renderLib(); toast(`已加 ${fs.length} 张`); };
-    for (const b of box.querySelectorAll('[data-p]')) db.thumbUrl(b.dataset.p).then(t => { b.style.backgroundImage = `url("${t.url}")`; }).catch(() => {});
+    const title=box.querySelector('h2');
+    for(const b of box.querySelectorAll('[data-p]')){
+        b.hidden=true;
+        db.preview(b.dataset.p).then(url=>{
+            if(!b.isConnected)return;
+            if(url){b.style.backgroundImage=`url(${JSON.stringify(url)})`;b.hidden=false;}
+            else b.remove();
+            title.textContent='例图 '+box.querySelectorAll('[data-p]:not([hidden])').length;
+        });
+    }
     box.onclick = async e => {
         const b = e.target.closest('[data-p]'); if (!b) return;
         const i = await menu('这张例图', [{ t: '看大图', ic: 'expand' }, { t: '设为封面', ic: 'img' }, { t: '删掉', ic: 'trash', danger: true }]);

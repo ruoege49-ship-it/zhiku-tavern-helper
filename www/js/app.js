@@ -19,7 +19,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, useVibe, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.21';
+export const VERSION = '0.2.22';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -121,7 +121,7 @@ export function renderGen() {
     if ($('#pos').value !== g.pos && document.activeElement !== $('#pos')) $('#pos').value = g.pos;
     $('#posUndo').disabled = !posUndo.canUndo(); $('#posRedo').disabled = !posUndo.canRedo();
     const he = $('#heroEmpty');
-    if (!D().history.length) he.innerHTML = hasKey() ? '写好画什么，点下面的生成' : `先填 NovelAI key 才能出图<button class="pbtn" data-page="nai" data-ic="key">填 key</button>`;
+    if (!heroPath) he.innerHTML = hasKey() ? '写好画什么，点下面的生成' : `先填 NovelAI key 才能出图<button class="pbtn" data-page="nai" data-ic="key">填 key</button>`;
 }
 const c0name = c => c.name || c.key;
 async function paintAvatars(root) {
@@ -134,16 +134,18 @@ async function paintAvatars(root) {
 let heroPath = null;
 export async function showHero(path) {
     const h = D().history;
-    path ||= h[0]?.url || null;
+    path ||= db.historyPath(h.find(x=>db.historyPath(x))||{})||null;
     heroPath = path;
     const img = $('#heroImg');
     $('#heroEmpty').hidden = !!path;
     $('#heroDownload').hidden=!path;
     const hs = $('#heroSave');
-    if (hs) { const it = path && D().history.find(h => h.url === path); const done = !!(path && [...Object.values(D().groups), ...Object.values(D().artists)].some(x => (x.images || []).some(i => i.path === path))); hs.hidden = !path; hs.classList.toggle('done', done); hs.innerHTML = ico(done ? 'check' : 'book', 18); hs.setAttribute('aria-label', done ? '已是例图' : '存成例图'); hs.title = done ? '已是例图' : '存成例图'; void it; }
+    if (hs) { const it = path && D().history.find(h => h.url === path||db.historyPath(h)===path); const done = !!(path && [...Object.values(D().groups), ...Object.values(D().artists)].some(x => (x.images || []).some(i => i.path === path))); hs.hidden = !path; hs.classList.toggle('done', done); hs.innerHTML = ico(done ? 'check' : 'book', 18); hs.setAttribute('aria-label', done ? '已是例图' : '存成例图'); hs.title = done ? '已是例图' : '存成例图'; void it; }
     if (!path) { img.classList.remove('on'); img.removeAttribute('src'); renderGen(); return; }
     const u = await db.imageUrl(path).catch(() => '');
     if (heroPath !== path) return;
+    img.onerror=()=>{if(path===heroPath){db.missing(path);showHero();}};
+    if(!u){img.onerror();return;}
     img.onload = () => { $('#hero').style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight; img.classList.add('on'); }; img.src = u;
 }
 // 正面提示词：撤销 重做
@@ -164,14 +166,14 @@ function initGen() {
     };
     $('#go').onclick = () => generate();
     $('#cntBtn').onclick = () => openBatchGen();
-    const downloadHero=()=>{if(heroPath)viewerAct('album',heroPath,D().history.find(h=>h.url===heroPath));};
+    const downloadHero=()=>{if(heroPath)viewerAct('album',heroPath,D().history.find(h=>db.historyPath(h)===heroPath));};
     longPress($('#hero'),'#heroImg',downloadHero,520);
     $('#heroDownload').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();downloadHero();}};
     $('#hero').onclick = e => {
         if(e.target.closest('#heroDownload'))return downloadHero();
 
         if (e.target.closest('[data-page]')) return;
-        if (e.target.closest('#heroSave')) { e.stopPropagation(); if (heroPath) saveAsExample(heroPath, D().history.find(h => h.url === heroPath)).catch(er => toast(errText(er))); return; }
+        if (e.target.closest('#heroSave')) { e.stopPropagation(); if (heroPath) saveAsExample(heroPath, D().history.find(h=>db.historyPath(h)===heroPath)).catch(er => toast(errText(er))); return; }
         if (heroPath) push('viewer', { path: heroPath });
     };
     onSheet.arts = () => {
@@ -289,7 +291,7 @@ async function viewerAct(a, path, item,owner) {
         if (a === 'copy') { const { copyText } = await import('./log.js'); await copyText(item?.sent?.prompt || ''); toast('已复制'); }
         if (a === 'find') { push('findArt', { path }); }
         if (a === 'del' && await ask({title:'删掉这张图？',danger:true,ok:'删掉'})) {
-            const d = D(), it = d.history.find(h => h.url === path); if (!it) return;
+            const d = D(), it = d.history.find(h=>db.historyPath(h)===path); if (!it) return;
             d.history = d.history.filter(h => h !== it);
             const tid = trashPut({ kind: 'img', name: '图 1 张', cover: path, payload: { items: [it] } });
             save(); back(); showHero();
@@ -495,12 +497,36 @@ function initHistory() {
     $('#sh-history').addEventListener('closed', () => { hisPick = null; $('#sh-history h2').textContent = '历史'; });
 }
 function moreHistory() {
-    const h = D().history; $('#hisMore').textContent = h.length ? '' : '还没有出过图';
+    const h = D().history.filter(db.historyPath); $('#hisN').textContent=h.length+' 张'; $('#hisMore').textContent = h.length ? '' : D().history.length?'暂无可显示的图片':'还没有出过图';
     if (!$('#sh-history').classList.contains('on') || hisShown >= h.length) return;
     const part = h.slice(hisShown, hisShown + 60); let html = '', lastDay = hisShown ? dayLabel(h[hisShown - 1].at) : '';
-    for (const it of part) { const day = dayLabel(it.at); if (day !== lastDay) { html += `<div class="hisday">${day}</div>`; lastDay = day; } html += `<button data-p="${esc(it.url)}" aria-label="${day} 的图"></button>`; }
+    for (const it of part) { const day = dayLabel(it.at); if (day !== lastDay) { html += `<div class="hisday">${day}</div>`; lastDay = day; } html += `<button data-p="${esc(db.historyPath(it))}" aria-label="${day} 的图"></button>`; }
     $('#hisGrid').insertAdjacentHTML('beforeend', html);
-    for (const b of [...$('#hisGrid').querySelectorAll('button:not([data-l])')]) { b.dataset.l = 1; db.thumbUrl(b.dataset.p).then(t => { b.style.backgroundImage = `url("${t.url}")`; }).catch(() => {}); }
+    const pending=[...$('#hisGrid').querySelectorAll('button:not([data-l])')];
+    Promise.all(pending.map(async b=>{
+        b.dataset.l=1;
+        const p=b.dataset.p;
+        let url=await db.preview(p);
+        if(!b.isConnected)return;
+        if(!url){
+            const it=h.find(x=>x.url===p);
+            db.missing(p);
+            if(it&&db.historyPath(it)){
+                b.dataset.p=db.historyPath(it);
+                url=await db.preview(b.dataset.p);
+            }
+        }
+        if(url)b.style.backgroundImage=`url(${JSON.stringify(url)})`;
+        else {db.missing(b.dataset.p);b.remove();}
+    })).then(()=>{
+        const count=D().history.filter(db.historyPath).length;
+        $('#hisN').textContent=count+' 张';
+        if(!count)$('#hisMore').textContent='暂无可显示的图片';
+        if(pending.some(b=>!b.isConnected)&&$('#sh-history').classList.contains('on')){
+            hisShown=$('#hisGrid').querySelectorAll('button').length;
+            if($('#hisMore').getBoundingClientRect().top<innerHeight+400)moreHistory();
+        }
+    });
     hisShown += part.length;
 }
 

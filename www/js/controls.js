@@ -107,13 +107,13 @@ export function viewer(act){
     }
     async function show(i){
         if(!paths[i])return;
-        index=i;path=paths[i];root.dataset.path=path;item=D().history.find(h=>h.url===path);z=1;x=y=0;paint();
+        index=i;path=paths[i];root.dataset.path=path;item=D().history.find(h=>db.historyPath(h)===path);z=1;x=y=0;paint();
         title.textContent=[item?.at&&dayLabel(item.at)+' '+new Date(item.at).toTimeString().slice(0,5),item?.artName||(item?.ref&&M.ticketName(D(),item.ref)),(i+1)+' / '+paths.length].filter(Boolean).join('　');
         reveal();const src=await db.imageUrl(paths[i]).catch(()=>'');if(index===i)img.src=src;
     }
     onPage.viewer=arg=>{
         pts.clear();clearTimeout(tap);last=0;
-        owner=arg.owner;paths=owner?[arg.path]:D().history.map(h=>h.url);if(!paths.includes(arg.path))paths.unshift(arg.path);
+        owner=arg.owner;paths=owner?[arg.path]:D().history.map(db.historyPath).filter(Boolean);if(!paths.includes(arg.path))paths.unshift(arg.path);
         show(paths.indexOf(arg.path));
     };
     async function actions(){

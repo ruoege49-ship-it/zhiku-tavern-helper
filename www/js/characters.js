@@ -14,8 +14,17 @@ const charImage = c => c.avatar || c.image;
 async function paintImages(root) {
     for (const el of root.querySelectorAll('[data-image]')) {
         const path = el.dataset.image;
-        if (!path) continue;
-        try { el.style.backgroundImage = `url("${(await db.thumbUrl(path)).url}")`; el.classList.add('has-image'); } catch { /* missing imported image */ }
+        if(el.id||el.tagName!=='I'){
+            el.classList.remove('has-image');
+            const url=await db.preview(path);
+            if(!url&&el.matches('[data-ref]'))el.remove();
+            if(url&&el.dataset.image===path){el.style.backgroundImage=`url(${JSON.stringify(url)})`;el.classList.add('has-image');}
+            continue;
+        }
+        const url=await db.preview(path);
+        if(!url){el.remove();continue;}
+        el.style.backgroundImage=`url(${JSON.stringify(url)})`;
+        el.classList.add('has-image');
     }
 }
 function charCards() {

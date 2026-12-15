@@ -248,7 +248,7 @@ function initImport() {
             if (pend.nai && !String(NA().naiKey || '').trim()) { Object.assign(NA(), pend.nai); save(); r += '，NovelAI 设置也带过来了'; }
             pend = null; back();
             const missing = AI.apiProfiles().filter(a=>!String(a?.key||'').trim()).length;
-            if(missing) toast(`导入好了，${missing} 个 AI 接口要重新填 key`,{action:'去填',actionIcon:'key',onAction:()=>push('preset')});
+            if(missing) toast(`${r}，${missing} 个 AI 接口要重新填 key`,{action:'去填',actionIcon:'key',onAction:()=>push('preset')});
             else toast(r); addLog({ kind: 'data', title: '导入 ' + $('#diTitle').textContent.replace(/^导入 /, ''), ok: true, detail: r }); renderData(); }
         catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
@@ -278,11 +278,11 @@ async function applyImport(p, mode, sel) {
     await db.backup(D(), '导入前');
     const inc = structuredClone(p.inc);
     // 包里的图换成这台设备上的新路径（只放要导入的那几项用到的图）
-    let nImg = 0;
+    let nImg = 0, failed=0, absent=0;
     if (p.files) {
         const want = new Set();
         if (sel.has('lib')) for (const k of ['groups', 'artists']) for (const it of Object.values(inc[k] || {})) for (const i of it.images || []) want.add(i.path);
-        if (sel.has('history')) for (const h of inc.history || []) want.add(h.url);
+        if (sel.has('history')) for (const h of inc.history || []) {want.add(h.url);if(h.thumb)want.add(h.thumb);}
         if (sel.has('chars')) for (const c of Object.values(inc.characters || {})) { if (c.avatar) want.add(c.avatar); if (c.image) want.add(c.image); }
         if (sel.has('chars')) { for (const o of Object.values(inc.outfits || {})) if (o.image) want.add(o.image); for (const c of Object.values(inc.characters || {})) for (const o of c.outfits || []) if (o.image) want.add(o.image); for (const g of Object.values(inc.charRefGroups || {})) for (const r of g.refs || []) if (r.path) want.add(r.path); }
         if (sel.has('comics')) for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) want.add(pg.image);
@@ -290,20 +290,41 @@ async function applyImport(p, mode, sel) {
         if(sel.has('app'))for(const a of inc.app?.brush?.palettes||[])if(a.path)want.add(a.path);
         if(sel.has('app'))for(const project of inc.app?.projects||[])projectPaths(project,x=>{want.add(x);return x;});
         if (sel.has('app') && inc.app?.ref?.path) want.add(inc.app.ref.path);
-        const map = {};
-        for (const [name, data] of Object.entries(p.files)) { const m = /^images\/([^/]+)\.png$/.exec(name); if (!m || !data) continue; const key = 'app:' + m[1]; if (!want.has(key)) continue; let b = ''; for (let i = 0; i < data.length; i += 0x8000) b += String.fromCharCode(...data.subarray(i, i + 0x8000)); map[key] = (await db.putImage('data:image/png;base64,' + btoa(b))).path; nImg++; }
-        if (p.plug) {
-            const items = [...p.plug.images.map(x => ({ key: x.ref, file: x.file })), ...p.plug.local.map(x => ({ key: x.id, file: x.file }))];
-            for (const it of items) {
-                const alias=String(it.key).startsWith('/')?it.key.slice(1):'/'+it.key;
-                if ((!want.has(it.key)&&!want.has(alias)) || map[it.key]) continue;
-                const data = p.files[it.file]; if (!data) continue;
-                const type = /\.jpe?g$/i.test(it.file) ? 'jpeg' : /\.webp$/i.test(it.file) ? 'webp' : 'png';
-                let b = ''; for (let i = 0; i < data.length; i += 0x8000) b += String.fromCharCode(...data.subarray(i, i + 0x8000));
-                try { map[alias] = map[it.key] = (await db.putImage(`data:image/${type};base64,` + btoa(b))).path; nImg++; } catch (e) { console.warn('[智库] 图导不进来', it.key, e); }
-            }
+        const canonical=x=>{
+            if(typeof x!=='string')return '';
+            const path=x.replace(/^\/+/,'');
+            if(!/^user\/(?:files|images)\//i.test(path))return path;
+            const clean=path.split(/[?#]/)[0];
+            try{return decodeURI(clean);}catch{return clean;}
+        };
+        const requested=new Set([...want].map(canonical).filter(Boolean)),files=new Map(),mapped=new Map();
+        const link=(ref,file)=>{if(ref&&file)files.set(canonical(ref),file.replace(/\\/g,'/').replace(/^\.\//,''));};
+        for(const name of Object.keys(p.files)){
+            const m=/^images\/([^/]+)\.(?:png|jpe?g|webp)$/i.exec(name);
+            if(m&&!p.plug)link('app:'+m[1],name);
         }
-        const re = x => map[x] || x;
+        for(const x of p.plug?.images||[])link(x.ref,x.file);
+        for(const x of p.plug?.local||[]){
+            link(x.id,x.file);
+            if(typeof x.id==='string'&&!x.id.startsWith('idb:'))link('idb:'+x.id,x.file);
+        }
+        const stored=new Map();
+        for(const ref of requested){
+            const file=files.get(ref),data=file&&p.files[file];
+            if(!data){if(/^(?:app:|idb:|user\/)/.test(ref))absent++;continue;}
+            if(!stored.has(file)){
+                const type=data[0]===255?'jpeg':data[0]===82?'webp':data[0]===71?'gif':'png';
+                try{
+                    const im=await db.putImage(new Blob([data],{type:'image/'+type}));
+                    stored.set(file,im.path);nImg++;
+                }catch(e){
+                    if(!/图片打不开/.test(e.message))throw e;
+                    failed++;stored.set(file,null);
+                }
+            }
+            if(stored.get(file))mapped.set(ref,stored.get(file));
+        }
+        const re=x=>mapped.get(canonical(x))||x;
         for (const k of ['groups', 'artists']) for (const it of Object.values(inc[k] || {})) { for (const i of it.images || []) i.path = re(i.path); if (it.cover) it.cover = re(it.cover); }
         for (const h of inc.history || []) { h.url = re(h.url); h.thumb = re(h.thumb); }
         for (const c of Object.values(inc.characters || {})) { if (c.avatar) c.avatar = re(c.avatar); if (c.image) c.image = re(c.image); }
@@ -317,6 +338,13 @@ async function applyImport(p, mode, sel) {
         if (inc.app?.ref?.path) inc.app.ref.path = re(inc.app.ref.path);
     }
     const d = D(), norm = M.normalizeData(structuredClone(inc)); let add = 0;
+    async function repair(old,fresh,keys){
+        for(const k of keys){
+            if(!fresh[k]?.startsWith?.('app:')||old[k]===fresh[k]||!await db.hasOriginal(fresh[k]))continue;
+            if(old[k]?.startsWith?.('app:')&&await db.hasOriginal(old[k]))continue;
+            if(!old[k]||!db.canResolve(old[k])||String(old[k]).startsWith('app:')||/^\/?user\//.test(old[k]))old[k]=fresh[k];
+        }
+    }
     for (const [k, , , keys] of CATS) {
         if (!sel.has(k) || !keys.length) continue;
         for (const key of keys) {
@@ -339,7 +367,7 @@ async function applyImport(p, mode, sel) {
             if (key === 'history') {
                 if (mode === 'replace') d.history = [];
                 const have = new Map(d.history.map(h => [h.id, h]));
-                for (const h of norm.history || []) { if (!have.has(h.id)) { d.history.push(h); add++; } else if (mode === 'over') Object.assign(have.get(h.id), h); }
+                for (const h of norm.history || []) { if (!have.has(h.id)) { d.history.push(h); add++; } else if (mode === 'over') Object.assign(have.get(h.id), h); else await repair(have.get(h.id),h,['url','thumb']); }
                 d.history.sort((a, b) => (b.at || 0) - (a.at || 0)); continue;
             }
             const src = norm[key] || inc[key] || {};
@@ -356,9 +384,23 @@ async function applyImport(p, mode, sel) {
                         if(!v)continue;
                         const old=to[id].vibes.find(x=>v.id&&x?.id===v.id);
                         if(!old)to[id].vibes.push(v);
-                        else for(const k of ['path','thumb'])if(v[k]?.startsWith('app:')&&!old[k]?.startsWith('app:'))old[k]=v[k];
+                        else await repair(old,v,['path','thumb']);
                     }
-                if (Array.isArray(it?.images) && Array.isArray(to[id].images)) for (const im of it.images) if (!to[id].images.some(x => x.id === im.id || x.path === im.path)) to[id].images.push(im);
+                if(key==='characters'||key==='outfits')await repair(to[id],it,['avatar','image']);
+                if(key==='charRefGroups'||key==='characters'){
+                    const prop=key==='characters'?'outfits':'refs';
+                    for(const fresh of it[prop]||[]){
+                        const old=to[id][prop]?.find(x=>fresh.id&&x.id===fresh.id);
+                        if(old)await repair(old,fresh,['image','path']);
+                    }
+                }
+                if(Array.isArray(it?.images)&&Array.isArray(to[id]?.images))for(const im of it.images){
+                    const old=to[id].images.find(x=>(im.id&&x.id===im.id)||x.path===im.path);
+                    if(!old){to[id].images.push(im);continue;}
+                    const prev=old.path;
+                    await repair(old,im,['path']);
+                    if(prev&&to[id].cover===prev)to[id].cover=old.path;
+                }
             }
         }
     }
@@ -400,8 +442,8 @@ async function applyImport(p, mode, sel) {
     }
     for (const [k, v] of Object.entries(inc)) if (!(k in d) && !['app','genders'].includes(k)) d[k] = v; // 不认识的字段原样留着
     S.data = { ...d, ...M.normalizeData(structuredClone(d)), app: d.app };
-    await db.saveData(S.data, { flush: true }); afterDataChange();
-    return `已导入：新增 ${add} 项${nImg ? `、${nImg} 张图` : ''}`;
+    if(await db.saveData(S.data,{flush:true})===false)throw Error('导入保存失败，请检查存储空间'); afterDataChange();
+    return `已导入：新增 ${add} 项${nImg ? `、${nImg} 张图` : ''}${absent?'，包内缺 '+absent+' 张':''}${failed?'，损坏 '+failed+' 张':''}`;
 }
 async function importPack(pack, name) {
     await db.backup(D(), '导入画师串包前');
@@ -451,7 +493,7 @@ async function unzip(u8) {
     const count = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true); const out = {};
     for (let n = 0; n < count; n++) {
         const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), local = dv.getUint32(p + 42, true);
-        const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + el + cl;
+        const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl)).replace(/\\/g,'/').replace(/^\.\//,''); p += 46 + nl + el + cl;
         const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true), data = u8.subarray(start, start + csize);
         out[name] = method === 0 ? data : method === 8 ? new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : null;
     }
@@ -471,7 +513,7 @@ async function exportZip() {
     toast('在打包…', { icon: 'zip' });
     const d = D(), paths = new Set();
     for (const it of [...Object.values(d.groups), ...Object.values(d.artists)]) for (const i of it.images || []) paths.add(i.path);
-    for (const h of d.history) paths.add(h.url);
+    for (const h of d.history){paths.add(h.url);if(h.thumb)paths.add(h.thumb);}
     for (const c of Object.values(d.characters || {})) { if (c.avatar) paths.add(c.avatar); if (c.image) paths.add(c.image); }
     for (const o of Object.values(d.outfits || {})) if (o.image) paths.add(o.image);
     for (const c of Object.values(d.characters || {})) for (const o of c.outfits || []) if (o.image) paths.add(o.image);

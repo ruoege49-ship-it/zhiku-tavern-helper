@@ -62,7 +62,7 @@ function hydrate(){
 const encoded=v=>[v.encodings,v.encoded,v.appEncodings].some(x=>Object.values(x||{}).some(Boolean));
 async function thumb(el,v,large=false){
     const token=Symbol();el._thumb=token;
-    const paths=[...new Set([v.path,v.thumb,v.thumbnail].filter(x=>typeof x==='string'&&x))];
+    const paths=[...new Set([v.path,v.thumb,v.thumbnail].filter(db.canResolve))];
     for(const p of paths){
         try{
             const url=large?await db.imageUrl(p):(await db.thumbUrl(p)).url;
@@ -74,15 +74,12 @@ async function thumb(el,v,large=false){
     }
     if(el._thumb!==token||!el.isConnected)return;
     if(el.dataset.cover){
-        const mosaic=el.parentElement;
         el.remove();
-        if(!mosaic.childElementCount)mosaic.innerHTML=ico('layers',28);
         return;
     }
     const msg=encoded(v)?'仅有编码，无预览图':'缺少原图';
     el.title=msg;
-    if(large)el.innerHTML=ico('img',20)+msg;
-    else if(el.closest('.vRow'))el.closest('.vRow').querySelector('small').textContent=encoded(v)?'仅有编码':'缺少原图';
+    if(el.closest('.vRow'))el.remove();
 }
 export function vibeButton(){
     const b=$('#entVibe'), v=selected()[0],g=fullGroup();
@@ -99,16 +96,16 @@ function render(){
     $('#vg').innerHTML=`<strong>氛围组 ${gs.filter(g=>!g.loose).length}</strong><button id="newVibe">${ico('plus',20)}新组</button>`;
     const row=v=>{
         const n=chosen.indexOf(v)+1,id=esc(v.id);
-        return `<div class="vRow"><button data-vibe="${id}" aria-pressed="${!!n}"><i>${ico('img',20)}</i>
+        return `<div class="vRow"><button data-vibe="${id}" aria-pressed="${!!n}"><i></i>
           <span><strong>${esc(label(v))}</strong><small>强度 ${Number(v.strength??.6).toFixed(2)}　提取 ${Number(v.info??1).toFixed(2)}</small></span>
           <em>${n||''}</em></button><button data-adjust="${id}" aria-label="调整 ${esc(label(v))}">${ico('sliders',22)}</button></div>`;
     };
     const panel=g=>{
         const id=esc(g.id),open=group===g.id,on=g===active,name=esc(g.name||'未命名组');
-        const covers=g.vibes.filter(v=>v.path||v.thumb||v.thumbnail).slice(0,4);
+        const covers=g.vibes.filter(v=>[v.path,v.thumb,v.thumbnail].some(db.canResolve)).slice(0,4);
         return `<section class="vSection"><div class="vMain">
           <button data-use-group="${id}" aria-pressed="${on}">
-            <span class="vMosaic">${covers.map(v=>`<i data-cover="${esc(v.id)}">${ico('img',20)}</i>`).join('')||ico('layers',28)}</span>
+            <span class="vMosaic">${covers.map(v=>`<i data-cover="${esc(v.id)}"></i>`).join('')}</span>
             <span><strong>${name}</strong><small>${g.vibes.length?g.vibes.length+' 张'+(!covers.length&&g.vibes.every(encoded)?'　仅编码':''):'待导入'}</small></span>
             ${!g.loose&&g.vibes.length?`<span class="vState">${on?ico('check',18)+'在用':'使用'}</span>`:''}
           </button>
@@ -144,9 +141,9 @@ function edit(v){
         field.oninput=()=>{if(field.value!==''){b.value=field.value;update();}};
         field.onblur=()=>b.oninput();
         b.oninput();
-        if(b.id==='v-info'&&!v.path){
+        if(b.id==='v-info'&&!db.canResolve(v.path)){
             b.disabled=field.disabled=true;
-            b.parentElement.insertAdjacentHTML('beforeend','<small>没有原图，提取值固定</small>');
+            b.parentElement.insertAdjacentHTML('beforeend','<small>仅保留原提取值</small>');
         }
     });
     openSheet('editor');$('#sh-editor').scrollTop=0;
