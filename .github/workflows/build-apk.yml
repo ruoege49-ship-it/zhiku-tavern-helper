@@ -2,7 +2,7 @@ name: 打包智库 APK
 
 on:
   push:
-    branches: [main, master, app-android-0.2, app-android-0.2.6, app-android-0.2.7, app-android-0.2.28]
+    branches: [main, master, app-android-0.2, app-android-0.2.6, app-android-0.2.7, app-android-0.2.30]
   workflow_dispatch:
 
 jobs:
@@ -35,10 +35,10 @@ jobs:
       - name: 生成安卓工程
         run: npx cap add android
 
-      - name: 设置 0.2.28 版本
+      - name: 设置 0.2.30 版本
         run: |
-          sed -i 's/versionCode 1/versionCode 228/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "0.2.28"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 230/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "0.2.30"/' android/app/build.gradle
 
       - name: 接入系统相册
         run: node native/install.mjs
@@ -72,7 +72,7 @@ jobs:
       - name: 校验包名版本和旧版签名
         run: |
           APK=zhiku-app-$(node -p "require('./package.json').version").apk
-          $ANDROID_HOME/build-tools/34.0.0/aapt dump badging "$APK" | grep "package: name='com.iflove.zhiku' versionCode='228' versionName='0.2.28'"
+          $ANDROID_HOME/build-tools/34.0.0/aapt dump badging "$APK" | grep "package: name='com.iflove.zhiku' versionCode='230' versionName='0.2.30'"
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | tee signer.txt | grep -i 'c659a30e5ae8f99de8e5eeaa5cd79edbefcc4b278652209bc46f5e362fbad153'
 
       - uses: actions/upload-artifact@v4

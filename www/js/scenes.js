@@ -141,3 +141,26 @@ const RULES = [
     ['NSFW', /\b(nsfw|nude|naked|sex|nipples|pussy|penis|cum)\b/i],
 ];
 export function autoTags(text) { const t = String(text || ''); return RULES.filter(([, re]) => re.test(t)).map(([n]) => n); }
+
+// 人数约束单独计算，不改用户标签。负面词不参与判断。
+export function statedCount(text=''){
+    const t=String(text).toLowerCase().normalize('NFKC');
+    const counts=new Map();
+    for(const [,n,k] of t.matchAll(/\b(\d+)\s*(girl|boy|other|woman|man|women|men|person|people|character)s?\b/g)){
+        const key=({woman:'girl',women:'girl',man:'boy',men:'boy',people:'person',character:'person'})[k]||k;
+        counts.set(key,Math.max(+n,counts.get(key)||0));
+    }
+    const total=counts.get('person')||0;counts.delete('person');
+    const cn=t.match(/([一二两三四五六七八九\d]+)(?:个|位)?(?:人物|人(?!性生)|女孩|男孩|女生|男生|少女|少年|角色)/);
+    const k=cn?.[1]?.replace('两','二');
+    return Math.max(total,[...counts.values()].reduce((a,b)=>a+b,0),Number(k)||'一二三四五六七八九'.indexOf(k)+1,
+        /三人|\btrio\b/.test(t)?3:/双人|两个人|两人|一男一女|一女一男|情侣|\b(couple|duo|pair of people)\b/.test(t)?2:/单人|独自|\bsolo\b/.test(t)?1:0);
+}
+export function fitsCast(p,count){
+    if(!count)return true;
+    const text=[p.n,p.t,...(p.tags||[]),...(p.castHints||[])].filter(Boolean).join(', ').replaceAll('_',' ');
+    const n=statedCount(text);
+    if(n && n!==count)return false;
+    if(count===1 && /多人|人群|群像|合照|[二两三四五六七八九2-9]个?[男女]|[男女]各一|[男女]一对|双人|三人|两人|牵手|相拥|接吻|搭档|\b(?:group|crowd|multiple (?:girls|boys|others|people|characters)|(?:two|three|four|five|several) (?:girls|boys|women|men|people|characters)|twins|duet|another|each other|holding hands|kiss|kissing|hugging|face.to.face|lap pillow|back.to.back|duo|couple|trio|[2-9]\+ ?(?:girls|boys|people))\b/i.test(text))return false;
+    return count===1 || !/单人|\bsolo\b/i.test(text);
+}

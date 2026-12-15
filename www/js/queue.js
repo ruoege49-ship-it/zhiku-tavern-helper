@@ -1,3 +1,4 @@
+import {fitsCast} from './scenes.js';
 // 批量：批量出例图、批量出图共用一个队列。排队的内容存在本地，关掉 APP 再打开接着出
 import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, pick, menu, longPress, saveToAlbum, M, db } from './ui.js';
 import { isAccessory } from './wardrobe.js';
@@ -5,7 +6,7 @@ import { POOLS, poolByKey, allItems } from './pools.js';
 import { pcfg, poolItems, cats, isOn, setOn, CHAR_CATS, onCats, rollSet, randDraw, deckDraw, shuffle } from './combo.js';
 import { ico, row, boxEl, sleep } from './kit.js';
 import * as N from './lib/nai.js';
-import { renderGen, showHero, snapshot, consumeLooks, genOne, hasKey, generate, G, SIZE_LIST, sizeName } from './app.js';
+import { renderGen, showHero, snapshot, consumeExtraNegative, genOne, hasKey, generate, G, SIZE_LIST, sizeName } from './app.js';
 import { renderLib } from './lib.js';
 import { addLog } from './log.js';
 import { skipIn, artistSkip, expandWild, hasWild, paintThumbs } from './extra.js';
@@ -62,7 +63,7 @@ async function runJob(j, signal) {
         const seed = o.seedMode === 'inc' ? Q.seed + Q.jobs.indexOf(j) : o.seedMode==='same'?Q.seed:undefined;
         const base=p.override?{...Q.snap,...p.override}:Q.snap;
         const it = await genOne(base, { posText: p.posText, charExtra: p.charExtra, scene: p.scene, seed, from: '批量', signal });
-        if(Q.snap.looks)consumeLooks(Q.snap);
+        consumeExtraNegative(Q.snap);
         if (o.album) await storeBatchPhoto(j, it.url);
         return it;
     }
@@ -74,10 +75,10 @@ async function runJob(j, signal) {
     if (o.tpl?.type === 'fixed') { const f = A().fixed.find(f => f.id === o.tpl.id);if(!f)throw Error('这条固定提示词已删除，请重新选择'); pos = f?.t || ''; tneg = [tneg, f?.neg].filter(Boolean).join(', '); }
     if (o.tpl?.type === 'own') pos = o.tpl.text || '';
     if (o.tpl?.type === 'scene') { pos = o.tpl.text || ''; tneg = o.tpl.neg || ''; }
-    if (o.tpl?.type === 'srand') { const sc = p.scene || o.tpl.list[Math.floor(Math.random() * o.tpl.list.length)]; pos = sc?.t || ''; tneg = sc?.neg || ''; }
+    if (o.tpl?.type === 'srand') { const pool=o.tpl.list.filter(x=>fitsCast(x,o.char?1:0)); const sc = p.scene || pool[Math.floor(Math.random()*pool.length)]; if(!sc||!fitsCast(sc,o.char?1:0))throw Error('没有符合出场人数的固定词，请重新选择'); pos = sc?.t || ''; tneg = sc?.neg || ''; }
     const group=p.ref?.type==='group'?d.groups[p.ref.id]:null;
     const param=A().paramSets.find(x=>x.id===group?.paramId);
-    const snap = { active:p.ref||null, model:group?.model||param?.gen?.model||param?.nai?.novelaimode||G().model,params:param?.nai, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], fixed: [], pos, size: o.size || '竖', steps: Math.min(G().free?28:50,param?.gen?.steps||G().steps), free: G().free, useRef: false, ref: null };
+    const snap = { active:p.ref||null, model:group?.model||param?.gen?.model||param?.nai?.novelaimode||G().model,params:param?.nai, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], looks:o.looks||{}, fixed: [], pos, size: o.size || '竖', steps: Math.min(G().free?28:50,param?.gen?.steps||G().steps), free: G().free, useRef: false, ref: null };
     const it = await genOne(snap, { seed: o.sameSeed ? Q.seed : undefined, from: '例图', signal });
     // 记下这张是哪串出的：之后在大图、对比页点「存成例图」直接存对地方；随机串没收进画师库的，记下串的内容，存的时候能一键新建
     if (p.ref) it.ref = { type: p.ref.type, id: p.ref.id }; else { it.artText = text; it.artName = p.label; }
@@ -198,7 +199,7 @@ function drawBg() {
         const cs = A().cast.length;
         if (bg.src === 'scene') {
             $('#bgCatsT').textContent = '从哪些固定提示词里换';
-            const f = sceneF; const chips = [f.tab, ...f.tags.map(t => '#' + t), ...(f.q ? ['搜「' + f.q + '」'] : [])];
+            const f = sceneF; const chips = [f.tab, ...(f.count?[f.count+' 人']:[]), ...f.tags.map(t => '#' + t), ...(f.q ? ['搜「' + f.q + '」'] : [])];
             $('#bgCats').innerHTML = `<div class="srow static" style="flex-wrap:wrap;padding:8px 16px;gap:8px">${chips.map(c => `<span class="cchip">${esc(c)}</span>`).join('')}<span class="sub sm">共 ${f.list.length} 条</span></div>` + row({ ic: 'tag', t: '改从哪些里换', v: '到固定提示词里选标签', attrs: ' data-o="goScene"' });
         } else {
             $('#bgCatsT').textContent = '每张换什么';
@@ -423,8 +424,8 @@ function startBa() {
             jobs.push(shared={ label: '随机 ' + pk.slice(0, 2).map(t => t.replace(/^artist:/, '')).join(' + '), text: pk.join(', ') });
         }
     }
-    if (ba.tpl?.type === 'srand') { let d = []; for (const j of jobs) { if (!d.length) d = shuffle(ba.tpl.list); j.scene = d.pop(); j.label += ' ' + (j.scene.n || ''); } }
-    startQueue('art', '批量出例图', jobs, { negExtra: ba.negExtra, tpl: ba.tpl, char: ba.char, size: ba.size, weight: ba.weight, sameSeed: ba.sameSeed, attach: ba.attach, gap: 2 });
+    if (ba.tpl?.type === 'srand') { const pool=ba.tpl.list.filter(x=>fitsCast(x,ba.char?1:0)); if(!pool.length)return toast('没有符合出场人数的固定词，请换一组标签'); let d = []; for (const j of jobs) { if (!d.length) d = shuffle(pool); j.scene = d.pop(); j.label += ' ' + (j.scene.n || ''); } }
+    startQueue('art', '批量出例图', jobs, { negExtra: ba.negExtra, tpl: ba.tpl, char: ba.char, looks:ba.char&&A().nextLooks?.[ba.char]?{[ba.char]:structuredClone(A().nextLooks[ba.char])}:{}, size: ba.size, weight: ba.weight, sameSeed: ba.sameSeed, attach: ba.attach, gap: 2 });
 }
 
 async function compareBatch(styles){
@@ -550,12 +551,12 @@ export async function initQueue() {
         const w = e.target.closest('[data-w]'); if (w) { ba.weight = +w.dataset.w; drawBa(); return; }
         const tg = e.target.closest('[data-tg]'); if (tg) { ba[tg.dataset.tg] = !ba[tg.dataset.tg]; drawBa(); return; }
         const b = e.target.closest('[data-ba]'); if (!b) return;
-        if (b.dataset.ba === 'tpl') { const items = [...Object.entries(d.templates).filter(([k,t])=>!Object.hasOwn(A().templateLinks||{},JSON.stringify([k,String(t.positive||'').trim(),String(t.negative||'').trim()]))).map(([k, t]) => ({ v: 'tpl:' + k, t: t.name || ({ head: '头像', bust: '胸像', full: '立绘' }[k]) || k, ic: 'book' })), ...A().fixed.map(f => ({ v: 'fixed:' + f.id, t: '固定提示词 ' + f.n, ic: 'book' }))]; const sf = (await import('./gen2.js')).sceneFilter(); const cur = A().scene;
+        if (b.dataset.ba === 'tpl') { const items = [...Object.entries(d.templates).filter(([k,t])=>!Object.hasOwn(A().templateLinks||{},JSON.stringify([k,String(t.positive||'').trim(),String(t.negative||'').trim()]))).map(([k, t]) => ({ v: 'tpl:' + k, t: t.name || ({ head: '头像', bust: '胸像', full: '立绘' }[k]) || k, ic: 'book' })), ...A().fixed.map(f => ({ v: 'fixed:' + f.id, t: '固定提示词 ' + f.n, ic: 'book' }))]; const sf = (await import('./gen2.js')).sceneFilter(0); const cur = A().scene;
             items.unshift({ v: 'srand:', t: `按固定提示词的标签随机换（${[sf.tab, ...sf.tags].join(' ')}，${sf.list.length} 条）`, ic: 'dice' });
             if (cur?.t) items.unshift({ v: 'scur:', t: '用现在这段固定提示词' + (cur.n ? '「' + cur.n + '」' : ''), ic: 'book' });
             items.unshift({v:'none:',t:'不加固定正面',ic:'x'});items.push({ v: 'own:', t: '自己写一段', ic: 'edit' }); const v = await pick('固定正面', items, ba.tpl.type + ':' + (ba.tpl.key || ba.tpl.id || ''));
             if(v==='none:')ba.tpl={type:'none'};else if (v === 'scur:') ba.tpl = { type: 'scene', n: cur.n || '', text: cur.t, neg: cur.neg || '' };
-            else if (v === 'srand:') { if (!sf.list.length) { toast('固定提示词库里选的标签下没有内容'); } else ba.tpl = { type: 'srand', label: [sf.tab, ...sf.tags].join(' '), list: sf.list.map(p => ({ n: p.n, t: p.t, neg: p.neg || '' })) }; }
+            else if (v === 'srand:') { if (!sf.list.length) { toast('固定提示词库里选的标签下没有内容'); } else ba.tpl = { type: 'srand', label: [sf.tab, ...sf.tags].join(' '), list: sf.list.map(p => ({ n: p.n, t: p.t, tags:p.tags,castHints:p.castHints, neg: p.neg || '' })) }; }
             else if (v === 'own:') { const t = await ask({ title: '固定正面', ok: '用这段', input: ba.tpl.type === 'own' ? ba.tpl.text : '', placeholder: '1boy, upper body, simple background' }); if (t) ba.tpl = { type: 'own', text: t }; } else if (v) { const [type, k] = v.split(/:(.*)/); ba.tpl = type === 'tpl' ? { type, key: k } : { type, id: k }; } }
         if (b.dataset.ba === 'char') { const cs = Object.values(d.characters || {}); const v = await pick('角色', [{ v: '', t: '不要', ic: 'x' }, ...cs.map(c => ({ v: c.key, t: c.name, ic: 'user' }))], ba.char); if (v !== undefined) ba.char = v; }
         if (b.dataset.ba === 'size') { const v = await pick('尺寸 都不花 Anlas', SIZE_LIST.map(x => ({ v: x.k, t: sizeName(x.k) + '　' + x.w + '×' + x.h, ic: 'shape' })), ({ '竖': '832x1216', '横': '1216x832', '方': '1024x1024' })[ba.size] || ba.size); if (v) ba.size = v; }

@@ -1,8 +1,8 @@
-import { toEnglish } from './app.js';
+import { toEnglish, fixedOn, negativeParts, randomCount } from './app.js';
 import {palettePrompt} from './palette.js';
 import {fitClothes} from './fitting.js';
 // 生图页小改：当场改画师串、看提示词、固定词面板（带各自的负面）、这次的负面、垫图（相册 / 自己画 / 历史 / 刚出的）、自己画、局部重绘（留每一版，写一句想改什么）
-import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, ask, pick, knob, M, db } from './ui.js';
+import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, topPage, openSheet, closeSheet, push, back, ask, pick, knob, M, db } from './ui.js';
 import { ico, row } from './kit.js';
 import * as N from './lib/nai.js';
 import * as AI from './lib/ai.js';
@@ -15,7 +15,7 @@ import { renderLib, setActive } from './lib.js';
 import { recordVersion } from './extra.js';
 import { initDraw } from './draw.js';
 import { rollGen, cats, isOn, setOn, poolItems } from './combo.js';
-import { BUILTIN_SCENES, BUILTIN_GROUPS, autoTags } from './scenes.js';
+import { BUILTIN_SCENES, BUILTIN_GROUPS, fitsCast } from './scenes.js';
 import { longPress } from './ui.js';
 
 // ═════ 当场改画师串 ═════
@@ -46,7 +46,7 @@ function saveStr(asNew) {
 
 // ═════ 看提示词（不调 AI，有中文的地方照写，生成时才转） ═════
 const UCPS = [['Heavy', '重'], ['Light', '轻'], ['Human Focus', '人物'], ['Furry Focus', '兽人'], ['', '不加'], ['custom', '自己写']];
-const fixedOn = () => { const sc = A().scene; return sc?.on && String(sc.t || '').trim() ? [sc] : []; };
+
 function promptParts() {
     const d = D(), s = {...naiCfg(),novelaimode:currentModel()}, g = G(), cs = castList();
     const tr = t => { if(/nai-diffusion-5/.test(s.novelaimode))return {t}; const c = A().trCache?.[t]; if (c) return { t: c }; if (g.posZh === t && g.posEn) return { t: g.posEn }; return AI.hasChinese(t) ? { t, zh: true } : { t }; };
@@ -58,7 +58,7 @@ function promptParts() {
     const people = cs.length ? joinTags([peopleTags(cs), ...(cs.length === 1 ? [charPrompt(cs[0]).replace(/^1(?:girl|boy|other)(?:,\s*|$)/,'')] : [])]) : '';
     const combo = G().comboOn ? GC().filter(x => x.it).map(x => x.it[1]).join(', ') : '';
     const P = [['s1', '画师串', artist], ['s2', '角色', people], ['', '画什么', pos], ['toneTag','色调',palettePrompt(g.palette)], ['s3', '固定提示词', fx], ['s4', '随机 tag 组合', combo], ['s5', '质量词', String(s.AQT_novelai) !== '' ? q.aqt : '']];
-    const Nn = [['s5', '负面预设', q.ucp], ['s1', '这串的负面', aneg], ['s3', '固定负面', fixedOn().map(f => f.neg).filter(Boolean).join(', ')], ['s6', '这次的负面', g.neg || ''], ['s2', '角色的负面', cs.map(c => c.negative).filter(Boolean).join(', ')]];
+    const Nn=negativeParts(q,aneg,fixedOn()[0],cs,g.neg);
     return { P, Nn, multi: cs.length > 1 ? cs.map(c => c.name + '：' + charPrompt(c)) : [] };
 }
 function seg(cls, v) {
@@ -81,13 +81,22 @@ const plainOf = el => el.textContent.replace(/（有中文，生成时先转成�
 const SC = () => (A().scene ||= { n: '', t: '', neg: '', on: true, from: null });
 let scTab = null, scQ = '', scSel = [], scOpen = null;
 const savedOf = () => A().fixed;
-function scSrc() { return scTab === 'builtin' ? BUILTIN_SCENES.map(p => ({ n: p.name, t: p.scene, neg: p.sceneNeg || '', tags: p.tags || [] })) : scTab === 'recent' ? (A().recentScenes || []).map(x => ({ ...x, tags: x.tags?.length ? x.tags : autoTags(x.t) })) : savedOf().map(f => ({ id: f.id, n: f.n, t: f.t, neg: f.neg || '', tags: f.tags?.length ? f.tags : (f.tags = autoTags(f.t)) })); }
+function scSrc() {
+    if(scTab==='builtin')return BUILTIN_SCENES.map(p=>({n:p.name,t:p.scene,neg:p.sceneNeg||'',tags:p.tags||[]}));
+    const rows=scTab==='recent'?A().recentScenes||[]:savedOf();
+    return rows.map(f=>({...f,tags:Array.isArray(f.tags)?f.tags:[]}));
+}
+function randomPool(list,count){return list.filter(p=>p.t?.trim() && fitsCast(p,count));}
 function scFiltered() { const q = scQ.toLowerCase(); return scSrc().filter(p => scSel.every(t => p.tags.includes(t)) && (!q || [p.n, p.t, ...p.tags].join(' ').toLowerCase().includes(q))); }
-function useScene(p, quiet) { A().scene = { n: p.n || '', t: p.t, neg: p.neg || '', on: true, from: p.id || null, tags: p.tags || [] }; save(); drawScene(); renderGen(); if (!quiet) toast('固定提示词换成了「' + (p.n || '这一段') + '」'); }
+function useScene(p, quiet, random=false) { A().scene = { n: p.n || '', t: p.t, neg: p.neg || '', on: true, from: p.id || null, random, tags: p.tags || [],castHints:scTab==='builtin'?p.tags.filter(t=>['单人','双人','三人','多人'].includes(t)):p.castHints||[] }; save(); drawScene(); renderGen(); if (!quiet){$('#scTags').hidden=true;$('#fxFilter').setAttribute('aria-expanded','false');$('#fxScroll').scrollTop=0;} }
 function drawScene() {
     const sc = SC();
-    $('#scOn').classList.toggle('on', !!sc.on); $('#scOn .box').classList.toggle('on', !!sc.on);
-    $('#scName').textContent = sc.n ? '「' + sc.n + '」' : '';
+    const enabled=!!sc.on&&(!sc.random||fitsCast(sc,randomCount()));
+    $('#scOn').classList.toggle('on', enabled); $('#scOn .box').classList.toggle('on',enabled);
+    $('#scOn').setAttribute('aria-checked',String(enabled));
+    $('#scName').textContent = sc.random && sc.on && !fitsCast(sc,randomCount())?'人数不符，已暂停':sc.n||'';
+    $('#fxNegBtn').textContent=sc.neg?'已附负面':'附带负面';
+    $('#fxNegBtn').setAttribute('aria-expanded',String(!$('#scN').hidden));
     if (document.activeElement !== $('#scT')) $('#scT').value = sc.t || '';
     if (document.activeElement !== $('#scN')) $('#scN').value = sc.neg || '';
     const from = sc.from && savedOf().find(f => f.id === sc.from);
@@ -98,14 +107,21 @@ function drawScene() {
     // 标签：内置按四组分开，我存的列出用过的标签
     const chip = t => `<button data-tg="${esc(t)}"${scSel.includes(t) ? ' class="on"' : ''}>${esc(t)}</button>`;
     if (scTab === 'builtin') { const have = new Set(BUILTIN_SCENES.flatMap(p => p.tags)); $('#scTags').innerHTML = BUILTIN_GROUPS.map(([g, ts]) => { const l = ts.filter(t => have.has(t)); return l.length ? `<div class="tgrp">${esc(g)}</div><div class="tagrow">${l.map(chip).join('')}</div>` : ''; }).join(''); }
-    else { const ts = [...new Set(scSrc().flatMap(p => p.tags))]; $('#scTags').innerHTML = ts.length ? `<div class="tagrow">${ts.map(chip).join('')}</div>` : ''; }
-    const L = scFiltered();
+    else { const ts = [...new Set(scSrc().flatMap(p => p.tags))]; $('#scTags').innerHTML = ts.length ? (scTab==='saved'?'<p class="hint">长按标签可从所有已存词中移除</p>':'')+`<div class="tagrow">${ts.map(chip).join('')}</div>` : ''; }
+    const available=new Set(scSrc().flatMap(p=>p.tags));
+    scSel=scSel.filter(t=>available.has(t));
+    $('#fxFilter').hidden=!available.size;
+    $('#fxFilter').textContent=scSel.length?'标签 '+scSel.length:'标签';
+    $('#fxFilter').setAttribute('aria-expanded',String(!$('#scTags').hidden));
+    const L = scFiltered(),count=randomCount(),pool=randomPool(L,count);
+    $('#scCount').textContent=(count?(['','单人','双人','三人'][count]||count+' 人'):'不限人数')+(pool.length?'可抽 '+pool.length+' 条':'暂无匹配');
+
     $('#scList').innerHTML = L.length ? L.slice(0, 80).map((p, i) => {
-        const cur = sc.t === p.t, open = scTab === 'saved' && scOpen === p.id;
+        const cur = enabled && !!sc.t && sc.t===p.t && (sc.neg||'')===(p.neg||''), open = scTab === 'saved' && scOpen === p.id;
         return `<div data-i="${i}"><div class="scr${cur ? ' cur' : ''}"><button class="t" data-use style="text-align:left"><b>${esc(p.n || '没起名')}</b><small>${esc(p.tags.length ? p.tags.join(' ') : p.n===p.t&&p.neg ? '负面 '+p.neg : p.t)}</small></button>${cur ? `<span class="nowtag">在用</span>` : ''}${scTab === 'saved' ? `<button class="ib sm" data-ex aria-label="${open ? '收起' : '改'}">${ico(open ? 'x' : 'edit', 20)}</button>` : scTab === 'builtin' ? `<button class="ib sm" data-keep aria-label="存一份到我存的">${ico('download', 20)}</button>` : ''}</div>${open ? `<div class="fxopen"><input class="line" data-fn value="${esc(p.n)}" placeholder="名字" style="text-align:center"><textarea class="line" rows="3" data-ft>${esc(p.t)}</textarea><input class="line" data-fg value="${esc(p.neg)}" placeholder="固定负面"><input class="line" data-fl value="${esc(p.tags.join(' '))}" placeholder="标签，空格隔开，比如 单人 夜晚"><div class="rowc gap8" style="justify-content:center"><button class="act" data-share>${ico('share', 16)}分享</button><button class="act danger" data-del>${ico('trash', 16)}删掉</button></div></div>` : ''}</div>`;
     }).join('') + (L.length > 80 ? `<div class="empty1">还有 ${L.length - 80} 条，搜一下或多选几个标签</div>` : '') : `<div class="empty1">${scSrc().length ? '没有对得上的' : scTab === 'saved' ? '还没存过。写好上面那段点「保存」，或者去「内置」挑一条存一份' : '用过的会出现在这里'}</div>`;
     $('#scList')._L = L;
-    $('#scRand').disabled = !L.length;
+    $('#scRand').disabled = !pool.length;
 }
 // 随机搭配（在固定词面板最上面）
 const GC = () => (G().combo ||= []);
@@ -121,36 +137,41 @@ function drawFxSeg() { $$('#fxSeg button').forEach(b => b.classList.toggle('on',
 
 // ═════ 自己画 ═════
 function fitCanvas(c, stage) {
-    requestAnimationFrame(() => { const r = stage.getBoundingClientRect(); const k = Math.min((r.width - 32) / c.width, (r.height - 16) / c.height); c.style.width = c.width * k + 'px'; c.style.height = c.height * k + 'px'; });
+    requestAnimationFrame(() => { const r = stage.getBoundingClientRect(); const k = Math.min((r.width - 16) / c.width, (r.height - 16) / c.height); c.style.width = c.width * k + 'px'; c.style.height = c.height * k + 'px'; });
 }
 const cpt = (c, e) => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
 // ═════ 局部重绘 ═════
 let ip = null;
 function ipLoad(i) {
     ip.cur = i; const session=ip,v = ip.vers[i];ip.loading=true;
+    $('#ipGo').disabled=true;
+    $('#ipStage').style.visibility='hidden';
+    const failed=()=>{if(ip===session&&ip.cur===i)toast('图片加载失败，请换一张图');};
     $$('#ipVers button').forEach((b, k) => b.classList.toggle('on', k === i));
     db.imageDataUrl(v.path).then(src => {
         const im = new Image(); im.onload = () => {
             if(ip!==session||ip.cur!==i)return;ip.loading=false;
+            $('#ipStage').style.visibility='';
+            $('#ipGo').disabled=!!ip.busy;
             const W = Math.round(im.naturalWidth / 64) * 64 || 64, H = Math.round(im.naturalHeight / 64) * 64 || 64;
             const ic = $('#ipImg'), mc = $('#ipMask');
             for (const c of [ic, mc]) { c.width = W; c.height = H; }
             ic.getContext('2d').drawImage(im, 0, 0, W, H);
             if (!ip.data || ip.data.width !== W || ip.data.height !== H) { ip.data = document.createElement('canvas'); ip.data.width = W; ip.data.height = H; const dc = ip.data.getContext('2d'); dc.fillStyle = '#000'; dc.fillRect(0, 0, W, H); ip.hist = []; }
             redrawMask(); fitCanvas(ic, $('#ipStage')); fitCanvas(mc, $('#ipStage'));
-        }; im.src = src;
-    }).catch(e => toast(errText(e)));
+        }; im.onerror=failed;im.src = src;
+    }).catch(failed);
 }
 function redrawMask() {
     const mc = $('#ipMask'), x = mc.getContext('2d'); x.clearRect(0, 0, mc.width, mc.height);
     const id = x.getImageData(0, 0, mc.width, mc.height), d = ip.data.getContext('2d').getImageData(0, 0, mc.width, mc.height).data;
-    for (let i = 0; i < d.length; i += 4) if (d[i] < 128) id.data[i + 3] = 0; else { id.data[i] = 220; id.data[i + 1] = 40; id.data[i + 2] = 40; id.data[i + 3] = 128; }
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 128) id.data[i + 3] = 0; else { id.data[i] = 220; id.data[i + 1] = 40; id.data[i + 2] = 40; id.data[i + 3] = 255; }
     x.putImageData(id, 0, 0);
 }
 function ipStroke(a, b) {
     const lw = ip.size * ($('#ipMask').width / $('#ipMask').getBoundingClientRect().width);
     const x = ip.data.getContext('2d'); x.save(); x.strokeStyle = ip.mode === 'erase' ? '#000' : '#fff'; x.lineWidth = lw; x.lineCap = 'round'; x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke(); x.restore();
-    const m = $('#ipMask').getContext('2d'); m.save(); m.globalCompositeOperation = ip.mode === 'erase' ? 'destination-out' : 'source-over'; m.strokeStyle = 'rgba(220,40,40,.5)'; m.lineWidth = lw; m.lineCap = 'round'; m.beginPath(); m.moveTo(a.x, a.y); m.lineTo(b.x, b.y); m.stroke(); m.restore();
+    const m = $('#ipMask').getContext('2d'); m.save(); m.globalCompositeOperation = ip.mode === 'erase' ? 'destination-out' : 'source-over'; m.strokeStyle = 'rgb(220,40,40)'; m.lineWidth = lw; m.lineCap = 'round'; m.beginPath(); m.moveTo(a.x, a.y); m.lineTo(b.x, b.y); m.stroke(); m.restore();
 }
 function alignMask(src) {
     const W = src.width, H = src.height, s = src.getContext('2d').getImageData(0, 0, W, H).data;
@@ -160,30 +181,37 @@ function alignMask(src) {
     return any ? out.toDataURL('image/png') : null;
 }
 function drawVers() {
+    $('#ipVers').hidden=ip.vers.length<2;
+    if($('#ipVers').hidden){$('#ipVers').replaceChildren();return;}
     $('#ipVers').innerHTML = ip.vers.map((v, i) => `<button data-v="${i}"${i === ip.cur ? ' class="on"' : ''} aria-label="${esc(v.label)}"><em>${esc(v.label)}</em></button>`).join('') + (ip.busy ? '<button disabled><i class="spin"></i><em>在画</em></button>' : '');
     $$('#ipVers [data-v]').forEach(b => { const v = ip.vers[+b.dataset.v]; db.thumbUrl(v.path).then(t => { b.style.backgroundImage = `url("${t.url}")`; }).catch(() => {}); });
 }
+function paintGo(busy){
+    $('#ipGo').innerHTML=busy?'<i class="spin"></i>正在重绘':ico('pen',18)+'重绘';
+    for(const id of ['ipGo','ipSource','ipClear','ipUndo','tryOn','ipStr','ipText'])$('#'+id).disabled=busy;
+    $('#ipGo').disabled=busy||ip.loading;
+}
 async function ipGo() {
-    if (ip.busy) return;
-    if (!hasKey()) { toast('先到设置 → NovelAI 填 key'); push('nai'); return; }
-    const mask = alignMask(ip.data); if (!mask) { toast('先涂一下要重画的地方'); return; }
-    const v = ip.vers[ip.cur], text = $('#ipText').value.trim();
-    ip.busy = true; drawVers(); $('#ipGo').disabled = true;
-    try {
-        let add = '';
-        if (text) { add = await toEnglish(text); }
-        let base = v.sent?.prompt || '', negBase = v.sent?.negative || '';
-        if (!base) { const { composeNow } = await import('./app.js'); const c = await composeNow(); base = c.positive; negBase = c.negative; }
-        const prompt = joinTags([add, base]);
-        if (!prompt) throw new Error('写一句想改成什么再试');
-        const ic = $('#ipImg');
-        const out = await N.withModel(currentModel(),()=>N.inpaint({ image: ic.toDataURL('image/png').split(',')[1], mask: mask.split(',')[1], prompt, negative: negBase, width: ic.width, height: ic.height, strength: ip.str }));
-        const it = await storeResult({ image: out, sent: { ...(v.sent || {}), prompt, negative: negBase, inpaintOf: v.path, inpaintText: text } }, '局部重绘');
-        ip.vers.push({ path: it.url, label: '第 ' + ip.vers.length + ' 次', sent: it.sent });
-        ip.busy = false; ipLoad(ip.vers.length - 1); drawVers(); showHero(it.url);
-        toast('重画好了，原图还在最前面');
-    } catch (e) { ip.busy = false; drawVers(); toast(errText(e)); }
-    finally { $('#ipGo').disabled = false; }
+    if (!ip?.data||ip.busy||ip.loading)return;
+    if (!hasKey()) { toast('先到设置 → NovelAI 填 key');push('nai');return; }
+    const mask=alignMask(ip.data);
+    if(!mask)return toast('先涂一下要重绘的地方');
+    const session=ip,v=session.vers[session.cur],text=$('#ipText').value.trim();
+    const ic=$('#ipImg'),width=ic.width,height=ic.height,model=currentModel(),image=ic.toDataURL('image/png').split(',')[1];
+    session.busy=true;paintGo(true);
+    try{
+        const add=text?await toEnglish(text,model):'';
+        let base=v.sent?.prompt||'',negative=v.sent?.negative||'';
+        if(!base){const {composeNow}=await import('./app.js');const c=await composeNow();base=c.positive;negative=c.negative;}
+        const prompt=joinTags([add,base]);
+        if(!prompt)throw Error('写一句想改成什么再试');
+        const out=await N.withModel(model,()=>N.inpaint({image,mask:mask.split(',')[1],prompt,negative,width,height,strength:session.str}));
+        const it=await storeResult({image:out,sent:{...(v.sent||{}),prompt,negative,inpaintOf:v.path,inpaintText:text}},'局部重绘');
+        const saved=await save({flush:true});
+        if(ip===session&&topPage()==='inpaint'){back();showHero(it.url);}
+        if(saved===false)toast('重绘完成，历史保存失败，请先下载图片');
+    }catch(e){toast(errText(e));}
+    finally{session.busy=false;if(ip===session)paintGo(false);}
 }
 
 export function initGen2() {
@@ -203,18 +231,29 @@ export function initGen2() {
     $('#fxCombo').onclick = e => { const b = e.target.closest('[data-ci]'); if (!b) return; const x = GC()[+b.dataset.ci]; if (x.lock) { toast('锁住了，长按解锁', { icon: 'info' }); return; } G().combo = rollGen(GC(), x.k); save(); drawCombo(); renderGen(); };
     longPress($('#fxCombo'), '[data-ci]', (e, b) => { const x = GC()[+b.dataset.ci]; x.lock = !x.lock; save(); drawCombo(); toast(x.lock ? '锁住了，换的时候不动它' : '解锁了', { icon: 'info' }); });
     $('#fxCats').onclick = e => { const t = e.target.closest('[data-tog]'); if (t) { setOn(t.dataset.tog, !isOn(t.dataset.tog)); G().combo = rollGen(GC()); save(); drawCombo(); renderGen(); return; } const r = e.target.closest('[data-cat]'); if (!r) return; const k = r.dataset.cat; closeSheet(); window.__poolBack = 'fixed'; if (k.startsWith('w:')) push('wildEdit', k.slice(2)); else push('poolPick', k); };
+    $('#fxFilter').onclick=()=>{const t=$('#scTags');t.hidden=!t.hidden;drawScene();};
+    for(const [id,box] of [['fxNegBtn','scN'],['fxAiBtn','fxAi']]){
+        $('#'+id).onclick=()=>{const el=$('#'+box);el.hidden=!el.hidden;$('#'+id).setAttribute('aria-expanded',String(!el.hidden));if(!el.hidden)(el.querySelector('input')||el).focus();};
+    }
+    longPress($('#scTags'),'[data-tg]',(e,b)=>{
+        if(scTab!=='saved')return;
+        const tag=b.dataset.tg,rows=savedOf().filter(f=>f.tags?.includes(tag));
+        const sync=()=>{const f=savedOf().find(f=>SC().from===f.id);if(f)SC().tags=[...f.tags];save({flush:true});drawScene();renderGen();};
+        rows.forEach(f=>f.tags=f.tags.filter(t=>t!==tag));sync();
+        toast('已移除标签 '+tag,{action:'撤销',onAction:()=>{rows.forEach(f=>{if(!f.tags.includes(tag))f.tags.push(tag);});sync();}});
+    });
     // 固定提示词：这一段
-    $('#scOn').onclick = () => { SC().on = !SC().on; save(); drawScene(); renderGen(); };
-    $('#scT').addEventListener('input', () => { SC().t = $('#scT').value; save(); renderGen(); });
+    $('#scOn').onclick = () => { if(SC().random&&!fitsCast(SC(),randomCount())){SC().random=false;SC().on=true;}else SC().on = !SC().on; save(); drawScene(); renderGen(); };
+    $('#scT').addEventListener('input', () => { SC().random=false; SC().castHints=[]; SC().t = $('#scT').value; save(); renderGen(); });
     $('#scN').addEventListener('input', () => { SC().neg = $('#scN').value; save(); renderGen(); });
     $('#scT').addEventListener('change', drawScene); $('#scN').addEventListener('change', drawScene);
     $('#scClear').onclick = () => { A().scene = { n: '', t: '', neg: '', on: SC().on, from: null }; save(); drawScene(); renderGen(); };
     async function keepScene(sc,activate){
         if(!sc.t?.trim())return toast('先写固定提示词');
         const list=savedOf(),index=list.findIndex(f=>f.t===sc.t&&(f.neg||'')===(sc.neg||''));
-        const f=index>=0?list.splice(index,1)[0]:{id:M.uid('f'),n:(!sc.from&&sc.n)||Array.from(sc.t.trim()).slice(0,16).join(''),t:sc.t,neg:sc.neg||'',tags:[...new Set([...autoTags(sc.t),...(sc.tags||[]),...(scTab==='saved'?scSel:[])])]};
+        const f=index>=0?list.splice(index,1)[0]:{id:M.uid('f'),n:(!sc.from&&sc.n)||Array.from(sc.t.trim()).slice(0,16).join(''),t:sc.t,neg:sc.neg||'',tags:sc.from?[...(sc.tags||[])]:[],castHints:sc.castHints||(!activate&&scTab==='builtin'?sc.tags.filter(t=>['单人','双人','三人','多人'].includes(t)):[])};
         list.unshift(f);
-        if(activate){SC().n=f.n;SC().from=f.id;}
+        if(activate){SC().n=f.n;SC().from=f.id;SC().tags=[...(f.tags||[])];SC().castHints=f.castHints||[];}
         scTab='saved';scSel=[];scOpen=null;scQ=$('#scQ').value='';
         drawScene();renderGen();
         if(await save({flush:true})===false)return toast('保存失败，请检查存储空间后重试');
@@ -225,19 +264,19 @@ export function initGen2() {
     $('#scOver').onclick=()=>{
         const sc=SC(),f=savedOf().find(x=>x.id===sc.from);
         if(!f||!sc.t.trim())return toast('先写固定提示词');
-        f.t=sc.t;f.neg=sc.neg||'';keepScene(sc,true);
+        f.t=sc.t;f.castHints=sc.castHints||[];f.neg=sc.neg||'';keepScene(sc,true);
     };
     $('#fxWrite').onclick = async () => {
         const t = $('#fxAsk').value.trim(); if (!t) { toast('先写一句想要的场景'); return; }
         const b = $('#fxWrite'); if (b.disabled) return; b.disabled = true;
-        try { const tags = await AI.fixedFromText(t); const n = await AI.nameFor(tags).catch(() => ''); A().scene = { n, t: tags, neg: SC().neg || '', on: true, from: null, tags: autoTags(tags + ' ' + t) }; $('#fxAsk').value = ''; save(); drawScene(); renderGen(); toast('写好了，满意就点「保存」'); }
+        try { const tags = await AI.fixedFromText(t); const n = await AI.nameFor(tags).catch(() => ''); A().scene = { n, t: tags, neg: SC().neg || '', on: true, from: null, tags: [] }; $('#fxAsk').value = ''; save(); drawScene(); renderGen(); toast('写好了，满意就点「保存」'); }
         catch (e) { toast(errText(e)); } finally { b.disabled = false; }
     };
     // 库
-    $('#scTab').onclick = e => { const b = e.target.closest('button'); if (!b) return; scTab = b.dataset.v; scSel = []; scOpen = null; drawScene(); };
+    $('#scTab').onclick = e => { const b = e.target.closest('button'); if (!b) return; scTab = b.dataset.v; scQ=$('#scQ').value='';$('#scTags').hidden=true; scSel = []; scOpen = null; drawScene(); };
     $('#scQ').addEventListener('input', () => { scQ = $('#scQ').value.trim(); drawScene(); });
     $('#scTags').onclick = e => { const b = e.target.closest('[data-tg]'); if (!b) return; const t = b.dataset.tg; scSel = scSel.includes(t) ? scSel.filter(x => x !== t) : [...scSel, t]; drawScene(); };
-    $('#scRand').onclick = () => { const L = scFiltered(); if (!L.length) return; useScene(L[Math.floor(Math.random() * L.length)]); };
+    $('#scRand').onclick = () => { const L = randomPool(scFiltered(),randomCount()); if (!L.length) return; useScene(L[Math.floor(Math.random() * L.length)],false,true); };
     $('#scList').addEventListener('click', async e => {
         const w = e.target.closest('[data-i]'); if (!w) return; const p = $('#scList')._L[+w.dataset.i]; if (!p) return;
         if (e.target.closest('[data-use]')) { useScene(p); return; }
@@ -250,33 +289,39 @@ export function initGen2() {
     $('#scList').addEventListener('change', e => {
         const w = e.target.closest('[data-i]'); const p = w && $('#scList')._L[+w.dataset.i]; const f = p && savedOf().find(x => x.id === p.id); if (!f) return;
         if (e.target.matches('[data-fn]')) f.n = e.target.value.trim() || f.n;
-        if (e.target.matches('[data-ft]')) { f.t = e.target.value.trim(); f.tags = [...new Set([...(f.tags || []), ...autoTags(f.t)])]; }
+        if (e.target.matches('[data-ft]')) { f.t = e.target.value.trim();f.castHints=[]; }
         if (e.target.matches('[data-fg]')) f.neg = e.target.value.trim();
         if (e.target.matches('[data-fl]')) f.tags = [...new Set(e.target.value.split(/[\s,，#]+/).map(x => x.trim()).filter(Boolean))];
-        if (SC().from === f.id) { SC().n = f.n; SC().t = f.t; SC().neg = f.neg; }
+        if (SC().from === f.id) { SC().n = f.n; SC().t = f.t; SC().neg = f.neg; SC().tags=[...(f.tags||[])];SC().castHints=f.castHints||[]; }
         save(); drawScene(); renderGen();
     });
-    // 负面
+    const showNeg=()=>{
+        const parts=promptParts().Nn.filter(([, ,v])=>v?.trim());
+        $('#negSources').innerHTML=parts.map(([,name,v])=>'<b>'+esc(name)+'</b>'+esc(v)).join('')||'未添加负面词';
+    };
     onSheet.neg = () => {
-        $('#negThis').value = G().neg || '';
+        $('#negThis').value=G().neg||'';
         const ref=D().active,target=ref&&M.resolveTicket(D(),ref)?.item;
         $('#boundNeg').hidden=!target;
         if(target){
-            $('#boundNeg label').textContent='默认负面 '+M.ticketName(D(),ref);
+            $('#boundNeg label').textContent='画师默认  '+M.ticketName(D(),ref);
             $('#negDefault').value=M.ticketNeg(D(),ref);
-            $('#negDefault').oninput=e=>{
-                target.neg=e.target.value.trim();save();renderGen();
-            };
+            $('#negDefault').oninput=e=>{target.neg=e.target.value.trim();save();renderGen();showNeg();};
         }
-        const s = {...naiCfg(),novelaimode:currentModel()}, d = D(), aneg = d.active && M.resolveTicket(d, d.active) ? M.ticketNeg(d, d.active) : '';
-        $('#negRows').innerHTML = row({ ic: 'neg', t: '负面预设', v: UCPS.find(x => x[0] === String(s.UCP_novelai))?.[1] || s.UCP_novelai, attrs: ' data-n="ucp"' }) + row({ ic: 'book', t: '固定负面', v: fixedOn().filter(f => f.neg).length ? fixedOn().filter(f => f.neg).length + ' 条' : '没有', attrs: ' data-n="fx"' });
+        const s=naiCfg(),preset=N.ucpValue({...s,novelaimode:'nai-diffusion-4-full'}),sc=fixedOn()[0];
+        $('#negCustom').hidden=preset!=='custom';
+        $('#negCustom').value=s.UCP_custom||'';
+        $('#negRows').innerHTML=row({ic:'book',t:'固定词附带',v:sc?.neg|| (sc?'未填写':'未启用'),attrs:' data-n="fx"'})+
+            row({ic:'neg',t:'模型预设',v:UCPS.find(x=>x[0]===preset)?.[1]||preset,attrs:' data-n="ucp"'});
+        showNeg();
     };
-    $('#negThis').addEventListener('input', () => { G().neg = $('#negThis').value; G().negToken=M.uid('neg'); save(); renderGen(); });
-    $('#negRows').onclick = async e => {
-        const b = e.target.closest('[data-n]'); if (!b) return;
-        if (b.dataset.n === 'str') { openStr(); return; }
-        if (b.dataset.n === 'fx') { openSheet('fixed2'); return; }
-        const v = await pick('负面预设', UCPS.map(([v, t]) => ({ v, t, ic: 'neg' })), String(naiCfg().UCP_novelai)); if (v !== undefined) { (A().nai ||= {}).UCP_novelai = v; save(); }
+    $('#negCustom').oninput=e=>{(A().nai||={}).UCP_custom=e.target.value;save();renderGen();showNeg();};
+    $('#negThis').oninput=()=>{G().neg=$('#negThis').value;G().negToken=M.uid('neg');save();renderGen();showNeg();};
+    $('#negRows').onclick=async e=>{
+        const b=e.target.closest('[data-n]');if(!b)return;
+        if(b.dataset.n==='fx'){ $('#scN').hidden=false;openFixed();$('#scN').focus();return; }
+        const v=await pick('模型负面预设',UCPS.map(([v,t])=>({v,t,ic:'neg'})),N.ucpValue({...naiCfg(),novelaimode:'nai-diffusion-4-full'}));
+        if(v!==undefined){(A().nai||={}).UCP_novelai=v;save();renderGen();}
         openSheet('neg');
     };
     // 垫图：点一下在卡片里展开快捷按钮
@@ -289,7 +334,7 @@ export function initGen2() {
         if (b.dataset.iq === 'last') { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } push('inpaint', { path: p }); }
         if (b.dataset.iq === 'his') pickFromHistory(path => push('inpaint', { path }), '挑一张来重绘');
     });
-    $('#iqFile').onchange = async e => { $('#ipQ').hidden=true;renderStrLine();const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); push('inpaint', { path: im.path }); } catch (er) { toast(errText(er)); } };
+    $('#iqFile').onchange = async e => { $('#ipQ').hidden=true;renderStrLine();const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); if(topPage()==='inpaint')onPage.inpaint({path:im.path});else push('inpaint', { path: im.path }); } catch (er) { toast(errText(er)); } };
     $('#refQ').addEventListener('click', e => {
         const b = e.target.closest('[data-rq]'); if (!b) return; const k = b.dataset.rq;
         if (k === 'draw') push('draw');
@@ -312,13 +357,14 @@ export function initGen2() {
     onPage.inpaint = ({ path,direct=false }) => {
         const root=$('#directFit');
         root.replaceChildren();root.hidden=!direct;
-        $('#inpaint .ttl').textContent=direct?'换衣':'局部重绘';
+        $('#inpaint .ttl').textContent=direct?'换衣':'重绘';$('#ipSource').hidden=direct;
         $('#ipText').parentElement.hidden=direct;
         $('#ipGo').parentElement.hidden=direct;
         const it = D().history.find(h => h.url === path);
         ip = { vers: [{ path, label: '原图', sent: it?.sent }], cur: 0, mode: 'draw', size: 40, str: 0.7, data: null, hist: [], busy: false };
-        // 这张本身是重画出来的：把它的原图和别的版本也找回来
-        if (it?.sent?.inpaintOf) { const chain = []; let p = it.sent.inpaintOf, guard = 0; while (p && guard++ < 20) { const h = D().history.find(x => x.url === p); if (!h) break; chain.unshift(h); p = h.sent?.inpaintOf; } if (chain.length) ip.vers = [...chain.map((h, i) => ({ path: h.url, label: i ? '第 ' + i + ' 次' : '原图', sent: h.sent })), { path, label: '第 ' + chain.length + ' 次', sent: it.sent }]; ip.cur = ip.vers.length - 1; }
+        ip.size=Number($('#ipSize').getAttribute('aria-valuenow'))||40;
+        $('#ipStr').lastChild.textContent='强度';
+        paintGo(false);
         $('#ipMask').style.opacity='';$('#ipText').value = ''; $$('#ipMode button').forEach(x => x.classList.toggle('on', x.dataset.v === 'draw'));
         drawVers(); ipLoad(ip.cur);
         if(direct){
@@ -337,13 +383,20 @@ export function initGen2() {
             },root);
         }
     };
+    $('#ipSource').onclick=async()=>{
+        const session=ip;
+        const choice=await pick('换图',[{v:'his',t:'历史',ic:'clock'},{v:'file',t:'相册',ic:'img'}]);
+        if(ip!==session||session.busy)return;
+        if(choice==='his')pickFromHistory(path=>onPage.inpaint({path}),'挑一张来重绘');
+        if(choice==='file')$('#iqFile').click();
+    };
     $('#ipVers').onclick = e => { const b = e.target.closest('[data-v]'); if (b && ip && !ip.busy) ipLoad(+b.dataset.v); };
     const mc = $('#ipMask');
-    mc.addEventListener('pointerdown', e => { if (!ip?.data||ip.busy) return; mc.style.opacity='';ip.drawing = true; mc.setPointerCapture(e.pointerId); ip.hist.push(ip.data.getContext('2d').getImageData(0, 0, ip.data.width, ip.data.height)); if (ip.hist.length > 30) ip.hist.shift(); ip.last = cpt(mc, e); ipStroke(ip.last, ip.last); });
-    mc.addEventListener('pointermove', e => { if (!ip?.drawing) return; const p = cpt(mc, e); ipStroke(ip.last, p); ip.last = p; });
+    mc.addEventListener('pointerdown', e => { if (!ip?.data||ip.busy||ip.loading||!e.isPrimary||e.button!==0) return; mc.style.opacity='';ip.drawing = true; mc.setPointerCapture(e.pointerId); ip.hist.push(ip.data.getContext('2d').getImageData(0, 0, ip.data.width, ip.data.height)); if (ip.hist.length > 30) ip.hist.shift(); ip.last = cpt(mc, e); ipStroke(ip.last, {x:ip.last.x+.01,y:ip.last.y}); });
+    mc.addEventListener('pointermove', e => { if (!ip?.drawing||!e.isPrimary) return; const p = cpt(mc, e); ipStroke(ip.last, p); ip.last = p; });
     for (const t of ['pointerup', 'pointercancel']) mc.addEventListener(t, () => { if (ip) ip.drawing = false; });
     $('#ipUndo').onclick = () => { const s = ip?.hist.pop(); if (s) { ip.data.getContext('2d').putImageData(s, 0, 0); redrawMask(); } };
-    $('#ipClear').onclick = () => { if (!ip?.data) return; const x = ip.data.getContext('2d'); ip.hist.push(x.getImageData(0, 0, ip.data.width, ip.data.height)); x.fillStyle = '#000'; x.fillRect(0, 0, ip.data.width, ip.data.height); redrawMask(); };
+    $('#ipClear').onclick = () => { if (!ip?.data) return; const x = ip.data.getContext('2d'); ip.hist.push(x.getImageData(0, 0, ip.data.width, ip.data.height)); if(ip.hist.length>30)ip.hist.shift(); x.fillStyle = '#000'; x.fillRect(0, 0, ip.data.width, ip.data.height); redrawMask(); };
     $('#ipMode').onclick = e => { const b = e.target.closest('button'); if (!b || !ip) return; ip.mode = b.dataset.v; $$('#ipMode button').forEach(x => x.classList.toggle('on', x === b)); };
     knob($('#ipSize'), 8, 160, 40, v => { if (ip) ip.size = v; });
     $('#ipStr').onclick = async () => { if (!ip) return; const v = await pick('改多少', [{ v: 0.4, t: '改一点点（修细节）', ic: 'sliders' }, { v: 0.7, t: '正常', ic: 'sliders' }, { v: 0.9, t: '大改', ic: 'sliders' }], ip.str); if (v) { ip.str = v; $('#ipStr').lastChild.textContent = { 0.4: '改一点', 0.7: '改多少', 0.9: '大改' }[v]; } };
@@ -392,4 +445,4 @@ export function drawRefQ() {
 }
 
 /** 批量用：固定提示词库现在的筛选（哪一页、选了哪些标签、搜了什么）和筛出来的那些 */
-export function sceneFilter() { scTab ||= savedOf().length ? 'saved' : 'builtin'; return { tab: { saved: '我存的', builtin: '内置', recent: '最近用过' }[scTab], tags: [...scSel], q: scQ, list: scFiltered() }; }
+export function sceneFilter(count=randomCount()) { scTab ||= savedOf().length ? 'saved' : 'builtin'; return { tab: { saved: '我存的', builtin: '内置', recent: '最近用过' }[scTab], tags: [...scSel], q: scQ, count, list: randomPool(scFiltered(),count) }; }

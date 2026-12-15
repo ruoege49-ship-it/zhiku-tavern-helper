@@ -1,3 +1,4 @@
+import {fitsCast,statedCount} from './scenes.js';
 // 随机搭配：构图 姿势 动作 表情 背景 光线 衣服（加上自己的词卡），按顺序抽，后面的要和前面的对得上
 import { A, D, save } from './ui.js';
 import { POOLS, poolByKey, allItems, attrsOf, fits, ORDER } from './pools.js';
@@ -27,11 +28,12 @@ export const onCats = () => cats().filter(c => isOn(c.k)).map(c => ({ ...c, item
  * draw(slot, okList) 返回挑中的那条（随机或从牌堆里拿）。看不到脸之类的格子返回 { it:null, why }
  */
 export function rollSet(slots, draw) {
+    const count=A().cast.filter(k=>A().projectCast?.[k]||D().characters?.[k]).length||statedCount(A().gen?.pos);
     const have = { _: [] }; const out = [];
     for (const sl of slots) {
         const key = sl.who ? sl.who.key : '_';
         const mine = [...have._, ...(sl.who ? (have[key] ||= []) : [])];
-        const ok = sl.c.items.filter(([, en]) => sl.c.k.startsWith('w:') || fits(mine, sl.c.k, en));
+        const ok = sl.c.items.filter(([n,en]) => fitsCast({n,t:en},count) && (sl.c.k.startsWith('w:') || fits(mine, sl.c.k, en)));
         if (!ok.length) { out.push({ sl, it: null, why: sl.c.k === 'face' && mine.some(s => s.has('noface')) ? '看不到脸' : '没有合适的' }); continue; }
         const it = draw(sl, ok);
         (sl.who ? (have[key] ||= []) : have._).push(attrsOf(it[1]));
