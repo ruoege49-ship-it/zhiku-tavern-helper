@@ -45,7 +45,7 @@ export const openSheet = (id, arg) => { closeSheet(); curSheet = $('#sh-' + id);
 export function closeSheet() { if (!curSheet) return; const s = curSheet; curSheet = null; s.classList.remove('on'); $('#shade').classList.remove('on'); s.dispatchEvent(new Event('closed')); }
 export const sheetOpen = () => !!curSheet;
 export const push = (id, arg) => { closeSheet(); const p = $('#' + id); if (stack.at(-1)) $('#' + stack.at(-1)).classList.add('under'); stack.push(id); p.style.zIndex = 20 + stack.length; p.classList.add('on'); onPage[id]?.(arg); };
-export const back = () => { const id = stack.pop(); if (!id) return false; $('#' + id).classList.remove('on'); const prev = stack.at(-1); if (prev) { $('#' + prev).classList.remove('under'); onPage[prev + ':back']?.(); } else onTab[curTab + ':back']?.(); return true; };
+export const back = () => { const id = stack.pop(); if (!id) return false; $('#' + id).dispatchEvent(new Event('leaving')); $('#' + id).classList.remove('on'); const prev = stack.at(-1); if (prev) { $('#' + prev).classList.remove('under'); onPage[prev + ':back']?.(); } else onTab[curTab + ':back']?.(); return true; };
 export const topPage = () => stack.at(-1);
 /** 系统返回键：先关面板，再退推入页，再回到生图页，最后才退出 */
 export function handleBack() {

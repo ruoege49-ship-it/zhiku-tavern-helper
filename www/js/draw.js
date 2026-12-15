@@ -1,10 +1,13 @@
+import {tone,importColors,extract,keepPalette} from './palette.js';
+import {projectBoard} from './projects.js';
+import {editRegion} from './region.js';
 import {layerStack} from './layers.js';
 import {presets,paintStroke,sampleBrush} from './brushes.js';
 import {editWatermark} from './watermark.js';
 import {saveToAlbum,pick} from './ui.js';
 import {$,A,save,toast,errText,esc,db,ask,onPage,back,push,openSheet,closeSheet} from './ui.js';
 import {ico} from './kit.js';
-import {G,sizeOf,setPos,placeRef,generate} from './app.js';
+import {G,renderGen,sizeOf,setPos,placeRef,generate} from './app.js';
 import * as AI from './lib/ai.js';
 
 const basic=['#1E1B18','#7A7570','#FFFFFF','#D94A3A','#F0913A','#F2D04B','#5BAA5E','#4A86D9','#8A5BD1','#F4C8B0','#8B5A3C','#F2A6C0'];
@@ -22,11 +25,17 @@ export function initDraw(){
     let cfg=brush();
     const stack=layerStack(c),pts=new Map();
     let mode=0,z=1,tx=0,ty=0,angle=0,gesture,stroke,picking=false,frame=0,ready=false;
+    const region=editRegion(stage,c,stack,point,()=>cfg.color);
+    $('#draw').addEventListener('leaving',()=>{if(ready)region.reset();});
+    const projects=projectBoard(stack,c);
     const px=()=>cfg.sizes[mode]??presets[mode].size;
     const opacity=()=>cfg.opacity?.[mode]??presets[mode].opacity??1;
     function paintTools(){
-        $('#tools').innerHTML=tools.map((t,i)=>`<button data-tool="${i}" class="${mode===i?'chosen':''}">${i===5?`<i style="background:${cfg.color}"></i>`:`<svg class="i" width="20" height="20" viewBox="0 0 24 24"><path d="${paths[i]}"/></svg>`}${t}</button>`).join('');
-        $('#dwSize').value=Math.sqrt((px()-1)/119)*100;
+        $('#tools').innerHTML=tools.map((t,i)=>`<button data-tool="${i}" aria-label="${t}" title="${t}" class="${mode===i?'chosen':''}">${i===5?`<i style="background:${cfg.color}"></i>`:`<svg class="i" width="20" height="20" viewBox="0 0 24 24"><path d="${paths[i]}"/></svg>`}${t}</button>`).join('');
+        for(const [id,v,n] of [['dwSize',Math.sqrt((px()-1)/119),px()],['dwAlpha',opacity(),Math.round(opacity()*100)]]){
+            const el=$('#'+id);el.style.setProperty('--v',v);el.setAttribute('aria-valuenow',n);
+        }
+        $('#percent').textContent=Math.round(opacity()*100)+'%';
         $('#pixels').textContent=px()+' px';
         $('#dot').style.cssText=`--px:${px()}px;color:${mode===3?'var(--sub)':cfg.color}`;
         $('#brushList').innerHTML=ico('pen',16)+(mode>5?presets[mode].name:'笔刷');
@@ -46,14 +55,14 @@ export function initDraw(){
         if(k<=0)return;
         c.style.width=k*c.width+'px';c.style.height=k*c.height+'px';position();
     }).observe(stage);
-    onPage.draw=async()=>{
+    onPage.draw=async(arg)=>{
         cfg=brush();cfg.opacity||={};
         ready=false;pts.clear();gesture=stroke=null;cancelAnimationFrame(frame);frame=0;
         z=1;tx=ty=angle=0;picking=false;
-        await stack.load(...sizeOf());
+        region.reset();await projects.load(arg?.project);
         const scale=Math.min((stage.clientWidth-16)/c.width,(stage.clientHeight-8)/c.height);
         c.style.width=c.width*scale+'px';c.style.height=c.height*scale+'px';position();ready=true;
-        $('#dwPos').value=G().pos;
+
         $('#phrases').innerHTML=(A().snips||[]).map((s,i)=>`<button data-snip="${i}">${esc(s.n)}</button>`).join('')+'<button id="addPhrase">＋ 快捷词</button>';
         paintTools();
     };
@@ -66,18 +75,42 @@ export function initDraw(){
     };
     $('#follow').oninput=e=>$('#followVal').textContent=(e.target.value/100).toFixed(2);
     async function apply(run){
-        if(!ready)return;const im=await db.putImage(c.toDataURL());stack.persist();
+        if(!ready)return;region.reset();const im=await db.putImage(c.toDataURL());await projects.checkpoint();
         if(!await placeRef(im.path,true,+$('#follow').value/100))return;
         if(G().pos!==$('#dwPos').value)setPos($('#dwPos').value);
         back();if(run)generate();
     }
     $('#dwUse').onclick=()=>apply(false).catch(e=>toast(errText(e)));
     $('#dwGo').onclick=()=>apply(true).catch(e=>toast(errText(e)));
-    $('#dwSize').oninput=e=>{cfg.sizes[mode]=Math.round(1+119*(e.target.value/100)**2);paintTools();};
+    for(const id of ['dwSize','dwAlpha']){
+        const el=$('#'+id),size=id==='dwSize';let y,v;
+        function adjust(t){
+            v=clamp(t);
+            if(size)cfg.sizes[mode]=Math.round(1+119*v*v);
+            else cfg.opacity[mode]=Math.max(.01,Math.round(v*100)/100);
+            paintTools();$('#adjust').hidden=false;$('#dot').hidden=!size;
+        }
+        el.onpointerdown=e=>{
+            if(!ready)return;
+            el.setPointerCapture(e.pointerId);y=e.clientY;
+            const r=el.getBoundingClientRect();adjust((r.bottom-y-15)/(r.height-30));
+        };
+        el.onpointermove=e=>{
+            if(!el.hasPointerCapture(e.pointerId))return;
+            const fine=Math.max(1,(e.clientX-el.getBoundingClientRect().right)/20);
+            adjust(v+(y-e.clientY)/((el.clientHeight-30)*fine));y=e.clientY;
+        };
+        el.onlostpointercapture=()=>$('#adjust').hidden=true;
+        el.onkeydown=e=>{
+            if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+            e.preventDefault();adjust(+el.style.getPropertyValue('--v')+(e.key==='ArrowUp' ? .01:-.01));
+        };
+        el.onblur=()=>$('#adjust').hidden=true;
+    }
     $('#sizes').onclick=e=>{if(e.target.dataset.px){cfg.sizes[mode]=+e.target.dataset.px;paintTools();}};
     $('#tools').onclick=e=>{
         const i=e.target.closest('button')?.dataset.tool;if(i==null)return;
-        if(+i===5)return colors(c,cfg,paintTools,()=>{picking=true;toast('点画面吸色');});
+        if(+i===5)return colors(c,cfg,paintTools,stack,()=>{picking=true;toast('点画面吸色');});
         mode=+i;paintTools();
     };
     function brushPanel(){
@@ -123,11 +156,33 @@ export function initDraw(){
         paintStroke(stack.ctx(),stroke.points,presets[mode],stroke.width,cfg.color,opacity(),cfg.smooth??.38,stroke.pen,last);
         stack.compose();
     }
+    let hold,probe;
+    const loupe=document.createElement('output');loupe.id='loupe';loupe.hidden=true;stage.append(loupe);
+    function sampleAt(e){
+        const [a,b]=point(e);
+        if(a<0||b<0||a>=c.width||b>=c.height)return;
+        const col=hex(x.getImageData(a,b,1,1).data),r=stage.getBoundingClientRect();
+        loupe.hidden=false;loupe.textContent=col;loupe.style.setProperty('--picked',col);
+        loupe.style.left=Math.min(r.width-126,Math.max(4,e.clientX-r.left-60))+'px';
+        loupe.style.top=Math.max(4,e.clientY-r.top-78)+'px';cfg.color=col;
+    }
+    function release(){
+        clearTimeout(hold);
+        if(probe){cfg.recent=[cfg.color,...cfg.recent.filter(t=>t!==cfg.color)].slice(0,8);
+            let set=cfg.palettes.find(t=>t.picked);
+            if(!set){set={name:'吸色',colors:[],picked:true};cfg.palettes.unshift(set);}
+            set.colors=[cfg.color,...set.colors.filter(t=>t!==cfg.color)].slice(0,12);
+            paintTools();save();}
+        probe=null;loupe.hidden=true;
+    }
+    $('#draw').addEventListener('leaving',release);
     stage.oncontextmenu=e=>e.preventDefault();
     stage.onpointerdown=e=>{
         if(!ready||e.target.closest('button'))return;
+        if(region.down(e))return;
         stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);
         if(pts.size===2){
+            release();
             if(stroke){cancelAnimationFrame(frame);frame=0;stack.cancel();stroke=null;}
             gesture={...pair(),z,tx,ty,angle};return;
         }
@@ -136,11 +191,20 @@ export function initDraw(){
         if(picking){pts.delete(e.pointerId);cfg.color=hex(x.getImageData(a,b,1,1).data);picking=false;paintTools();return;}
         if(!stack.current().visible||!stack.current().alpha){pts.delete(e.pointerId);return toast('请先显示当前图层');}
         const width=px()*c.width/c.clientWidth/z;
+        hold=setTimeout(()=>{
+            if(pts.size!==1||!pts.has(e.pointerId))return;
+            if(stroke){cancelAnimationFrame(frame);frame=0;stack.cancel();stroke=null;}
+            probe=e.pointerId;sampleAt(e);
+        },420);
         if(mode===4)return;
         stack.begin();stroke={points:[point(e)],width,pen:e.pointerType==='pen'};redraw();
     };
     stage.onpointermove=e=>{
-        if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e);
+        if(region.move(e))return;
+        if(!pts.has(e.pointerId))return;
+        if(probe===e.pointerId){sampleAt(e);return;}
+        const first=pts.get(e.pointerId);
+        if(pts.size>1||Math.hypot(first.clientX-e.clientX,first.clientY-e.clientY)>6){clearTimeout(hold);pts.set(e.pointerId,e);}
         if(pts.size===2&&gesture){
             const p=pair(),g=gesture;
             z=Math.max(.25,Math.min(16,g.z*p.d/g.d));
@@ -156,7 +220,10 @@ export function initDraw(){
         }
     };
     stage.onpointerup=stage.onpointercancel=async e=>{
+        if(region.up(e))return;
         if(!pts.delete(e.pointerId))return;
+        clearTimeout(hold);
+        if(probe===e.pointerId){release();return;}
         if(gesture){if(!pts.size)gesture=null;return;}
         if(stroke){
             cancelAnimationFrame(frame);frame=0;
@@ -185,35 +252,67 @@ export function initDraw(){
     };
 }
 
-function colors(canvas,cfg,refresh,drop){
+function colors(canvas,cfg,refresh,stack,drop){
     const root=$('#editor');
     root.innerHTML=`<div class="rowc gap8"><i id="sample"></i><div class="flex1"><b>选颜色</b><input id="hex" maxlength="7"></div><button id="drop">${ico('pen',16)} 吸色</button></div>
-    <canvas width="480" height="480" id="wheel"></canvas>
+    <div id="colorFields"><canvas width="600" height="276" id="wheel"></canvas><div id="tones"></div></div>
+    <div id="hsv">${['H','S','V'].map((t,i)=>`<label>${t}<input type="range" id="hsv${i}" max="${i?100:359}"><output></output></label>`).join('')}</div>
     <h3>最近</h3><div id="recent"></div>
-    <h3>色卡<label>${ico('img',16)} 导入<input hidden type="file" id="paletteFile" accept=".json,.txt,.gpl,image/*"></label></h3><div id="palettes"></div>
-    <h3>AI 配色<button id="analyze">${ico('refresh',16)} 重看</button></h3><div id="suggest"></div>`;
+    <h3>图片色卡<button id="canvasPalette">提取画面</button><label>${ico('img',16)} 导入<input hidden type="file" id="paletteFile" accept=".json,.txt,.gpl,image/*"></label></h3><div id="palettes"></div>
+    <label id="layerMix">叠色<input type="range" min="1" max="100" value="30"><output>30%</output></label>
+    <div class="rowc gap8" id="schemeActions"><button class="sbtn" id="layerScheme">套用当前层</button><button class="sbtn" id="useScheme">用于生图</button></div><h3>AI 配色<button id="analyze">${ico('refresh',16)} 重看</button></h3><div id="suggest"></div>`;
     openSheet('editor');
     const wheel=$('#wheel'),ctx=wheel.getContext('2d'), field=$('#hex');
     let h=0,s=0,v=1,drag;
     const swatches=arr=>arr.filter(valid).map(col=>`<button data-col="${col}" style="background:${col}" aria-label="${col}"></button>`).join('');
+    let active=cfg.palettes[0];
     function palettes(){
         $('#recent').innerHTML=swatches(cfg.recent.length?cfg.recent:[cfg.color]);
-        $('#palettes').innerHTML=[{name:'基本',colors:basic},...cfg.palettes].map(p=>`<div>${swatches(p.colors)}<small>${esc(p.name)}</small></div>`).join('');
+        $('#palettes').innerHTML=[...cfg.palettes,{name:'基本',colors:basic}].map((p,i)=>`<div data-index=\"${i}\">${swatches(p.colors)}<small>${esc(p.name)}</small></div>`).join('');
     }
     palettes();
+    const mix=$('#layerMix input');
+    mix.oninput=()=>mix.nextElementSibling.value=mix.value+'%';
+    const enabled=()=>active&&G().palette?.colors.join()===active.colors.join();
+    function showActive(){
+        $('#useScheme').textContent=enabled()?'✓ 生图已开':'用于生图';
+        for(const el of document.querySelectorAll('#palettes [data-index]')){
+            el.classList.toggle('chosen',active&&(cfg.palettes[el.dataset.index]||{colors:basic}).colors.join()===active.colors.join());
+        }
+    }
+    showActive();
+    $('#canvasPalette').onclick=()=>{active=keepPalette('画面',extract(canvas));palettes();showActive();};
+    $('#useScheme').onclick=()=>{
+        if(!active)return toast('先选一组色卡');
+        if(enabled()){G().palette=null;save();renderGen();toast('已关闭生图配色');}
+        else{keepPalette(active.name,active.colors,true);toast('生图配色已启用');}
+        showActive();
+    };
+    $('#layerScheme').onclick=()=>{
+        if(!active)return toast('先选一组色卡');
+        if(!stack.current().visible||!stack.current().alpha)return toast('请先显示当前图层');
+        const x=stack.ctx(),im=x.getImageData(0,0,canvas.width,canvas.height);
+        tone(im.data,{colors:active.colors,amount:+mix.value});
+        stack.begin();stack.ctx().putImageData(im,0,0);stack.commit();closeSheet();
+    };
     function paint(){
+        [h,s*100,v*100].forEach((n,i)=>{
+            const b=$('#hsv'+i);
+            b.value=Math.round(n);b.nextElementSibling.value=b.value;
+            b.style.setProperty('--hue',hex(hsv(h,1,1)));
+            b.style.setProperty('--sv',hex(hsv(h,s,1)));
+            b.style.setProperty('--end',hex(hsv(h,1,v)));
+            b.style.setProperty('--start',hex(hsv(h,0,v)));
+            b.oninput=()=>{if(!i)h=+b.value;else if(i===1)s=b.value/100;else v=b.value/100;paint();};
+        });
         cfg.color=field.value=hex(hsv(h,s,v));$('#sample').style.background=cfg.color;refresh();
-        ctx.clearRect(0,0,480,480);
-        for(let i=0;i<720;i++){
-            ctx.beginPath();ctx.strokeStyle=hex(hsv(i/2,1,1));ctx.lineWidth=44;
-            ctx.arc(240,240,210,i*Math.PI/360,(i+2)*Math.PI/360);ctx.stroke();
-        }
-        const img=ctx.createImageData(240,240);
-        for(let i=0;i<240;i++)for(let j=0;j<240;j++)img.data.set([...hsv(h,i/239,1-j/239),255],(j*240+i)*4);
-        ctx.putImageData(img,120,120);
-        for(const [a,b] of [[240+210*Math.cos(h*Math.PI/180),240+210*Math.sin(h*Math.PI/180)],[120+s*239,120+(1-v)*239]]){
-            ctx.beginPath();ctx.arc(a,b,17,0,Math.PI*2);ctx.strokeStyle='#555';ctx.lineWidth=6;ctx.stroke();ctx.strokeStyle='white';ctx.lineWidth=4;ctx.stroke();
-        }
+        ctx.fillStyle=hex(hsv(h,1,1));ctx.fillRect(0,0,600,276);
+        const white=ctx.createLinearGradient(0,0,600,0);white.addColorStop(0,'white');white.addColorStop(1,'transparent');
+        ctx.fillStyle=white;ctx.fillRect(0,0,600,276);
+        const black=ctx.createLinearGradient(0,0,0,276);black.addColorStop(0,'transparent');black.addColorStop(1,'black');
+        ctx.fillStyle=black;ctx.fillRect(0,0,600,276);
+        ctx.beginPath();ctx.arc(s*600,(1-v)*276,16,0,Math.PI*2);ctx.strokeStyle='#444';ctx.lineWidth=7;ctx.stroke();ctx.strokeStyle='white';ctx.lineWidth=4;ctx.stroke();
+        $('#tones').innerHTML=swatches([.98,.78,.58,.38,.18].map(n=>hex(hsv(h,s,n))));
     }
     function select(color){
         if(!valid(color))return toast('请输入六位十六进制颜色');
@@ -225,31 +324,21 @@ function colors(canvas,cfg,refresh,drop){
     select(cfg.color);
     field.onchange=()=>select('#'+field.value.replace(/^#/,''));
     function adjust(e){
-        const a=e.offsetX*480/wheel.clientWidth-240,b=e.offsetY*480/wheel.clientHeight-240;
-        if(!drag)drag=Math.hypot(a,b)>176?'h':'sv';
-        if(drag==='h')h=(360+Math.atan2(b,a)*180/Math.PI)%360;
-        else{s=clamp((a+120)/240);v=clamp((120-b)/240);}
+        const r=wheel.getBoundingClientRect();drag=true;
+        s=clamp((e.clientX-r.left)/r.width);v=1-clamp((e.clientY-r.top)/r.height);
         paint();
     }
     wheel.onpointerdown=e=>{wheel.setPointerCapture(e.pointerId);adjust(e);};
     wheel.onpointermove=e=>{if(drag)adjust(e);};
     wheel.onpointerup=wheel.onpointercancel=()=>drag=null;
     $('#drop').onclick=()=>{closeSheet();drop();};
-    for(const box of [$('#recent'),$('#palettes'),$('#suggest')])box.onclick=e=>{const col=e.target.closest('[data-col]')?.dataset.col;if(col)select(col);};
+    for(const box of [$('#recent'),$('#palettes'),$('#suggest'),$('#tones')])box.onclick=e=>{
+        const item=e.target.closest('[data-index]');if(item){active=cfg.palettes[item.dataset.index]||{name:'基本',colors:basic};showActive();}
+        const col=e.target.closest('[data-col]')?.dataset.col;if(col)select(col);};
     $('#paletteFile').onchange=async e=>{
         const file=e.target.files[0];if(!file)return;
         try{
-            let colors=[];
-            if(file.type.startsWith('image/')){
-                const im=await createImageBitmap(file),c=document.createElement('canvas');c.width=6;c.height=2;
-                const x=c.getContext('2d');x.drawImage(im,0,0,6,2);im.close();
-                for(let i=0;i<12;i++)colors.push(hex(x.getImageData(i%6,Math.floor(i/6),1,1).data));
-            }else{
-                const text=await file.text();colors=text.match(/#[a-f0-9]{6}\b/gi)||[];
-                if(!colors.length)for(const m of text.matchAll(/^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})/gm))colors.push(hex(m.slice(1).map(Number)));
-            }
-            colors=[...new Set(colors.filter(valid))];if(!colors.length)return toast('没读到颜色');
-            cfg.palettes.unshift({name:file.name,colors});save();palettes();
+            active=await importColors(file);palettes();showActive();toast('已提取色卡，并用于生图');e.target.value='';
         }catch(e){toast(errText(e));}
     };
     $('#analyze').onclick=async e=>{

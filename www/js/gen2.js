@@ -1,3 +1,5 @@
+import {palettePrompt,importColors} from './palette.js';
+import {fitClothes} from './fitting.js';
 // 生图页小改：当场改画师串、看提示词、固定词面板（带各自的负面）、这次的负面、垫图（相册 / 自己画 / 历史 / 刚出的）、自己画、局部重绘（留每一版，写一句想改什么）
 import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, ask, pick, knob, M, db } from './ui.js';
 import { ico, row } from './kit.js';
@@ -54,7 +56,7 @@ function promptParts() {
     const fx = fixedOn().map(f => tr(f.t));
     const people = cs.length ? joinTags([peopleTags(cs), ...(cs.length === 1 ? [charPrompt(cs[0]).replace(/^1(?:girl|boy|other)(?:,\s*|$)/,'')] : [])]) : '';
     const combo = G().comboOn ? GC().filter(x => x.it).map(x => x.it[1]).join(', ') : '';
-    const P = [['s1', '画师串', artist], ['s2', '角色', people], ['', '画什么', pos], ['s3', '固定提示词', fx], ['s4', '随机 tag 组合', combo], ['s5', '质量词', String(s.AQT_novelai) !== '' ? q.aqt : '']];
+    const P = [['s1', '画师串', artist], ['s4','配色',palettePrompt(g.palette)], ['s2', '角色', people], ['', '画什么', pos], ['s3', '固定提示词', fx], ['s4', '随机 tag 组合', combo], ['s5', '质量词', String(s.AQT_novelai) !== '' ? q.aqt : '']];
     const Nn = [['s5', '负面预设', q.ucp], ['s1', '这串的负面', aneg], ['s3', '固定负面', fixedOn().map(f => f.neg).filter(Boolean).join(', ')], ['s6', '这次的负面', g.neg || ''], ['s2', '角色的负面', cs.map(c => c.negative).filter(Boolean).join(', ')]];
     return { P, Nn, multi: cs.length > 1 ? cs.map(c => c.name + '：' + charPrompt(c)) : [] };
 }
@@ -124,10 +126,11 @@ const cpt = (c, e) => { const r = c.getBoundingClientRect(); return { x: (e.clie
 // ═════ 局部重绘 ═════
 let ip = null;
 function ipLoad(i) {
-    ip.cur = i; const v = ip.vers[i];
+    ip.cur = i; const session=ip,v = ip.vers[i];ip.loading=true;
     $$('#ipVers button').forEach((b, k) => b.classList.toggle('on', k === i));
     db.imageDataUrl(v.path).then(src => {
         const im = new Image(); im.onload = () => {
+            if(ip!==session||ip.cur!==i)return;ip.loading=false;
             const W = Math.round(im.naturalWidth / 64) * 64 || 64, H = Math.round(im.naturalHeight / 64) * 64 || 64;
             const ic = $('#ipImg'), mc = $('#ipMask');
             for (const c of [ic, mc]) { c.width = W; c.height = H; }
@@ -274,7 +277,7 @@ export function initGen2() {
         if (k === 'last') { const p = heroNow(); if (!p) { toast('还没有出过图'); return; } placeRef(p); closeSheet(); }
         if (k === 'x') { A().ref = null; save(); renderGen(); drawRefQ(); }
     });
-    $('#refQ').addEventListener('change', async e => { if (!e.target.matches('#rqFile')) return; const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); placeRef(im.path); closeSheet(); } catch (er) { toast(errText(er)); } });
+    $('#refQ').addEventListener('change', async e => { if (!e.target.matches('#rqFile')) return; const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); await importColors(f,false).catch(()=>{});placeRef(im.path); closeSheet(); } catch (er) { toast(errText(er)); } });
     $('#shpSeg').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; const o = b.dataset.v, g = G();
         if (orientOf(g.size) === o) { push0Params(); return; }
         const [w, h] = sizeOf(); let k = null;
@@ -296,7 +299,7 @@ export function initGen2() {
     };
     $('#ipVers').onclick = e => { const b = e.target.closest('[data-v]'); if (b && ip && !ip.busy) ipLoad(+b.dataset.v); };
     const mc = $('#ipMask');
-    mc.addEventListener('pointerdown', e => { if (!ip?.data) return; ip.drawing = true; mc.setPointerCapture(e.pointerId); ip.hist.push(ip.data.getContext('2d').getImageData(0, 0, ip.data.width, ip.data.height)); if (ip.hist.length > 30) ip.hist.shift(); ip.last = cpt(mc, e); ipStroke(ip.last, ip.last); });
+    mc.addEventListener('pointerdown', e => { if (!ip?.data||ip.busy) return; ip.drawing = true; mc.setPointerCapture(e.pointerId); ip.hist.push(ip.data.getContext('2d').getImageData(0, 0, ip.data.width, ip.data.height)); if (ip.hist.length > 30) ip.hist.shift(); ip.last = cpt(mc, e); ipStroke(ip.last, ip.last); });
     mc.addEventListener('pointermove', e => { if (!ip?.drawing) return; const p = cpt(mc, e); ipStroke(ip.last, p); ip.last = p; });
     for (const t of ['pointerup', 'pointercancel']) mc.addEventListener(t, () => { if (ip) ip.drawing = false; });
     $('#ipUndo').onclick = () => { const s = ip?.hist.pop(); if (s) { ip.data.getContext('2d').putImageData(s, 0, 0); redrawMask(); } };
@@ -305,6 +308,15 @@ export function initGen2() {
     knob($('#ipSize'), 8, 160, 40, v => { if (ip) ip.size = v; });
     $('#ipStr').onclick = async () => { if (!ip) return; const v = await pick('改多少', [{ v: 0.4, t: '改一点点（修细节）', ic: 'sliders' }, { v: 0.7, t: '正常', ic: 'sliders' }, { v: 0.9, t: '大改', ic: 'sliders' }], ip.str); if (v) { ip.str = v; $('#ipStr').lastChild.textContent = { 0.4: '改一点', 0.7: '改多少', 0.9: '大改' }[v]; } };
     $('#ipGo').onclick = ipGo;
+    $('#tryOn').onclick=()=>{
+        if(!ip?.data||ip.loading)return;
+        if(ip.busy){ip.cancel=true;return toast('当前一张完成后停止');}
+        const session=ip;
+        fitClothes(session,alignMask(ip.data),()=>{
+            if(session!==ip)return;
+            drawVers();if(!ip.busy)ipLoad(ip.vers.length-1);
+        });
+    };
     window.addEventListener('resize', () => { if ($('#inpaint').classList.contains('on')) { fitCanvas($('#ipImg'), $('#ipStage')); fitCanvas($('#ipMask'), $('#ipStage')); } });
 }
 export function renderStrLine() {

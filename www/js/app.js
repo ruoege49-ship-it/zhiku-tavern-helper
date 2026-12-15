@@ -1,3 +1,4 @@
+import {palettePrompt,grade,initPalette,strip,importColors} from './palette.js';
 import {worn} from './wardrobe.js';
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
 import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, pick, saveToAlbum, saveFile, M, db } from './ui.js';
@@ -18,7 +19,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.14';
+export const VERSION = '0.2.15';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -49,7 +50,7 @@ async function boot() {
     db.setTavernBase(a.tavernUrl);
     AI.configureAi({ getData: D, save });
     N.configureNai({ getSettings: naiCfg, onNotice: m => { toast(m); addLog({ kind: 'nai', title: m, ok: true, detail: '' }); }, getComic: () => D().options });
-    initNav(); initControls(); initVibes(); await initLog(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initExtra(); initGen2(); initCharacters(); initComic(); initShare(); await initQueue();
+    initNav(); initControls(); initVibes(); initPalette(); await initLog(); initGen(); initParams(); initCast(); initFixed(); initLib(); initSettings(); initExtra(); initGen2(); initCharacters(); initComic(); initShare(); await initQueue();
     renderGen(); showHero();
 
     if (!raw || migrated) save({ flush: true });
@@ -79,7 +80,7 @@ const G = () => A().gen;
 export const sizeOf = (g = G()) => { if (g.size === '自定') return [Math.max(64, Math.round((+g.cw || 1024) / 64) * 64), Math.max(64, Math.round((+g.ch || 1536) / 64) * 64)]; return SIZES[sizeKey(g.size)] || SIZES['832x1216']; };
 export const SIZE_OF = SIZES;
 const fixedOn = () => { const sc = A().scene; return sc?.on && String(sc.t || '').trim() ? [sc] : []; };
-const castList = (keys = A().cast) => keys.map(k => D().characters?.[k]).filter(Boolean);
+const castList = (keys = A().cast) => keys.map(k => A().projectCast?.[k]||D().characters?.[k]).filter(Boolean);
 export function currentModel(snap=G()) {
     const ref=snap===G()?D().active:snap.active;
     const bound=ref && M.resolveTicket(D(),ref)?.item?.model;
@@ -100,6 +101,7 @@ export function renderGen() {
     const t = d.active && M.resolveTicket(d, d.active);
     $('#modelBtn').innerHTML=esc(modelShort(currentModel()).replace('Anime ','')) + '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>';
     vibeButton();
+    $('#genPalette').innerHTML=g.palette?`<span class="spectrum">${strip(g.palette.colors)}</span>`:ico('palette',20);
     if(!heroPath) $('#hero').style.aspectRatio=sizeOf().join('/');
     $('#artCount').textContent = t ? (t.type === 'group' ? `${t.item.members.length} 位` : '单个画师') : '';
     const cov = d.active && M.ticketCover(d, d.active), sw = $('#artSw');
@@ -207,6 +209,7 @@ export async function saveAsExample(path, item, { pickOther = false } = {}) {
 }
 async function viewerAct(a, path, item) {
     try {
+        if(a==='project'){back();push('draw',{project:item.projectId});return;}
         if (a === 'inpaint') { push('inpaint', { path }); return; }
         if (a === 'i2i' && await placeRef(path)) { back(); tab('gen'); }
         if (a === 'save') { await saveAsExample(path, item); return; }
@@ -233,7 +236,7 @@ function dropRepeats(text, ...before) {
 }
 const tagText = arr => (Array.isArray(arr) ? arr : []).map(x => typeof x === 'string' ? x : x?.en).filter(Boolean).join(', ');
 const GENDER_WORD = /^(?:1?(?:boy|girl|other)s?|futanari|intersex|cuntboy|androgynous|featureless crotch)$/i;
-export function genderOf(c) { const choice=genderChoice(c); if(choice)return choice.count; const t = (c.appearance || []).map(x => String(x.en || x).toLowerCase()).find(x => /^1?(boy|girl|other)$/.test(x)); return t ? t.replace(/^1/, '') : (['boy','other'].includes(c.gender)?c.gender:'girl'); }
+export function genderOf(c) { if(c.projectCount)return c.projectCount; const choice=genderChoice(c); if(choice)return choice.count; const t = (c.appearance || []).map(x => String(x.en || x).toLowerCase()).find(x => /^1?(boy|girl|other)$/.test(x)); return t ? t.replace(/^1/, '') : (['boy','other'].includes(c.gender)?c.gender:'girl'); }
 function lookTags(c) {
     const skip=genderChoice(c)?GENDER_WORD:/^1?(?:boy|girl|other)s?$/i;
     const tag = String(c?.canonTag || '').trim();
@@ -242,6 +245,7 @@ function lookTags(c) {
     return [tag, rest].filter(Boolean).join(', ');
 }
 export function charPrompt(c) {
+    if(c.projectPrompt)return c.projectPrompt;
     const tags=[...worn(c,D().outfits||{}).values()].flatMap(o=>o.tags||[]);
     return joinTags([genderChoice(c)?.tags || genderOf(c), dropRepeats(lookTags(c),genderChoice(c)?.tags), dropRepeats(tagText(tags))]);
 }
@@ -273,7 +277,7 @@ async function fixedEnglish(f) { const t = expandWild(f.t); if (!AI.hasChinese(t
 /** 生图页现在的设置拍一份（批量用：排队时就定下来，中途改生图页不影响） */
 export function snapshot() {
     const g = G();
-    return { model:g.model, vibes:selected().map(v=>v.id), active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
+    return { palette:structuredClone(g.palette),projectId:A().projectId,model:g.model, vibes:selected().map(v=>v.id), active: D().active, cast: [...A().cast], scene: fixedOn()[0] ? { t: A().scene.t, neg: A().scene.neg || '', n: A().scene.n || '' } : null, pos: g.pos, neg: g.neg || '', combo: g.comboOn ? (g.combo || []).filter(x => x.it).map(x => x.it[1]) : [], size: g.size, cw: g.cw, ch: g.ch, steps: g.steps, free: g.free, useRef: A().useRef, ref: A().ref ? { ...A().ref } : null };
 }
 /** 拼出要发给 NovelAI 的提示词。snap 不给就用生图页现在的 */
 export async function composeNow(snap = snapshot(), { posText, charExtra = {}, scene } = {}) {
@@ -282,7 +286,7 @@ export async function composeNow(snap = snapshot(), { posText, charExtra = {}, s
     const artist = snap.artistText ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketString(d, snap.active) : '');
     const aneg = snap.artistNeg ?? (snap.active && M.resolveTicket(d, snap.active) ? M.ticketNeg(d, snap.active) : '');
     const cs = castList(snap.cast);
-    const pos = await toEnglish(expandWild(String(posText ?? snap.pos).trim()),s.novelaimode);
+    const pos = joinTags([await toEnglish(expandWild(String(posText ?? snap.pos).trim()),s.novelaimode),palettePrompt(snap.palette)]);
     const fixed = sc?.t ? [await sceneEnglish(sc,s.novelaimode)] : [];
     const q = qualityPresets({ ...s, UCP_novelai: N.ucpValue(s) });
     if (String(s.UCP_novelai) === 'custom') q.ucp = String(s.UCP_custom || '').trim();
@@ -330,11 +334,15 @@ export async function genOne(snap, { posText, charExtra, scene, seed, from = '�
     const model=currentModel(snap);
     p.refs=await vibeRefs(snap,model,p.director,signal);
     const r = await N.withModel(model, () => withCfg(cfg, () => N.generate({ ...p, width: w, height: h, i2i, seed, signal })));
-    return storeResult(r, from, snap.active);
+    if(snap.palette){
+        r.sent.palette=snap.palette;
+        try{r.image=await grade(r.image,snap.palette);}catch{toast('叠色未成功，保留生成结果');}
+    }
+    return storeResult(r, from, snap.active,snap.projectId||null);
 }
-export async function storeResult(r, from, ref = null) {
+export async function storeResult(r, from, ref = null,projectId=A().projectId) {
     const im = await db.putImage(r.image);
-    const item = { id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from, ref: ref ? { type: ref.type, id: ref.id } : null, at: Date.now() };
+    const item = { id: M.uid('h'), projectId, url: im.path, thumb: im.path, w: im.w, h: im.h, sent: r.sent, from, ref: ref ? { type: ref.type, id: ref.id } : null, at: Date.now() };
     D().history.unshift(item); save(); if(D().history.length===+A().hisCap)toast('历史已达到提醒张数，可手动整理');
     return item;
 }
@@ -352,6 +360,10 @@ export async function generate({ raw } = {}) {
         if (raw) {
             const w = raw.params?.width || sizeOf()[0], h = raw.params?.height || sizeOf()[1];
             const r = await N.withModel(currentModel(),()=>N.generate({ positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal }));
+            if(raw.palette){
+                r.sent.palette=raw.palette;
+                try{r.image=await grade(r.image,raw.palette);}catch{toast('叠色未成功，保留生成结果');}
+            }
             item = await storeResult(r, '生图');
         } else item = await genOne(snapshot(), { signal: ctl.signal });
         showHero(item.url);
@@ -435,7 +447,7 @@ function initRef() {
         const r = A().ref; $('#refPrev').hidden = !r; $('#refClear').hidden = !r; $('#refFind').hidden = !r;
         if (r) { $('#refImg').src = (await db.thumbUrl(r.path)).url; const v = Math.round((r.strength ?? 0.6) * 100); refSet(v, true); $('#refN').textContent = v; }
     };
-    $('#refFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); await placeRef(im.path); closeSheet(); } catch (er) { toast(errText(er)); } };
+    $('#refFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await db.putImage(f); await placeRef(im.path); await importColors(f,false).catch(()=>{}); closeSheet(); } catch (er) { toast(errText(er)); } };
     $('#refClear').onclick = () => { A().ref = null; save(); renderGen(); closeSheet(); };
     $('#refFind').onclick = () => { const p = A().ref?.path; closeSheet(); if (p) push('findArt', { path: p }); };
 }

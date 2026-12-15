@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <title>智库</title>
-<link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="css/update.css">
+<link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="css/update.css"><link rel="stylesheet" href="css/studio.css">
 </head>
 <body>
 <div id="phone">
@@ -23,7 +23,7 @@
     <button class="hero" id="hero" aria-label="刚出的图"><img id="heroImg" alt=""><span id="heroEmpty" class="hero-empty"></span><span id="heroMore" class="hero-more" hidden></span><span id="heroSave" class="hero-save" role="button" tabindex="0" aria-label="存成例图" hidden></span></button>
     <div class="card pc">
       <div class="strline" id="strLine"><span class="mono2" id="strTxt"></span><button class="act" id="strEdit" data-ic="edit">改</button></div>
-      <div class="pcbar"><button class="ib sm" id="posUndo" aria-label="撤销" data-ic="undo" data-is="20"></button><button class="ib sm" id="posRedo" aria-label="重做" data-ic="redo" data-is="20"></button><button class="ib sm" id="posBig" aria-label="展开编辑和常用片段" data-ic="expand" data-is="20"></button><button class="ib sm" id="promptBtn" aria-label="看提示词" data-ic="eye"></button><button class="ib sm" data-page="draw" id="openDraw" aria-label="画板" data-ic="pen" data-is="20"></button><button class="act" id="toTags" aria-label="写成标签" data-ic="wand" style="margin-left:auto">标签</button></div>
+      <div class="pcbar"><button class="ib sm" id="posUndo" aria-label="撤销" data-ic="undo" data-is="20"></button><button class="ib sm" id="posRedo" aria-label="重做" data-ic="redo" data-is="20"></button><button class="ib sm" id="posBig" aria-label="展开编辑和常用片段" data-ic="expand" data-is="20"></button><button class="ib sm" id="promptBtn" aria-label="看提示词" data-ic="eye"></button><button class="ib sm" id="genPalette" aria-label="生图配色"></button><button class="ib sm" data-page="draw" id="openDraw" aria-label="画板" data-ic="pen" data-is="20"></button><button class="act" id="toTags" aria-label="写成标签" data-ic="wand" style="margin-left:auto">标签</button></div>
       <textarea id="pos" class="line" rows="3" placeholder="画什么，中文英文都行"></textarea>
       <div class="ents ents4">
         <button class="ent" data-sheet="cast"><span class="ei" data-ic="user"></span><span class="et" id="entCast"></span></button>
@@ -231,11 +231,16 @@
 </section>
 
 <section class="page" id="draw" aria-label="自己画">
-  <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><b class="ttl">画板</b><button class="ib" id="dwUndo" aria-label="撤销" data-ic="undo"></button><button class="ib" id="dwRedo" aria-label="重做" data-ic="redo"></button><button class="ib" id="dwClear" aria-label="清空" data-ic="trash"></button><button class="pbtn sm" id="dwUse" data-ic="check">使用</button></div>
-  <div class="dwstage" id="dwStage"><canvas id="dwCanvas"></canvas><button id="zoom" aria-label="复位画布"></button><div id="stageOps"><button id="dwLayers" aria-label="图层" data-ic="layers"></button><button id="dwExport" aria-label="导出" data-ic="download"></button></div></div>
-  <div id="brush"><div class="rowc gap8"><i id="dot"></i><input type="range" min="0" max="100" step=".01" id="dwSize"><output id="pixels"></output></div>
-  <div id="sizes"><button id="brushList" data-ic="pen">笔刷</button><button data-px="4">细 4</button><button data-px="12">中 12</button><button data-px="32">粗 32</button></div>
-  <div id="tools"></div>
+  <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><button id="projects" class="ttl" data-ic="layers">作品</button><button class="ib" id="dwUndo" aria-label="撤销" data-ic="undo"></button><button class="ib" id="dwRedo" aria-label="重做" data-ic="redo"></button><button class="ib" id="dwClear" aria-label="清空" data-ic="trash"></button><button class="pbtn sm" id="dwUse" data-ic="check">使用</button></div>
+  <div id="workspace">
+  <aside id="rail"><div id="tools"></div>
+  <div class="rails"><div class="rail" id="dwSize" role="slider" aria-label="笔宽" aria-valuemin="1" aria-valuemax="120" tabindex="0"><b></b><i>S</i></div>
+  <div class="rail" id="dwAlpha" role="slider" aria-label="不透明度" aria-valuemin="1" aria-valuemax="100" tabindex="0"><b></b><i>O</i></div></div></aside>
+  <div class="dwstage" id="dwStage"><canvas id="dwCanvas"></canvas><button id="zoom" aria-label="复位画布"></button><div id="stageOps"><button id="dwLayers" aria-label="图层" data-ic="layers"></button><button id="dwExport" aria-label="导出" data-ic="download"></button></div>
+  <div id="adjust" hidden><i id="dot"></i><output id="pixels"></output><output id="percent"></output></div>
+  <div id="editBar" hidden></div></div></div>
+  <div id="brush">
+  <div id="sizes"><button id="localEdit" data-ic="scissors">局部</button><button id="brushList" data-ic="pen">笔刷</button><button data-px="4">细 4</button><button data-px="12">中 12</button><button data-px="32">粗 32</button></div>
   <details id="mini"><summary>描述 / 快捷词 / 强度 <span id="followVal">0.55</span></summary><textarea id="dwPos" rows="2" placeholder="画什么"></textarea><div id="phrases"></div><label>跟草图<input id="follow" type="range" min="1" max="99" value="55"></label><button class="pbtn" id="dwGo" data-ic="star">生成</button></details></div>
 </section>
 
@@ -245,7 +250,7 @@
   <div class="ipstage" id="ipStage"><canvas id="ipImg"></canvas><canvas id="ipMask"></canvas></div>
   <div class="rowc gap8 mx16 mt8"><div class="seg2 flat" id="ipMode" style="flex:0 0 160px"><button class="on" data-v="draw">涂</button><button data-v="erase">擦</button></div><div class="knob" id="ipSize" role="slider" tabindex="0" aria-label="笔刷" aria-valuemin="8" aria-valuemax="160"><i></i><b></b><span></span></div></div>
   <div class="mx16 mt8"><input class="line" id="ipText" placeholder="想改成什么，比如：手里拿一杯奶茶"></div>
-  <div class="gobar"><button class="sbtn" id="ipStr" data-ic="sliders">改多少</button><button class="prim flex1" id="ipGo" data-ic="wand">重画涂的地方</button></div>
+  <div class="gobar"><button class="sbtn" id="ipStr" data-ic="sliders">强度</button><button class="sbtn" id="tryOn" data-ic="user">换装</button><button class="prim flex1" id="ipGo" data-ic="wand">重画</button></div>
 </section>
 
 <section class="page" id="welcome" aria-label="开始用">
@@ -259,7 +264,7 @@
 
 <section class="page" id="shareItem" aria-label="共享详情"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="shareItemTitle"></h1><button class="tb pad danger" id="shareBlock" style="margin-left:auto">屏蔽作者</button></div><div class="scroll"><div class="share-images" id="shareImages"></div><div class="share-info" id="shareInfo"></div><div class="card share-body" id="shareBody"></div></div><div class="share-bottom"><button class="prim" id="shareCollect">收进画师库</button></div></section>
 <section class="page" id="sharePost" aria-label="上传到共享"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>上传到共享</h1></div><div class="scroll"><div class="form"><label>上传什么<select class="line" id="shareSource"></select></label><label>署名<input class="line" id="shareNick" placeholder="你的名字"></label><label>例图<input type="file" id="shareFiles" accept="image/*" multiple></label><label>说两句<textarea class="line" id="shareNote" rows="3"></textarea></label><label class="qf"><input type="checkbox" id="shareSpoiler"> 有剧透，先遮住</label><label class="qf"><input type="checkbox" id="sharePostNsfw"> 有 NSFW 例图</label></div></div><div class="share-bottom"><button class="prim" id="shareSend">上传</button></div></section>
-<section class="page" id="comicEdit" aria-label="漫画编辑"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="comicTitle"></h1><button class="tb pad" id="comicRename">改名</button><button class="tb pad" id="comicRead">翻看</button></div><div class="scroll comic-edit-scroll"><div class="seg" id="comicMode"><button class="on" data-mode="ai">AI 画</button><button data-mode="own">用自己的图排版</button></div><label class="comic-story">剧情<textarea class="line" id="comicStory" rows="5" placeholder="写这一话的剧情"></textarea></label><div class="rowb"><span>入画角色</span><button class="tb" id="comicCast">选择角色</button></div><button class="sbtn" id="comicStoryboard">写分镜</button><div id="comicPages"></div></div><div class="share-bottom"><button class="prim" id="comicDraw">画成漫画</button></div></section>
+<section class="page" id="comicEdit" aria-label="漫画编辑"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="comicTitle"></h1><button class="tb pad" id="comicRename">改名</button><button class="tb pad" id="comicRead">翻看</button></div><div class="scroll comic-edit-scroll"><div class="seg" id="comicMode"><button class="on" data-mode="ai">AI 画</button><button data-mode="own">导入图片</button></div><label class="comic-story">剧情<textarea class="line" id="comicStory" rows="5" placeholder="写这一话的剧情"></textarea></label><div class="rowb"><span>入画角色</span><button class="tb" id="comicCast">选择角色</button></div><div class="studioRow"><button id="comicStoryboard">✨ 续写</button><button id="panelAdd">＋ 分镜</button><button id="episode" data-ic="download">整话</button></div><div id="comicPages"></div></div><div class="share-bottom"><button class="prim" id="comicDraw">画成漫画</button></div></section>
 <section class="page" id="comicReader" aria-label="翻看漫画"><div class="top back"><button class="ib" data-back aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="readerTitle"></h1></div><div class="scroll comic-reader-scroll"><img id="readerImage" alt="漫画页面"><p id="readerDialog"></p><div class="rowb"><button class="tb" id="readerPrev">上一页</button><span id="readerCount"></span><button class="tb" id="readerNext">下一页</button></div><div class="rowc"><button class="tb" id="readerEdit">改对白</button><button class="tb" id="readerSave">存到相册</button></div></div></section>
 
 <section class="page" id="charDetail" aria-label="角色详情">

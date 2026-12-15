@@ -1,3 +1,4 @@
+import {extract,keepPalette} from './palette.js';
 import {$,esc,toast,errText,db,ask,openSheet,closeSheet} from './ui.js';
 import {ico} from './kit.js';
 
@@ -54,15 +55,15 @@ export function layerStack(canvas){
         const x=ctx();x.clearRect(0,0,canvas.width,canvas.height);
         x.drawImage(before.layers[active].image,0,0);
     }
-    async function load(w,h){
+    async function load(w,h,project,legacy=false){
         if(timer)await persist();
         loading=true;before=null;undo.length=redo.length=0;active=0;
-        key='drawDraft:'+w+'x'+h;
+        key=project?'art:'+project:'drawDraft:'+w+'x'+h;
         const k=Math.min(1,1536/Math.max(w,h));
         canvas.width=Math.round(w*k);canvas.height=Math.round(h*k);
         layers=[make(0)];
         try{
-            const d=await db.kvGet(key)||await db.kvGet('drawDraft');
+            const d=await db.kvGet(key)||(legacy&&(await db.kvGet('drawDraft:'+w+'x'+h)||await db.kvGet('drawDraft')));
             if(d&&Math.abs(d.w/d.h-w/h)<.002){
                 const entries=d.layers?.length?d.layers:d.url?[d]:[];
                 if(entries.length){
@@ -116,7 +117,7 @@ export function layerStack(canvas){
                 const im=await createImageBitmap(file),l=make(layers.length);
                 const w=canvas.width,h=canvas.height,k=Math.min(w/im.width,h/im.height);
                 l.image.getContext('2d').drawImage(im,(w-im.width*k)/2,(h-im.height*k)/2,im.width*k,im.height*k);
-                im.close();insert(l);
+                keepPalette(file.name,extract(im));im.close();insert(l);
             }catch{toast('图片打不开');}
         };
         const slider=$('#layerAlpha');

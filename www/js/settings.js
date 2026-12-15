@@ -224,7 +224,7 @@ function catCount(k, inc) {
     if (k === 'vibe') { const v = Object.keys(inc.vibeGroups || {}); return { n: v.length, add: v.filter(x => !d.vibeGroups?.[x]).length, v: `${v.length} 组` }; }
     if (k === 'history') { const h = inc.history || [], have = new Set(d.history.map(x => x.id)); return { n: h.length, add: h.filter(x => !have.has(x.id)).length, v: `${h.length} 张` }; }
     if (k === 'ai') { const n = Object.keys(inc.aiPresets?.list || {}).length + (inc.options?.apis?.length || 0); return { n, add: n, v: `${n} 个　key 不导入` }; }
-    if (k === 'app') { const a = inc.app || {}; const n = (a.fixed?.length || 0) + Object.keys(a.wild || {}).length + (a.snips?.length || 0); return { n, add: n, v: `${n} 条` }; }
+    if (k === 'app') { const a = inc.app || {}; const n = (a.fixed?.length || 0) + Object.keys(a.wild || {}).length + (a.snips?.length || 0)+(a.projects?.length||0); return { n, add: n, v: `${n} 条` }; }
 }
 function drawImport() {
     if (!pend) return; const inc = pend.inc;
@@ -287,6 +287,7 @@ async function applyImport(p, mode, sel) {
         if (sel.has('chars')) { for (const o of Object.values(inc.outfits || {})) if (o.image) want.add(o.image); for (const c of Object.values(inc.characters || {})) for (const o of c.outfits || []) if (o.image) want.add(o.image); for (const g of Object.values(inc.charRefGroups || {})) for (const r of g.refs || []) if (r.path) want.add(r.path); }
         if (sel.has('comics')) for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) want.add(pg.image);
         if (sel.has('vibe')) for (const g of Object.values(inc.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) want.add(v.path); if (v.thumb) want.add(v.thumb); }
+        if(sel.has('app'))for(const project of inc.app?.projects||[])projectPaths(project,x=>{want.add(x);return x;});
         if (sel.has('app') && inc.app?.ref?.path) want.add(inc.app.ref.path);
         const map = {};
         for (const [name, data] of Object.entries(p.files)) { const m = /^images\/([^/]+)\.png$/.exec(name); if (!m || !data) continue; const key = 'app:' + m[1]; if (!want.has(key)) continue; let b = ''; for (let i = 0; i < data.length; i += 0x8000) b += String.fromCharCode(...data.subarray(i, i + 0x8000)); map[key] = (await db.putImage('data:image/png;base64,' + btoa(b))).path; nImg++; }
@@ -309,6 +310,7 @@ async function applyImport(p, mode, sel) {
         for (const g of Object.values(inc.charRefGroups || {})) for (const r of g.refs || []) if (r.path) r.path = re(r.path);
         for (const b of inc.comicStudio?.books || []) for (const pg of b.pages || []) if (pg.image) pg.image = re(pg.image);
         for (const g of Object.values(inc.vibeGroups || {})) for (const v of Array.isArray(g?.vibes)?g.vibes:[]) { if(!v)continue; if (v.path) v.path = re(v.path); if (v.thumb) v.thumb = re(v.thumb); }
+        for(const project of inc.app?.projects||[])projectPaths(project,re);
         if (inc.app?.ref?.path) inc.app.ref.path = re(inc.app.ref.path);
     }
     const d = D(), norm = M.normalizeData(structuredClone(inc)); let add = 0;
@@ -364,6 +366,18 @@ async function applyImport(p, mode, sel) {
         for (const f of ia.fixed || []) { const i = a.fixed.findIndex(x => x.id === f.id); if (i < 0) a.fixed.push(f); else if (mode === 'over') a.fixed[i] = f; }
         a.wild ||= {}; for (const [id, w] of Object.entries(ia.wild || {})) if (!a.wild[id] || mode === 'over') a.wild[id] = w;
         a.snips ||= []; for (const s of ia.snips || []) { const i = a.snips.findIndex(x => x.id === s.id); if (i < 0) a.snips.push(s); else if (mode === 'over') a.snips[i] = s; }
+        for(const project of ia.projects||[]){
+            if(!project?.id||!project.gen||!Array.isArray(project.cast))continue;
+            const data=p.files?.['projects/'+project.id+'.json'];if(!data)continue;
+            const layers=JSON.parse(new TextDecoder().decode(data));
+            if(!Array.isArray(layers.layers)||!layers.layers.every(l=>l.url?.startsWith('data:image/')))continue;
+            const list=a.projects||=[];
+            if(list.some(t=>t.id===project.id)){
+                if(mode==='skip')continue;
+                project.id=M.uid('art');project.name+=' (导入)';
+            }
+            await db.kvSet('art:'+project.id,layers);list.push(project);add++;
+        }
         if(ia.brush && Array.isArray(ia.brush.palettes)){
             const palettes=a.brush?.palettes;
             if(palettes)for(const item of ia.brush.palettes)if(!palettes.some(p=>p.name===item.name&&String(p.colors)===String(item.colors)))palettes.push(item);
@@ -409,7 +423,7 @@ async function importPack(pack, name) {
 // ── zip（不压缩，图片本身已经是压缩格式） ──
 const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
-function zip(files) {
+export function zip(files) {
     const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
     for (const f of files) {
         const name = enc.encode(f.name), data = f.data, crc = crc32(data);
@@ -436,6 +450,14 @@ async function unzip(u8) {
     return out;
 }
 /** 导出全部：data.json（结构和酒馆版一样，APP 自己的设置在 app 里，key 去掉）+ images/ 原图 */
+function projectPaths(p,change){
+    if(p.ref?.path)p.ref.path=change(p.ref.path);
+    for(const c of p.cast||[]){
+        if(c.avatar)c.avatar=change(c.avatar);
+        if(c.image)c.image=change(c.image);
+        for(const o of [...(c.outfits||[]),...(c.clothes||[])])if(o.image)o.image=change(o.image);
+    }
+}
 async function exportZip() {
     toast('在打包…', { icon: 'zip' });
     const d = D(), paths = new Set();
@@ -450,6 +472,11 @@ async function exportZip() {
     if (A().ref?.path) paths.add(A().ref.path);
     const out = structuredClone(d); if (out.app?.nai) { delete out.app.nai.naiKey; delete out.app.nai.naiSiteKey; } for (const a of out.options?.apis || []) a.key = ''; delete out.app?.trash;
     const files = [{ name: 'data.json', data: new TextEncoder().encode(JSON.stringify({ app: 'zhiku-app', version: VERSION, exportedAt: new Date().toISOString(), data: out })) }];
+    for(const project of A().projects||[]){
+        projectPaths(project,x=>{paths.add(x);return x;});
+        const data=await db.kvGet('art:'+project.id);
+        if(data)files.push({name:'projects/'+project.id+'.json',data:new TextEncoder().encode(JSON.stringify(data))});
+    }
     for (const p of paths) { if (!String(p).startsWith('app:')) continue; try { const u = await db.imageDataUrl(p); const b = atob(u.split(',')[1]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); files.push({ name: 'images/' + p.slice(4) + '.png', data: a }); } catch { /* 图丢了就跳过 */ } }
     await saveFile(`智库_${new Date().toISOString().slice(0, 10)}.zip`, zip(files));
     addLog({ kind: 'data', title: '全部导出', ok: true, detail: `${files.length - 1} 张图` });

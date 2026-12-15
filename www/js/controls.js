@@ -113,7 +113,8 @@ export function viewer(act){
     async function actions(){
         if(!root.classList.contains('on'))return;
         moved=true;
-        const rows=[['album','download','存到相册'],['i2i','img','拿去垫图'],['inpaint','pen','局部重绘'],['again','refresh','再来一张'],['copy','copy','复制提示词'],['save','book','存成例图'],['find','search','找像的画师'],['watermark','pen','水印'],['share','share','分享'],['del','trash','删掉'],['cancel','x','取消']];
+        const rows=[['album','download','存到相册'],['i2i','img','拿去垫图'],['inpaint','pen','局部重绘 / 换装'],['again','refresh','再来一张'],['copy','copy','复制提示词'],['save','book','存成例图'],['find','search','找像的画师'],['watermark','pen','水印'],['share','share','分享'],['del','trash','删掉'],['cancel','x','取消']];
+        if(item?.projectId&&A().projects?.some(p=>p.id===item.projectId))rows.splice(1,0,['project','layers','继续画']);
         const a=await pick(title.textContent+(item?.sent?.prompt?'\n'+item.sent.prompt.slice(0,55):''),rows.map(([v,ic,t])=>({v,ic,t,danger:v==='del'})));
         if(a==='watermark')return editWatermark(null,img);
         if(a==='share'){

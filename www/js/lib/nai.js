@@ -561,14 +561,14 @@ export function charRefSupported(model) { const s = settings(); return /4-5|nai-
 
 /** 局部重绘：image、mask 都是不带前缀的 PNG base64（mask 白色 = 重画） */
 export function inpaint(o) { return gate.run(() => inpaintRequest(o)).catch(e => { throw netError(e); }); }
-async function inpaintRequest({ image, mask, prompt, negative, width, height, strength = 0.7 }) {
+async function inpaintRequest({ image, mask, prompt, negative, width, height, strength = 0.7, seed: fixedSeed }) {
     const s = settings(), key = authKey(), model = inpaintModel();
-    const seed = Number(s.novelai_seed) > 0 ? Number(s.novelai_seed) : randomSeed();
+    const seed = fixedSeed || (Number(s.novelai_seed) > 0 ? Number(s.novelai_seed) : randomSeed());
     const isV5 = model.includes('nai-diffusion-5');
     const parameters = {
         width, height, scale: Number(s.nai3Scale) || 5, sampler: s.novelai_sampler || 'k_dpmpp_2m_sde', steps: Number(s.novelai_steps) || 28,
         seed, n_samples: 1, image, mask, params_version: isV5 ? 4 : 3, prefer_brownian: true, autoSmea: false,
-        strength: 0.7, noise: 0, extra_noise_seed: seed, add_original_image: false, cfg_rescale: Number(s.cfg_rescale) || 0, controlnet_strength: 1,
+        strength, noise: 0, extra_noise_seed: seed, add_original_image: false, cfg_rescale: Number(s.cfg_rescale) || 0, controlnet_strength: 1,
         deliberate_euler_ancestral_bug: false, dynamic_thresholding: false, legacy: false, legacy_uc: false, legacy_v3_extend: false,
         normalize_reference_strength_multiple: false, noise_schedule: s.Schedule || 'karras', qualityToggle: true, skip_cfg_above_sigma: 19,
         ucPreset: 0, use_coords: false, image_format: 'png', img2img: { strength, color_correct: true }, inpaintImg2ImgStrength: strength,
