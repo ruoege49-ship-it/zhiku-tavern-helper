@@ -93,7 +93,8 @@ export function viewer(act){
     const root=$('#viewer'),img=$('#vImg'),title=$('#vTitle'),pts=new Map();
     let owner,paths,index,item,path,z,x,y,start,pinch,tap,hold,fade,moved,last=0;
     const bar=document.createElement('div');bar.id='viewerQuick';root.append(bar);
-    bar.innerHTML=[['grade','一键调色'],['vibe','氛围'],['artist','调画师串'],['save','设为例图']].map(([id,t])=>`<button data-quick="${id}">${t}</button>`).join('');
+    bar.innerHTML=[['grade','AI 调色'],['vibe','氛围'],['artist','调画师串'],['save','设为例图']].map(([id,t])=>`<button data-quick="${id}">${t}</button>`).join('');
+    bar.insertAdjacentHTML('beforeend','<small>AI 重绘可能消耗点数</small>');
     bar.onpointerdown=e=>{e.stopPropagation();clearTimeout(tap);last=0;};
     bar.onclick=e=>{const b=e.target.closest('button');if(b&&path)act(b.dataset.quick,path,item,index===0&&owner);};
     const reveal=()=>{title.style.opacity=1;clearTimeout(fade);fade=setTimeout(()=>title.style.opacity=0,2800);};
@@ -106,7 +107,7 @@ export function viewer(act){
     }
     async function show(i){
         if(!paths[i])return;
-        index=i;path=paths[i];item=D().history.find(h=>h.url===path);z=1;x=y=0;paint();
+        index=i;path=paths[i];root.dataset.path=path;item=D().history.find(h=>h.url===path);z=1;x=y=0;paint();
         title.textContent=[item?.at&&dayLabel(item.at)+' '+new Date(item.at).toTimeString().slice(0,5),item?.artName||(item?.ref&&M.ticketName(D(),item.ref)),(i+1)+' / '+paths.length].filter(Boolean).join('　');
         reveal();const src=await db.imageUrl(paths[i]).catch(()=>'');if(index===i)img.src=src;
     }

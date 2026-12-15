@@ -1,4 +1,4 @@
-import {palettePrompt,initPalette,strip,extract,keepPalette} from './palette.js';
+import {palettePrompt,initPalette,strip,panel as tonePanel} from './palette.js';
 import {worn} from './wardrobe.js';
 // 智库 APP：生图页、参数、历史、看图、参考图、选角色、固定词
 import { $, $$, esc, S, D, A, save, toast, errText, onSheet, onPage, onTab, openSheet, closeSheet, push, back, tab, initNav, ask, menu, knob, seg, segSet, longPress, dayLabel, pick, saveToAlbum, saveFile, M, db } from './ui.js';
@@ -19,7 +19,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, useVibe, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.18';
+export const VERSION = '0.2.19';
 
 // ═════ 启动 ═════
 async function boot() {
@@ -88,7 +88,7 @@ export function currentModel(snap=G()) {
 }
 function costs() {
     const g = G(), [w, h] = sizeOf();
-    const extra = vibeCost(currentModel(),g.free) || !!A().ref || (A().useRef && castList().some(c => c.charRef && D().charRefGroups?.[c.charRef]?.refs?.length) && N.charRefSupported(currentModel()));
+    const extra = vibeCost(currentModel(),g.free,g.palette) || !!A().ref || (A().useRef && castList().some(c => c.charRef && D().charRefGroups?.[c.charRef]?.refs?.length) && N.charRefSupported(currentModel()));
     return g.free ? extra : (g.steps > 28 || w * h > 1024 * 1024 || extra);
 }
 export const hasKey = () => { const s = naiCfg(); return s.naiMode === 'site' ? !!String(s.naiSite || '').trim() : !!String(s.naiKey || '').trim(); };
@@ -101,7 +101,7 @@ export function renderGen() {
     const t = d.active && M.resolveTicket(d, d.active);
     $('#modelBtn').innerHTML=esc(modelShort(currentModel()).replace('Anime ','')) + '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>';
     vibeButton();
-    $('#genPalette').innerHTML=(g.palette?`<span class="spectrum">${strip([g.palette.main,...g.palette.colors.filter(c=>c!==g.palette.main)])}</span>`:ico('palette',19))+'色卡';
+    $('#genPalette').innerHTML=(g.palette?`<span class="spectrum">${strip([g.palette.main,...g.palette.colors.filter(c=>c!==g.palette.main)])}</span>`:ico('palette',19))+'色调';
     if(!heroPath) $('#hero').style.aspectRatio=sizeOf().join('/');
     $('#artCount').textContent = t ? (t.type === 'group' ? `${t.item.members.length} 位` : '单个画师') : '';
     const cov = d.active && M.ticketCover(d, d.active), sw = $('#artSw');
@@ -219,10 +219,43 @@ export async function saveAsExample(path, item, { pickOther = false } = {}) {
 async function viewerAct(a, path, item,owner) {
     try {
         if(a==='grade'){
-            const im=new Image();im.src=await db.imageDataUrl(path);await im.decode();
-            const p=keepPalette('生图 '+new Date().toLocaleTimeString(),extract(im),true);
-            if(!p)return toast('没读到颜色');
-            back();tab('gen');toast('已提色，下一张按这组颜色生成');return;
+            const apply=async p=>{
+                const button=$('[data-quick="grade"]');if(button.disabled)return;
+                if(!hasKey())return toast('请先在设置里填写 NovelAI Key');
+                if(busy||queueBusy())return toast('请等当前生图结束');
+                const palette=structuredClone(p),model=currentModel(),free=G().free;
+                const buttonText=button.textContent;
+                button.disabled=true;button.textContent='重绘中';$('#goTxt').textContent='停止重绘';
+                busy=true;ctl=new AbortController();
+                const signal=ctl.signal;
+                try{
+                    const raw=item?.sent||{},im=new Image();
+                    im.src=await db.imageDataUrl(path);await im.decode();
+                    const scale=Math.min(1,free?Math.sqrt(1048576/(im.width*im.height)):1);
+                    const fit=n=>Math.max(64,Math.round(n*scale/64)*64);
+                    let width=fit(im.width),height=fit(im.height);
+                    if(free&&width*height>1048576){if(width>height)width-=64;else height-=64;}
+                    const old=palettePrompt(raw.palette);
+                    const base=String(raw.prompt||'').replace(old,'').split(',').map(t=>t.trim()).filter(Boolean).join(', ');
+                    const positive=[palettePrompt(palette),base].filter(Boolean).join(', ');
+                    const i2i={image:await i2iImage(path,width,height),strength:.32,noise:0};
+                    const refs=await vibeRefs({palette,vibes:[],free},model,null,signal);
+                    const cfg={...naiCfg(),novelai_steps:String(G().steps),naiFreeOnly:String(!!free)};
+                    const r=await N.withModel(model,()=>withCfg(cfg,()=>N.generate({positive,negative:raw.negative||'',
+                        chars:(raw.chars||[]).map(prompt=>({prompt})),seed:raw.seed,width,height,i2i,refs,signal})));
+                    r.sent.palette=palette;
+                    const copy=await storeResult(r,'AI 调色',item?.ref||owner,item?.projectId||null);
+                    copy.original=path;copy.toneName=palette.name;
+                    await save({flush:true});
+                    if($('#viewer').classList.contains('on')&&$('#viewer').dataset.path===path){
+                        back();push('viewer',{path:copy.url});
+                    }
+                    showHero(copy.url);toast('AI 重绘已另存，原图保留');
+                }catch(err){if(!signal.aborted)toast(errText(err));}
+                finally{busy=false;ctl=null;button.disabled=false;button.textContent=buttonText;$('#goTxt').textContent='生成';}
+            };
+            if(G().palette)await apply(G().palette);else tonePanel(apply);
+            return;
         }
         if(a==='vibe'){
             useVibe(path);back();tab('gen');
@@ -388,7 +421,8 @@ export async function generate({ raw } = {}) {
         let item;
         if (raw) {
             const w = raw.params?.width || sizeOf()[0], h = raw.params?.height || sizeOf()[1];
-            const r = await N.withModel(currentModel(),()=>N.generate({ positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal }));
+            const refs=raw.palette?.vibe?await vibeRefs({palette:raw.palette,vibes:[],free:G().free},currentModel(),null,ctl.signal):null;
+            const r = await N.withModel(currentModel(),()=>N.generate({ refs,positive: raw.prompt, negative: raw.negative, chars: (raw.chars || []).map(c => ({ prompt: c })), width: w, height: h, signal: ctl.signal }));
             if(raw.palette)r.sent.palette=raw.palette;
             item = await storeResult(r, '生图');
         } else item = await genOne(snapshot(), { signal: ctl.signal });

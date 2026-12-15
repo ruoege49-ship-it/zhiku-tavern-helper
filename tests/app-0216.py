@@ -66,11 +66,9 @@ try:
         }''')
         PNG=base64.b64decode(ev("(()=>{const c=document.createElement('canvas'),x=c.getContext('2d');x.fillStyle='#ff0000';x.fillRect(0,0,300,150);x.fillStyle='#0044ff';x.fillRect(0,0,70,150);return c.toDataURL().split(',')[1]})()"))
         before=ev("[ui.A().brush.color,getComputedStyle(document.body).backgroundColor]")
-        with page.expect_file_chooser(timeout=60000) as chooser:
-            click('#genPalette')
-        chooser.value.set_files({'name':'落日.png','mimeType':'image/png','buffer':PNG})
-        page.wait_for_selector('[data-main="#0044FF"]')
-        click('[data-main="#0044FF"]')
+        click('#genPalette')
+        page.set_input_files('#genColors',{'name':'落日.png','mimeType':'image/png','buffer':PNG})
+        page.wait_for_selector('#toneVibe')
         assert page.locator('[data-palette]').count()==1
         shot('palette')
         click('#schemeDone')
@@ -79,7 +77,7 @@ try:
         ev("async()=>await app.genOne(app.snapshot())")
         sent=ev("calls.find(c=>c.input).input")
         print(sent[:350])
-        assert 'predominantly blue color scheme' in sent and 'red accents' in sent
+        assert 'red theme, blue theme' in sent and 'limited palette' in sent
         assert ev('''async()=>{
             const im=new Image();im.src=await ui.db.imageDataUrl(ui.D().history[0].url);await im.decode();
             const x=document.createElement('canvas').getContext('2d');x.drawImage(im,0,0);
@@ -87,12 +85,12 @@ try:
         }''')
         page.reload(wait_until='networkidle')
         ev("async()=>{window.ui=await import('/js/ui.js');window.app=await import('/js/app.js')}")
-        assert ev('app.G().palette.main')=='#0044FF'
+        assert ev('app.G().palette.main')=='#FF0000'
         click('#genPalette')
-        click('#paletteOff')
-        assert 'limited color palette' not in ev("async()=>(await app.composeNow()).positive")
         click('[data-palette="0"]')
-        assert ev('app.G().palette.main')=='#0044FF'
+        assert 'red theme' not in ev("async()=>(await app.composeNow()).positive")
+        click('[data-palette="0"]')
+        assert ev('app.G().palette.main')=='#FF0000'
         assert not errors,errors
         print('app-0216 ok')
         browser.close()

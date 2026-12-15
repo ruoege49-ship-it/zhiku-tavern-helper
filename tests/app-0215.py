@@ -107,7 +107,7 @@ try:
         assert ev(src)==painted
         back()
         ev("async()=>await app.genOne(app.snapshot())")
-        assert not ev("calls.some(c=>c.input?.includes('limited color palette'))")
+        assert not ev("calls.some(c=>c.input?.includes(' theme'))")
         ev("ui.push('inpaint',{path:orig})")
         page.wait_for_timeout(650)
         b=page.locator('#ipMask').bounding_box()

@@ -56,7 +56,7 @@ function promptParts() {
     const fx = fixedOn().map(f => tr(f.t));
     const people = cs.length ? joinTags([peopleTags(cs), ...(cs.length === 1 ? [charPrompt(cs[0]).replace(/^1(?:girl|boy|other)(?:,\s*|$)/,'')] : [])]) : '';
     const combo = G().comboOn ? GC().filter(x => x.it).map(x => x.it[1]).join(', ') : '';
-    const P = [['s1', '画师串', artist], ['s4','配色',palettePrompt(g.palette)], ['s2', '角色', people], ['', '画什么', pos], ['s3', '固定提示词', fx], ['s4', '随机 tag 组合', combo], ['s5', '质量词', String(s.AQT_novelai) !== '' ? q.aqt : '']];
+    const P = [['s1', '画师串', artist], ['s2', '角色', people], ['', '画什么', pos], ['toneTag','色调',palettePrompt(g.palette)], ['s3', '固定提示词', fx], ['s4', '随机 tag 组合', combo], ['s5', '质量词', String(s.AQT_novelai) !== '' ? q.aqt : '']];
     const Nn = [['s5', '负面预设', q.ucp], ['s1', '这串的负面', aneg], ['s3', '固定负面', fixedOn().map(f => f.neg).filter(Boolean).join(', ')], ['s6', '这次的负面', g.neg || ''], ['s2', '角色的负面', cs.map(c => c.negative).filter(Boolean).join(', ')]];
     return { P, Nn, multi: cs.length > 1 ? cs.map(c => c.name + '：' + charPrompt(c)) : [] };
 }

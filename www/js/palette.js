@@ -1,11 +1,11 @@
-import {A,save,toast,esc,$,openSheet,closeSheet,errText} from './ui.js';
-import {G,renderGen} from './app.js';
+import {db,A,save,toast,esc,$,openSheet,closeSheet,errText} from './ui.js';
+import {G,renderGen,currentModel} from './app.js';
 const valid=c=>/^#[a-f\d]{6}$/i.test(c);
 const rgb=c=>c.slice(1).match(/../g).map(n=>parseInt(n,16));
 const hex=c=>'#'+c.map(n=>Math.round(n).toString(16).padStart(2,'0')).join('').toUpperCase();
 const dist=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
 
-// 识别插画两侧成列的等宽色块。用色块中心取样，按插画里的占比推断主调。
+// 识别插画两侧成列的等宽色块。用色块中心取样，等宽色块按出现次数统计。
 function swatchColumn(source){
     const c=document.createElement('canvas'),scale=Math.min(1,720/Math.max(source.width,source.height));
     const w=c.width=Math.round(source.width*scale),h=c.height=Math.round(source.height*scale);
@@ -49,13 +49,8 @@ function swatchColumn(source){
                 colors.push(at(mid,y));
             }
             if(new Set(colors.map(hex)).size<4)continue;
-            const votes=colors.map(()=>0);
-            for(let y=0;y<h;y+=4)for(let a=side>0?0:col.b;a<(side>0?col.a:w);a+=4){
-                const v=at(a,y),ds=colors.map(t=>dist(t,v)),n=Math.min(...ds);
-                if(n<3600&&Math.max(...v)-Math.min(...v)>25)votes[ds.indexOf(n)]++;
-            }
             best=colors.map(hex);
-            if(Math.max(...votes))best.main=best[votes.indexOf(Math.max(...votes))];
+            best.weights=colors.map(()=>1);
         }
     }
     return best.length?best:null;
@@ -97,95 +92,106 @@ export function extract(source){
         }
         groups.forEach((r,j)=>{if(r[3])centers[j]=r.slice(0,3).map(t=>t/r[3]);});
     }
-    return centers.map((v,i)=>({v,n:groups[i][3]})).sort((a,b)=>b.n-a.n).filter(p=>p.n).map(p=>hex(p.v));
+    const ordered=centers.map((v,i)=>({v,n:groups[i][3]})).sort((a,b)=>b.n-a.n).filter(p=>p.n);
+    const colors=ordered.map(p=>hex(p.v));colors.weights=ordered.map(p=>p.n);return colors;
 }
-export function keepPalette(name,colors,apply=false){
-    const detected=colors.main;
-    colors=[...new Set(colors.filter(valid).map(s=>s.toUpperCase()))];
-    if(!colors.length)return;
-    const list=A().brush.palettes||=[],old=list.find(p=>!p.picked&&p.colors.join()===colors.join());
-    const p=old||{name:name.replace(/\.[a-z0-9]+$/i,''),colors};
-    p.imported=true;
-    if(!old)list.unshift(p);
-    if(apply)choose(p,p.main||detected);
-    save();renderGen();return p;
+// HSV 色相分区，接近中性的色块只参与明暗及灰度判断。
+function measure(code){
+    const [r,g,b]=rgb(code).map(v=>v/255),v=Math.max(r,g,b),d=v-Math.min(r,g,b),sat=v?d/v:0;
+    const h=d?(360+60*(v===r?(g-b)/d:v===g?2+(b-r)/d:4+(r-g)/d))%360:0;
+    const name=v<.1?'black':sat<.075?(v>.93?'white':'gray'):
+        h<12||h>=348?'red':h<43?(v<.62?'brown':'orange'):h<72?'yellow':h<162?'green':
+        h<196?'cyan':h<245?'blue':h<295||h<=315&&v<.8?'purple':'pink';
+    return {name,sat,v,y:.299*r+.587*g+.114*b};
+}
+export function analyze(p){
+    const scores=new Map(),values=[];
+    let total=0,sat=0,light=0;
+    for(const [i,c] of (p?.colors||[]).entries()){
+        if(!valid(c))continue;
+        const a=measure(c),w=Number(p.weights?.[i])||1;
+        if(w<=0||!Number.isFinite(w))continue;
+        values.push({...a,w,c});total+=w;sat+=a.sat*w;light+=a.y*w;
+        const score=scores.get(a.name)||{name:a.name,n:0,chroma:0};
+        score.n+=w;score.chroma+=a.sat*w;scores.set(a.name,score);
+    }
+    if(!total)return {tags:[],values:[]};
+    const ranked=[...scores.values()].sort((a,b)=>b.n-a.n||b.chroma-a.chroma);
+    const chromatic=ranked.filter(a=>a.n>=total*.06&&!['white','gray','black'].includes(a.name));
+    const top=chromatic.length?chromatic:ranked;
+    const themes=top.slice(0,2).filter((a,i)=>!i||a.n>=.14*total&&a.n>=.25*top[0].n);
+    const tags=themes.map(a=>a.name+' theme');
+    const main=values.filter(a=>a.name===themes[0].name).sort((a,b)=>b.w-a.w||b.sat-a.sat)[0].c;
+    if(light/total>.68&&sat/total>=.13&&sat/total<.45)tags.push('pastel colors');
+    else if(sat/total<.19)tags.push('muted color');
+    if(ranked.filter(a=>a.n>=total*.04).length<=3)tags.push('limited palette');
+    if(values.filter(a=>a.y<.27).reduce((n,a)=>n+a.w,0)>=total*.08&&
+       values.filter(a=>a.y>.79).reduce((n,a)=>n+a.w,0)>=total*.08)tags.push('high contrast');
+    return {tags,values,main};
+}
+export const palettePrompt=p=>analyze(p).tags.join(', ');
+export const strip=colors=>colors.filter(valid).slice(0,24).map(c=>`<i style="background:${c}"></i>`).join('');
+const library=()=>A().brush.palettes||=[];
+const saved=()=>library().filter(p=>!p.picked&&(p.imported||!['画面','基本'].includes(p.name))&&p.colors?.some(valid));
+function choose(p){
+    const {name,colors,weights,path}=p;
+    G().palette={name,colors:[...colors],weights:weights?.slice(),path,main:analyze(p).main,vibe:false};
 }
 export async function importColors(file,apply=true){
-    let colors=[];
+    let colors=[],path;
     if(file.type.startsWith('image/')||/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(file.name)){
         const im=await createImageBitmap(file);
         try{colors=extract(im);}finally{im.close();}
+        if(colors.length)path=(await db.putImage(file)).path;
     }else{
         const text=await file.text();colors=text.match(/#[a-f0-9]{6}\b/gi)||[];
         if(!colors.length)for(const m of text.matchAll(/^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})/gm))colors.push(hex(m.slice(1).map(Number)));
     }
-    const p=keepPalette(file.name,colors,apply);
-    if(!p)throw Error('没读到颜色');
-    return p;
+    if(!colors.length)throw Error('没读到颜色');
+    const counts=new Map();
+    colors.forEach((c,i)=>{if(valid(c))counts.set(c.toUpperCase(),(counts.get(c.toUpperCase())||0)+(colors.weights?.[i]||1));});
+    if(!counts.size)throw Error('没读到颜色');
+    const list=library(),keys=[...counts.keys()],p=list.find(a=>!a.picked&&a.colors.join()===keys.join()&&a.name===file.name.replace(/\.[^.]+$/,''))||{};
+    Object.assign(p,{name:file.name.replace(/\.[^.]+$/,''),colors:keys,weights:[...counts.values()],imported:true,path});
+    if(!list.includes(p))list.unshift(p);
+    if(apply)choose(p);
+    save({flush:true});renderGen();return p;
 }
-function describe(code){
-    const [r,g,b]=rgb(code),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;
-    if(hi<28)return 'black';
-    if(r>235&&g>195&&b>180&&r-b>18&&g>b)return 'peach';
-    if(b>r+45&&r>g&&b<195)return hi<130?'deep violet':'violet';
-    if(r>205&&b>195&&g<r-28)return 'pink';
-    if(d<18)return hi>230?'white':hi<100?'charcoal gray':'gray';
-    const hue=(360+60*(hi===r?(g-b)/d:hi===g?2+(b-r)/d:4+(r-g)/d))%360;
-    const name=hue>=220&&hue<255?'blue':['red','orange','yellow','lime green','green','jade green','cyan','azure','blue','violet','purple','pink'][Math.round(hue/30)%12];
-    return (hi<130?'dark ':d/hi<.38?'pastel ':'')+name;
-}
-function mainColor(colors){
-    return colors.find(c=>{const a=rgb(c);return Math.max(...a)-Math.min(...a)>32;})||colors[0];
-}
-function choose(p,main){
-    const key=p.colors.join(),record=A().brush.palettes.find(a=>a.colors.join()===key);
-    const previous=record?.main;
-    main=main||(p.colors.includes(previous)?previous:mainColor(p.colors));
-    if(record)record.main=main;
-    G().palette={name:p.name,colors:[...p.colors],main};
-}
-export function palettePrompt(p){
-    const colors=(p?.colors||[]).filter(valid);
-    if(!colors.length)return '';
-    const main=describe(colors.includes(p.main)?p.main:mainColor(colors));
-    const accents=[...new Set(colors.map(describe))].filter(c=>c!==main)
-        .sort((a,b)=>Number(/gray|white|black/.test(a))-Number(/gray|white|black/.test(b))).slice(0,5);
-    return `limited color palette, predominantly ${main} color scheme, ${main} toned lighting and background`+
-        (accents.length?', subtle '+accents.join(' and ')+' accents':'');
-}
-export const strip=colors=>colors.filter(valid).slice(0,12).map(c=>`<i style="background:${c}"></i>`).join('');
 export function initPalette(){
+    $('#genPalette').onclick=()=>panel();
+}
+export function panel(onGrade){
     const el=$('#sh-colorRef');
-    const savedCards=()=> (A().brush.palettes||[]).filter(a=>!a.picked&&(a.imported||!['画面','基本'].includes(a.name))&&a.colors?.some(valid));
-    $('#genPalette').onclick=()=>{
-        panel();
-        if(!G().palette&&!savedCards().length)return $('#genColors').click();
-        openSheet('colorRef');el.scrollTop=0;
-    };
-    function panel(){
-        const list=savedCards(),p=G().palette;
-        const main=p?.main||mainColor(p?.colors||[]);
-        const card=(a,i)=>`<button data-palette="${i}" aria-pressed="${p?.colors.join()===a.colors.join()}">
-            <span class="spectrum">${strip(a.colors)}</span><span>${esc(a.name)}</span></button>`;
-        el.innerHTML=`<div class="refTitle"><b>色卡</b><label>＋ 导入<input id="genColors" hidden type="file" accept="image/*,.gpl,.txt,.json"></label></div>
-        ${p?`<div class="refTitle"><strong>${esc(p.name)}</strong><button id="paletteOff">取消参考</button></div>
-            <div id="mainColors" style="--cols:${p.colors.length<=6?p.colors.length:Math.min(6,Math.ceil(p.colors.length/2))}">${p.colors.filter(valid).map(c=>`<button style="background:${c}" data-main="${c}" aria-label="${c}" aria-pressed="${main===c}"></button>`).join('')}</div>
-            <p>点颜色定主调，其他颜色作点缀。生成时持续参考。</p>`:'<p>选一张色卡，或导入图片自动提色，供 AI 生图参考。</p>'}
-        ${list.length?`<h3>已导入</h3><div class="colorGrid">${list.map(card).join('')}</div>`:''}
-        <button class="prim" id="schemeDone">完成</button>`;
-        const change=()=>{save({flush:true});renderGen();panel();el.scrollTop=0;};
+    const draw=()=>{
+        const list=saved(),p=onGrade?null:G().palette;
+        const matches=a=>a.name===p?.name&&a.colors.join()===p.colors.join();
+        const supported=currentModel().includes('diffusion-4');
+        el.innerHTML=`<div class="refTitle"><b>${onGrade?'AI 调色':'色调'}</b><label>＋ 导入<input id="genColors" hidden type="file" accept="image/*,.gpl,.txt,.json"></label></div>
+        ${onGrade?'<p>点色卡用 AI 重绘，结果另存到历史，可能消耗点数。</p>':''}
+        ${list.length?`<div class="toneList">${list.map((a,i)=>`<button data-palette="${i}" aria-pressed="${matches(a)}">
+            <span class="spectrum">${strip(a.colors)}</span><span>${esc(a.name)}</span><b>${matches(a)?'✓':''}</b></button>`).join('')}</div>`:'<p>导入色卡图片，自动识别色块。</p>'}
+        ${p?`<div class="toneDetails"><b>识别到 ${p.colors.length} 色</b><div class="spectrum">${strip(p.colors)}</div><div class="toneText">${palettePrompt(p)}</div>
+            <label>同时用色卡当 Vibe<input type="checkbox" role="switch" id="toneVibe" ${p.vibe?'checked':''} ${!p.path?'disabled':''}></label>
+            <p>${!p.path?'请重新导入色卡图片以启用 Vibe':!supported?'当前模型仅用标签，Vibe 支持 NAI 4 / 4.5':'强度 0.5　信息提取 0.15　首次编码可能扣点'}</p></div>`:''}
+        <button class="prim" id="schemeDone">${onGrade?'取消':'完成'}</button>`;
+        const change=()=>{save({flush:true});renderGen();draw();};
+        if(p)$('#toneVibe').onchange=e=>{p.vibe=e.target.checked;change();};
         el.onclick=e=>{
             const b=e.target.closest('button');if(!b)return;
             if(b.id==='schemeDone')return closeSheet();
-            if(b.id==='paletteOff')delete G().palette;
-            else if(b.dataset.main)choose(p,b.dataset.main);
-            else if(b.dataset.palette!=null)choose(list[b.dataset.palette]);
-            else return;
+            const a=list[b.dataset.palette];if(!a)return;
+            if(onGrade){closeSheet();return onGrade(a);}
+            if(matches(a))delete G().palette;else choose(a);
             change();
         };
         $('#genColors').onchange=async e=>{
-            const file=e.target.files[0];if(!file)return;
-            try{await importColors(file,true);change();if(!el.classList.contains('on'))openSheet('colorRef');}catch(err){e.target.value='';toast(errText(err));}
+            const f=e.target.files[0];if(!f)return;
+            try{
+                const a=await importColors(f,!onGrade);
+                if(onGrade){closeSheet();return onGrade(a);}
+                draw();el.scrollTop=0;
+            }catch(err){e.target.value='';toast(errText(err));}
         };
-    }
+    };
+    draw();openSheet('colorRef');el.scrollTop=0;
 }

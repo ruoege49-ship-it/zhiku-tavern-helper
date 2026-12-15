@@ -100,3 +100,64 @@
 #viewerQuick[hidden]{display:none}
 #viewerQuick button{padding:0 4px;min-height:48px;white-space:nowrap;font-size:clamp(14px,4vw,17px);font-weight:500}
 #viewerQuick button:active{color:#93dafe}
+
+#sh-colorRef{background:var(--bg);padding:12px 16px calc(16px + env(safe-area-inset-bottom));gap:12px}
+#sh-colorRef .refTitle{padding:0 4px}
+.toneList,.toneDetails{background:var(--card);border-radius:16px;padding:4px 16px}
+.toneList button{width:100%;display:grid;grid-template-columns:35% 1fr 20px;gap:12px;align-items:center;min-height:64px;text-align:left;font-size:16px;overflow-wrap:anywhere}
+.toneList .spectrum{height:34px;border-radius:4px;box-shadow:0 0 0 1px var(--line)}
+.toneDetails{padding:16px;font-size:16px}
+.toneDetails label{display:flex;align-items:center;justify-content:space-between;min-height:48px;gap:12px}
+#toneVibe{appearance:none;width:46px;height:28px;border-radius:16px;background:var(--soft);padding:3px;margin:0}
+#toneVibe:before{content:'';display:block;width:22px;height:22px;background:white;border-radius:50%}
+#toneVibe:checked{background:#09785e}
+#toneVibe:checked:before{transform:translateX(18px)}
+#sh-colorRef .toneDetails p{margin:0}
+.toneText{margin:8px 0;line-height:1.55;color:var(--tag)}
+#phone .pp .toneTag,#phone .legend .toneTag{background:#afe6e8;color:#113f49}
+#phone .pp{font-size:15px}
+#sh-colorRef #schemeDone{margin:0}
+.toneDetails .spectrum{margin-top:12px;height:44px;box-shadow:0 0 0 1px var(--line)}
+#toneVibe:disabled{opacity:.55}
+
+#viewerQuick small{position:absolute;bottom:100%;padding:6px 10px;color:#fff;background:#111c;font-size:14px;white-space:nowrap}
+#vibe .top{padding:12px 16px;gap:12px}
+#vibe .search,#vibe .act{background:var(--card);color:var(--ink);min-height:48px;box-shadow:none;border-radius:14px}
+#vibe .search input,#vibe .act,#vibe #vg button,#vibe #vb button{font-size:16px}
+#vibe #vg{margin:0 0 12px;gap:16px}
+#vibe #vg button{display:flex;align-items:center;gap:6px;background:none;color:var(--sub);padding:0;min-height:44px}
+#vibe #vg button.chosen{font-weight:650;color:var(--ink)}
+#vibe #vg #newVibe{margin-left:auto;color:var(--ink)}
+#vibe #vc{display:flex;flex-direction:column;gap:12px}
+.vSection,#phone #vEdit section,#phone #vEdit #vd{border-radius:16px;background:var(--card);padding:4px 16px}
+.vHead,.vRow,.vRow button,#phone #vEdit label,#phone #vEdit header,#phone #vEdit #vd{display:flex;align-items:center;gap:12px}
+.vHead{font-size:17px;font-weight:600;min-height:56px;width:100%;overflow-wrap:anywhere}
+.vHead svg:last-child{margin-left:auto;color:var(--sub)}
+.vRow{gap:0;min-height:88px}
+.vRow button[data-vibe]{flex:1;text-align:left;min-width:0;padding:10px 0}
+.vRow button[data-adjust]{justify-content:end;width:42px;min-height:52px}
+#vibe #vc .vRow i{height:68px;width:60px;flex:none;aspect-ratio:auto;background:transparent center/contain no-repeat;margin:0;border-radius:0}
+#vc .vRow span{min-width:0;flex:1}
+#vc .vRow strong{font-size:17px;line-height:1.45;font-weight:500}
+#phone #vc .vRow small{font-size:15px;line-height:1.5;margin-top:4px}
+.vRow em{font-style:normal;font-size:15px;font-weight:600}
+.vRow em:not(:empty){background:var(--btn);color:var(--btnInk);width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none}
+#vibe #vb{box-shadow:none;margin:0 16px 12px;padding:8px 12px;min-height:64px;font-size:16px;white-space:nowrap;border-radius:16px}
+#vibe #vb button{padding:10px 8px}
+#vibe #vb .pbtn{padding-inline:14px}
+#vibe #vb i{background-size:contain;background-repeat:no-repeat;background-color:transparent}
+#vibe #vb i+i{margin-left:0;outline:none}
+@media(max-width:370px){#vibe #vb i+i{display:none}#vibe .vRow{gap:0}#vibe .vRow button{gap:8px}#vibe .vRow button[data-adjust]{width:32px}}
+#sh-editor:has(#vEdit){padding:0 16px calc(16px + env(safe-area-inset-bottom));background:var(--bg)}
+#vEdit header{justify-content:space-between;min-height:64px}
+#phone #vEdit h2{font-size:20px;margin:0}
+#vEdit header button{font-size:17px;font-weight:600;min-height:48px}
+#vPreview{height:min(28vh,240px);background:center/contain no-repeat}
+#vEdit section,#phone #vEdit #vd{margin-top:12px}
+#phone #vEdit label,#phone #vEdit #vd{height:auto;min-height:64px;font-size:17px;font-weight:400;margin:0;padding:0;background:none;justify-content:flex-start;white-space:nowrap}
+#phone #vEdit #vd{margin-top:12px;background:var(--card);padding:0 16px;width:100%;color:var(--danger)}
+#phone #vEdit input,#phone #vEdit select{font-size:16px;min-width:0;margin-left:auto;text-align:right;flex:1;background:none;max-width:none}
+#phone #vEdit input[type=range]{height:44px;padding:0;appearance:none;touch-action:pan-y}
+#phone #vEdit input::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:linear-gradient(to right,var(--ink) var(--fill),var(--line) var(--fill))}
+#phone #vEdit input::-webkit-slider-thumb{appearance:none;width:22px;height:22px;border:3px solid var(--card);border-radius:50%;background:var(--ink);box-shadow:0 1px 5px #0003;margin-top:-6px}
+#vEdit output{font-size:16px;font-variant-numeric:tabular-nums}

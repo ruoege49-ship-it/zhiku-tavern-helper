@@ -81,19 +81,10 @@ try:
         click('[data-quick="save"]')
         assert ev('group.images.length===2&&group.images[0].path===orig&&ui.M.ticketCover(ui.D(),ref).path===orig')
         click('[data-quick="grade"]')
-        page.wait_for_timeout(550)
-        print(ev("app.G().palette"))
-        if len(sys.argv)>1:
-            assert ev("app.G().palette.colors.length===12&&app.G().palette.main==='#AFE3E7'")
-        click('#genPalette')
-        page.wait_for_timeout(2350)
-        shot('colors')
-        click('#schemeDone')
-        ev('async()=>await app.genOne(app.snapshot())')
-        sent=ev("calls.find(c=>c.input).input")
-        print(sent)
-        assert 'limited color palette' in sent
-        if len(sys.argv)>1:assert 'pastel cyan' in sent
+        page.set_input_files('#genColors',{'name':'蓝调.txt','mimeType':'text/plain','buffer':b'#0044FF #FF0000'})
+        page.wait_for_function("ui.D().history[0].from==='AI 调色'")
+        assert ev('!app.G().palette&&ui.D().history[0].original===orig')
+        back()
         for action in ['vibe','vibe','artist']:
             ev("ui.push('viewer',{path:orig})")
             page.wait_for_timeout(350)
