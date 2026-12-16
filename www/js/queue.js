@@ -1,3 +1,4 @@
+import * as background from './lib/background.js';
 import {fitsCast} from './scenes.js';
 // 批量：批量出例图、批量出图共用一个队列。排队的内容存在本地，关掉 APP 再打开接着出
 import { $, $$, esc, D, A, save, toast, errText, onSheet, onPage, openSheet, closeSheet, push, back, tab, ask, pick, menu, longPress, saveToAlbum, M, db } from './ui.js';
@@ -23,7 +24,11 @@ async function runQueue() {
     if (running || !Q) return;
     if (!hasKey()) { toast('先到设置 → NovelAI 填 key'); return; }
     running = true; Q.paused = false; persist(); draw();
-    wake = await keepAwake(true);
+    const guarded=await background.beginBatch(total(),done()+fail());
+    if(!guarded){
+        wake=await keepAwake(true);
+        if(window.Capacitor?.getPlatform?.()==='android')toast('后台服务未启动，请保持应用在前台');
+    }
     notifyStart();
     try {
         while (Q && !Q.paused) {
@@ -40,10 +45,13 @@ async function runQueue() {
                 if ([401, 402, 403].includes(e?.status)) { Q.paused = true; toast(j.err); }
             }
             persist(); draw(); notifyProgress();
-            if (Q && !Q.paused && Q.jobs.some(x => x.st === 'wait') && Q.rounds[j.round].opts.gap) await sleep(Q.rounds[j.round].opts.gap * 1000);
+            if (Q && !Q.paused && Q.jobs.some(x => x.st === 'wait') && Q.rounds[j.round].opts.gap) await background.backgroundDelay(Q.rounds[j.round].opts.gap * 1000);
         }
     } finally {
-        running = false; ctl = null; await keepAwake(false, wake); wake = null;
+        ctl=null;
+        await background.endBatch();
+        if(!guarded)await keepAwake(false,wake);
+        wake=null;running=false;
         if (Q && !queueBusy()) finish(); else { persist(); draw(); notifyProgress(); if(Q&&!Q.paused&&Q.jobs.some(j=>j.st==='wait'&&!Q.rounds[j.round].paused))setTimeout(runQueue,0); }
     }
 }
@@ -137,8 +145,8 @@ async function keepAwake(on, lock) {
 }
 // ═════ 通知（手机通知栏） ═════
 const LN = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.LocalNotifications : null);
-async function notifyStart() { const ln = LN(); if (!ln) return; try { const p = await ln.checkPermissions(); if (p.display !== 'granted') await ln.requestPermissions(); await ln.registerActionTypes({ types: [{ id: 'zk-batch', actions: [{ id: 'pause', title: '暂停' }, { id: 'stop', title: '停止', destructive: true }] }] }); } catch { } notifyProgress(); }
-async function notifyProgress() { const ln = LN(); if (!ln || !Q) return; try { await ln.schedule({ notifications: [{ id: 7, title: `智库 ${Q.title} ${done()}/${total()}`, body: Q.paused ? '暂停了，点开继续' : fail() ? `失败 ${fail()} 张` : '在出图，屏幕会保持亮着', ongoing: queueBusy(), autoCancel: !queueBusy(), actionTypeId: queueBusy() ? 'zk-batch' : undefined, extra: { go: 'batchRun' } }] }); } catch { } }
+async function notifyStart() { const ln = LN(); if (!ln) return; try { const p = await ln.checkPermissions(); if (p.display !== 'granted') await ln.requestPermissions(); await ln.registerActionTypes({ types: [{ id: 'zk-batch', actions: [{ id: 'pause', title: '暂停' }, { id: 'stop', title: '停止', destructive: true }] }] }); } catch { } if(running)notifyProgress(); }
+async function notifyProgress() { if(background.protectedBatch())return background.progress(total(),done()+fail()); const ln = LN(); if (!ln || !Q) return; try { await ln.schedule({ notifications: [{ id: 7, title: `智库 ${Q.title} ${done()}/${total()}`, body: Q.paused ? '暂停了，点开继续' : fail() ? `失败 ${fail()} 张` : '在出图，屏幕会保持亮着', ongoing: queueBusy(), autoCancel: !queueBusy(), actionTypeId: queueBusy() ? 'zk-batch' : undefined, extra: { go: 'batchRun' } }] }); } catch { } }
 async function notifyEnd(msg) { const ln = LN(); if (!ln) return; try { await ln.cancel({ notifications: [{ id: 7 }] }); await ln.schedule({ notifications: [{ id: 8, title: '智库', body: msg, autoCancel: true, extra: { go: 'batchRun' } }] }); } catch { } }
 
 // ═════ 进行中页面 ═════
@@ -856,10 +864,15 @@ export async function initQueue() {
         }
     });
     // 通知点开回到进行中
-    LN()?.addListener?.('localNotificationActionPerformed', a => {
+    const actionHandler=a=>{
         if (a?.actionId === 'pause' && Q) { Q.paused = true; persist(); draw(); toast('出完这张就停'); return; }
         if (a?.actionId === 'stop' && Q) { Q.stopped = true; Q.paused = true; for (const j of Q.jobs) if (j.st === 'wait') j.st = 'skip'; ctl?.abort(); N.stopQueue(); if (!running) finish(); persist(); draw(); return; }
         if (a?.notification?.extra?.go === 'batchRun') push('batchRun');
+    };
+    background.controls(action=>{
+        if(!Q||!running)return;
+        actionHandler({actionId:action==='timeout'?'pause':action});
     });
-    if (queueBusy() && !Q.paused) setTimeout(runQueue, 1500);
+    LN()?.addListener?.('localNotificationActionPerformed',actionHandler);
+    if (queueBusy() && !Q.paused) setTimeout(()=>{if(queueBusy()&&!Q.paused)runQueue();}, 1500);
 }

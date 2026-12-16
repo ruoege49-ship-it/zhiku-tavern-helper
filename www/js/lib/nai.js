@@ -1,4 +1,5 @@
 // NovelAI 生图：请求体、返回解析、错误说明都照搬酒馆版智库 runtime.js 的 __mod_nai，只把「设置从哪读」「怎么发请求」换成 APP 的
+import { protect,backgroundDelay } from './background.js';
 import { request } from './http.js';
 let settingsGetter = () => ({});
 let notice = () => {};
@@ -444,7 +445,7 @@ export function createNaiGate({ sleep = ms => new Promise(r => setTimeout(r, ms)
     };
 }
 function retryMax() { const v = Number(settings().naiRetry); return Number.isFinite(v) && v >= 0 ? Math.min(3, v) : 2; }
-const gate = createNaiGate({ onWait: m => notice(m) });
+const gate = createNaiGate({ sleep:backgroundDelay,onWait: m => notice(m) });
 export const stopQueue = () => { gate.stop(); setTimeout(() => gate.resume(), 0); };
 
 function authKey() {
@@ -473,7 +474,8 @@ const W = t => (t == null ? t : String(t).replace(/([A-Za-z_\])}])(\d+(?:\.\d+)?
  * 生成一张图。opts：{ positive, negative, width, height, seed, chars:[{prompt,uc,center}], director:[{data,key,type,strength}], i2i:{image,strength,noise}, comic }
  * 返回 { image: dataURL, sent }
  */
-export function generate(opts) {
+export function generate(opts) {return protect(()=>generateProtected(opts));}
+function generateProtected(opts) {
     const s = settings();
     const chars = normalizeNaiChars(opts.chars);
     opts = { ...opts, chars };
@@ -562,7 +564,7 @@ export const onAnlas = f => { anlasSubs.add(f); return () => anlasSubs.delete(f)
 export function charRefSupported(model) { const s = settings(); return /4-5|nai-diffusion-5/.test(model || s.novelaimode) && !(s.naiMode === 'site' && String(s.naiSiteSimple) === 'true'); }
 
 /** 局部重绘：image、mask 都是不带前缀的 PNG base64（mask 白色 = 重画） */
-export function inpaint(o) { return gate.run(() => inpaintRequest(o)).catch(e => { throw netError(e); }); }
+export function inpaint(o) { return protect(()=>gate.run(() => inpaintRequest(o))).catch(e => { throw netError(e); }); }
 async function inpaintRequest({ image, mask, prompt, negative, width, height, strength = 0.7, seed: fixedSeed }) {
     const s = settings(), key = authKey(), model = inpaintModel();
     const seed = fixedSeed || (Number(s.novelai_seed) > 0 ? Number(s.novelai_seed) : randomSeed());

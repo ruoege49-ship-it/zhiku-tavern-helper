@@ -48,12 +48,13 @@ async function quickUpdate(){
         status('正在检查');
         const {version,size}=await plugin.check();
         if(!version){status('已是最新版');return;}
-        status('可更新至 '+version);
-        if(!await ask({title:'更新智库到 '+version+'？',desc:'下载 '+(size/1048576).toFixed(1)+' MB，安装时应用会重启。',ok:'下载更新'}))return;
+        const shown=version.replace(/\.0$/, '');
+        status('可更新至 '+shown);
+        if(!await ask({title:'更新智库到 '+shown+'？',desc:'下载 '+(size/1048576).toFixed(1)+' MB，安装时应用会重启。',ok:'下载更新'}))return;
         listener=await plugin.addListener('progress',e=>status(e.percent===100?'校验安装包':'下载中 '+e.percent+'%'));
         status('正在下载');
         const res=await plugin.install({version});
-        status('继续安装 '+version);
+        status('继续安装 '+shown);
         if(res.permission)toast('允许安装后，返回点「快速更新」继续，无需重新下载');
     }catch(e){status('点击重试');toast(e.message||'更新失败',{action:'浏览器下载',onAction:downloadLatest});}
     finally{updating=false;await listener?.remove();}
