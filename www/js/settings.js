@@ -19,12 +19,44 @@ export function initSettings() {
     onPage.pedit = id => renderPedit(id); onPage.apiEdit = id => renderApiEdit(id); onPage.data = renderData; onPage['data:back'] = renderData;
     const go = async e => {
         const b = e.target.closest('[data-go]'); if (!b) return;
+        if(b.dataset.go==='apkUpdate')return window.chrome?.webview?downloadLatest():quickUpdate();
         if(b.dataset.go==='watermark')return editWatermark(renderSettings);
         if (b.dataset.go === 'theme') { const v = await pick('外观', [{ v: '', t: '跟着系统', ic: 'palette' }, { v: 'light', t: '浅色', ic: 'palette' }, { v: 'dark', t: '夜间', ic: 'palette' }], A().theme || ''); if (v === undefined) return; A().theme = v; save(); applyTheme(); renderSettings(); return; }
         push(b.dataset.go);
     };
     $('#setList').onclick = go; $('#setList2').onclick = go;
     initPreset(); initImport();
+}
+const latestDownload='https://github.com/ruoege49-ship-it/zhiku-tavern-helper/releases/latest/download/';
+async function downloadLatest(){
+    if(window.chrome?.webview){
+        window.open(latestDownload+'Zhiku-PC-x64.zip','_blank');
+        return;
+    }
+    try{await window.Capacitor.Plugins.ZhikuUpdate.openDownload();}
+    catch{toast('无法打开浏览器，请从 GitHub 发布页下载');}
+}
+let updating=false,updateLabel='';
+async function quickUpdate(){
+    if(updating)return;
+    const plugin=window.Capacitor?.Plugins?.ZhikuUpdate;
+    if(!plugin)return toast('请使用安卓版智库');
+    updating=true;
+    const status=t=>{updateLabel=t;const el=$('[data-go="apkUpdate"] .v');if(el)el.textContent=t;};
+    let listener;
+    try{
+        status('正在检查');
+        const {version,size}=await plugin.check();
+        if(!version){status('已是最新版');return;}
+        status('可更新至 '+version);
+        if(!await ask({title:'更新智库到 '+version+'？',desc:'下载 '+(size/1048576).toFixed(1)+' MB，安装时应用会重启。',ok:'下载更新'}))return;
+        listener=await plugin.addListener('progress',e=>status(e.percent===100?'校验安装包':'下载中 '+e.percent+'%'));
+        status('正在下载');
+        const res=await plugin.install({version});
+        status('继续安装 '+version);
+        if(res.permission)toast('允许安装后，返回点「快速更新」继续，无需重新下载');
+    }catch(e){status('点击重试');toast(e.message||'更新失败',{action:'浏览器下载',onAction:downloadLatest});}
+    finally{updating=false;await listener?.remove();}
 }
 function renderSettings() {
     const s = NA(), api = AI.currentApi(), d = D();
@@ -42,9 +74,14 @@ function renderSettings() {
     $('#setList2').innerHTML = [
         row({ ic: 'braces', t: '随机词库', v: Object.keys(A().wild || {}).length || '', attrs: ' data-go="wild"' }),
         row({ ic: 'layers', t: '批量进行中', attrs: ' data-go="batchRun"' }),
+        window.chrome?.webview||window.Capacitor?.getPlatform?.()==='android'?row({ic:'download',t:'快速更新',v:window.chrome?.webview?'下载 Windows 最新版':updateLabel||'检查新版本',attrs:' data-go="apkUpdate"'}):'',
         row({ ic:'info', t:'关于智库', v:VERSION, attrs:' data-go="about"' }),
         row({ ic: 'info', t: '开始用的引导', attrs: ' data-go="welcome"' }),
     ].join('');
+    const direct=$('#aboutDownload');
+    direct.hidden=!(window.chrome?.webview||window.Capacitor?.getPlatform?.()==='android');
+    direct.textContent=window.chrome?.webview?'下载 Windows 最新版':'浏览器下载最新 APK';
+    direct.onclick=downloadLatest;
     $('#aboutVersion').textContent = 'v' + VERSION + '　if love';
 }
 const modelShort = m => (N.MODELS.find(x => x[0] === m)?.[1] || m).replace('NAI Diffusion ', 'NAI ');

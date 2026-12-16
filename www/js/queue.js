@@ -27,24 +27,24 @@ async function runQueue() {
     notifyStart();
     try {
         while (Q && !Q.paused) {
-            const j = Q.jobs.find(x => x.st === 'wait'); if (!j) break;
+            const j = Q.jobs.find(x => x.st === 'wait'&&!Q.rounds[x.round].paused); if (!j) break;
             j.st = 'run'; persist(); draw();
             ctl = new AbortController();
             try {
                 const it = await runJob(j, ctl.signal);
                 j.st = 'ok'; j.path = it.url;
             } catch (e) {
-                if (e?.name === 'AbortError') { if (j.st === 'run') j.st = Q?.stopped ? 'skip' : 'wait'; break; }
+                if (e?.name === 'AbortError') { if (j.st === 'run') j.st = Q?.stopped||Q.rounds[j.round].stopped ? 'skip' : 'wait'; if(!Q.paused&&Q.rounds[j.round].stopped)continue;if(!Q.stopped)Q.paused=true;break; }
                 j.st = 'err'; j.err = errText(e);
                 addLog({ kind: 'batch', title: `批量 第 ${Q.jobs.indexOf(j) + 1} 张失败`, ok: false, detail: j.label + '\n' + j.err });
                 if ([401, 402, 403].includes(e?.status)) { Q.paused = true; toast(j.err); }
             }
             persist(); draw(); notifyProgress();
-            if (Q && !Q.paused && Q.jobs.some(x => x.st === 'wait') && Q.opts.gap) await sleep(Q.opts.gap * 1000);
+            if (Q && !Q.paused && Q.jobs.some(x => x.st === 'wait') && Q.rounds[j.round].opts.gap) await sleep(Q.rounds[j.round].opts.gap * 1000);
         }
     } finally {
         running = false; ctl = null; await keepAwake(false, wake); wake = null;
-        if (Q && !queueBusy()) finish(); else { persist(); draw(); notifyProgress(); }
+        if (Q && !queueBusy()) finish(); else { persist(); draw(); notifyProgress(); if(Q&&!Q.paused&&Q.jobs.some(j=>j.st==='wait'&&!Q.rounds[j.round].paused))setTimeout(runQueue,0); }
     }
 }
 function finish() {
@@ -58,12 +58,13 @@ function finish() {
 }
 const reweight = (text, w) => Math.abs(w - 1) < 0.001 ? text : M.tokenize(text).map(t => t.isArtist ? `${M.fmtWeight(t.weight * w)}::${t.text}::` : (t.raw || (Math.abs(t.weight - 1) < 0.001 ? t.text : `${M.fmtWeight(t.weight)}::${t.text}::`))).join(', ');
 async function runJob(j, signal) {
-    const d = D(), o = Q.opts, p = j.p;
+    const round=Q.rounds[j.round],opts=round.opts;
+    const d = D(), p = j.p, o = p.tpl ? {...opts,tpl:p.tpl,char:p.char} : opts;
     if (Q.kind === 'gen') {
-        const seed = o.seedMode === 'inc' ? Q.seed + Q.jobs.indexOf(j) : o.seedMode==='same'?Q.seed:undefined;
-        const base=p.override?{...Q.snap,...p.override}:Q.snap;
+        const seed = o.seedMode === 'inc' ? round.seed + j.seq : o.seedMode==='same'?round.seed:undefined;
+        const base=p.override?{...round.snap,...p.override}:round.snap;
         const it = await genOne(base, { posText: p.posText, charExtra: p.charExtra, scene: p.scene, seed, from: '批量', signal });
-        consumeExtraNegative(Q.snap);
+        consumeExtraNegative(round.snap);
         if (o.album) await storeBatchPhoto(j, it.url);
         return it;
     }
@@ -75,16 +76,18 @@ async function runJob(j, signal) {
     if (o.tpl?.type === 'fixed') { const f = A().fixed.find(f => f.id === o.tpl.id);if(!f)throw Error('这条固定提示词已删除，请重新选择'); pos = f?.t || ''; tneg = [tneg, f?.neg].filter(Boolean).join(', '); }
     if (o.tpl?.type === 'own') pos = o.tpl.text || '';
     if (o.tpl?.type === 'scene') { pos = o.tpl.text || ''; tneg = o.tpl.neg || ''; }
-    if (o.tpl?.type === 'srand') { const pool=o.tpl.list.filter(x=>fitsCast(x,o.char?1:0)); const sc = p.scene || pool[Math.floor(Math.random()*pool.length)]; if(!sc||!fitsCast(sc,o.char?1:0))throw Error('没有符合出场人数的固定词，请重新选择'); pos = sc?.t || ''; tneg = sc?.neg || ''; }
+    if (o.tpl?.type === 'srand') { const pool=(o.tpl.list||[]).filter(x=>fitsCast(x,o.char?1:0)); const sc = p.scene || pool[Math.floor(Math.random()*pool.length)]; if(!sc||!fitsCast(sc,o.char?1:0))throw Error('没有符合出场人数的固定词，请重新选择'); pos = sc?.t || ''; tneg = sc?.neg || ''; }
     const group=p.ref?.type==='group'?d.groups[p.ref.id]:null;
     const param=A().paramSets.find(x=>x.id===group?.paramId);
     const snap = { active:p.ref||null, model:group?.model||param?.gen?.model||param?.nai?.novelaimode||G().model,params:param?.nai, artistText: reweight(text, o.weight || 1), artistNeg: [neg, tneg, o.negExtra || ''].filter(Boolean).join(', '), cast: o.char ? [o.char] : [], looks:o.looks||{}, fixed: [], pos, size: o.size || '竖', steps: Math.min(G().free?28:50,param?.gen?.steps||G().steps), free: G().free, useRef: false, ref: null };
-    const it = await genOne(snap, { seed: o.sameSeed ? Q.seed : undefined, from: '例图', signal });
+    const it = await genOne(snap, { seed: o.sameSeed ? (round.seed+Math.max(0,(p.rep||1)-1))>>>0 : undefined, from: '例图', signal });
     // 记下这张是哪串出的：之后在大图、对比页点「存成例图」直接存对地方；随机串没收进画师库的，记下串的内容，存的时候能一键新建
     if (p.ref) it.ref = { type: p.ref.type, id: p.ref.id }; else { it.artText = text; it.artName = p.label; }
     if (o.attach) {
         let ref = p.ref;
+        if(!ref && p.rowId!=null)ref=Q.jobs.find(x=>x.p.text===p.text&&x.p.ref)?.p.ref;
         if (!ref) { ref = M.createFromString(d, { name: p.label, text, note: '批量随机', forceGroup: true }); if (ref?.type === 'group') d.groups[ref.id].name = p.label; p.ref = ref; }
+        if(ref)p.ref=ref;
         const item = ref && M.resolveTicket(d, ref)?.item;
         if (item) { it.ref = { type: ref.type, id: ref.id }; delete it.artText; item.images.push({ id: M.uid('i'), path: it.url, nsfw: false, template: o.tpl?.key || '', createdAt: Date.now() }); save(); }
     }
@@ -101,13 +104,28 @@ async function storeBatchPhoto(job, path) {
         return false;
     }
 }
+let roundFilter=-1;
+function initRounds(){
+    if(!Q||Q.rounds)return;
+    Q.rounds=[{opts:Q.opts,snap:Q.snap,seed:Q.seed}];
+    Q.jobs.forEach((j,i)=>{j.round=0;j.seq=i;});
+}
 function startQueue(kind, title, jobs, opts, snap) {
     if(savingAlbum){toast('正在存相册，请稍候');return false;}
-    if (queueBusy()) { toast('上一批还没出完'); push('batchRun'); return false; }
-    if (!jobs.length) { toast('没有要出的'); return false; }
-    Q = { id: M.uid('q'), kind, title, jobs: jobs.map((p, i) => ({ id: i, label: p.label, st: 'wait', p })), opts, snap: snap || null, seed: Math.floor(Math.random() * 4294967000) + 1, at: Date.now(), paused: false, finished: false };
+    if(!jobs.length)return toast('没有要出的');
+    const append=Q&&(queueBusy()||running||opts.repeatRound);
+    if(append&&Q.kind!==kind){toast('当前正在执行另一类任务');return false;}
+    if(!append)Q={id:M.uid('q'),kind,title,jobs:[],opts,snap:snap||null,at:Date.now(),paused:false,rounds:[]};
+    initRounds();
+    const round=Q.rounds.length,seed=Math.floor(Math.random()*4294967000)+1;
+    Q.rounds.push({opts:structuredClone(opts),snap:structuredClone(snap||null),seed});
+    if(!round)Q.seed=seed;
+    jobs.forEach((p,i)=>Q.jobs.push({id:Q.jobs.length,label:p.label,st:'wait',p:structuredClone(p),round,seq:i}));
+    Q.finished=Q.stopped=Q.seen=false;
+    roundFilter=-1;
+    if(append)toast('已追加第 '+(round+1)+' 批，共 '+Q.jobs.length+' 张');
     addLog({ kind: 'batch', title: `${title}开始 ${jobs.length} 张`, ok: true, detail: '' });
-    persist(); if ($('#batchArt').classList.contains('on')) back(); push('batchRun'); runQueue(); return true;
+    persist(); if ($('#batchArt').classList.contains('on')) back(); if(!$('#batchRun').classList.contains('on'))push('batchRun'); draw(); if(!Q.paused)runQueue(); return true;
 }
 
 // ═════ 批量时屏幕保持亮着（锁屏后安卓会把网页暂停） ═════
@@ -124,32 +142,220 @@ async function notifyProgress() { const ln = LN(); if (!ln || !Q) return; try { 
 async function notifyEnd(msg) { const ln = LN(); if (!ln) return; try { await ln.cancel({ notifications: [{ id: 7 }] }); await ln.schedule({ notifications: [{ id: 8, title: '智库', body: msg, autoCancel: true, extra: { go: 'batchRun' } }] }); } catch { } }
 
 // ═════ 进行中页面 ═════
-function draw() {
-    const strip = $('#qStrip');
-    if (!Q || (Q.finished && Q.seen)) { strip.hidden = true; } else {
-        strip.hidden = false; $('#qBar').style.width = (done() + fail()) / Math.max(1, total()) * 100 + '%';
-        $('#qTxt').textContent = Q.finished ? `${Q.title}出完 ${done()} 张` : `${Q.title} ${done()}/${total()}${Q.paused ? '　暂停了' : ''}`;
-    }
-    if (!$('#batchRun').classList.contains('on') || !Q) return;
-    Q.seen = Q.finished || Q.seen;
-    $('#brTitle').textContent = Q.title;
-    $('#brBar').style.width = (done() + fail()) / Math.max(1, total()) * 100 + '%';
-    $('#brTxt').textContent = `${done()} / ${total()}${fail() ? '　失败 ' + fail() : ''}` + albumSummary();
-    $('#brPause').innerHTML = ico(Q.paused || !queueBusy() && !Q.finished ? 'play' : 'pause', 16) + (Q.paused ? '继续' : '暂停');
-    $('#brPause').hidden = Q.finished; $('#brStop').hidden = Q.finished;
-    const g = $('#brGrid');
-    if (g.children.length !== Q.jobs.length) g.innerHTML = Q.jobs.map(j => `<div class="bt" data-j="${j.id}"><button class="bimg"></button><b>${esc(j.label)}</b></div>`).join('');
-    for (const j of Q.jobs) {
-        const el = g.querySelector(`[data-j="${j.id}"] .bimg`); if (!el || el.dataset.st === j.st + (j.path || '')) continue;
-        el.dataset.st = j.st + (j.path || ''); el.classList.toggle('ok', j.st === 'ok'); el.style.backgroundImage = '';
-        el.innerHTML = j.st === 'run' ? '<i class="spin"></i>' : j.st === 'err' ? `<span class="tst err">${ico('refresh', 18)}</span>` : j.st === 'wait' ? '<span class="tst">等</span>' : j.st === 'skip' ? '<span class="tst">停了</span>' : '';
-        el.setAttribute('aria-label', { ok: '看大图', err: '重出这张', run: '在出', wait: '排队中', skip: '停了' }[j.st]);
-        if (j.st === 'ok' && j.path) db.thumbUrl(j.path).then(t => { el.style.backgroundImage = `url("${t.url}")`; }).catch(() => {});
-    }
-    $('#brRetry').hidden = !fail();
-    $('#brMain').hidden=false;$('#brMain').innerHTML = Q.kind === 'art' ? ico('compare', 20) + '并排对比' : ico('download', 20) + (albumErrors()?'重存失败的图片':'全部存进相册');
-    $('#brMain').disabled = savingAlbum || (Q.opts?.album && !Q.finished) || done() < (Q.kind === 'art' ? 2 : 1);
+let view='table',picked=new Set(), onlyPicked=false;
+function exampleRef(j){
+    return j.p.ref || D().history.find(h=>h.url===j.path)?.ref;
 }
+function isExample(j){
+    const ref=exampleRef(j);
+    return ref && M.resolveTicket(D(),ref)?.item.images.some(i=>i.path===j.path);
+}
+function savePicked(){
+    let n=0;
+    const refs=new Map();
+    for(const id of picked){
+        const j=Q.jobs[id],p=j.p;
+        let ref=exampleRef(j);
+        if(!ref && p.text){
+            ref=refs.get(p.text)||M.createFromString(D(),{name:p.rowName||j.label,text:p.text,note:'批量随机',forceGroup:true});
+            if(ref){refs.set(p.text,ref);p.ref=ref;const h=D().history.find(h=>h.url===j.path);if(h)h.ref=ref;}
+        }
+        const item=ref&&M.resolveTicket(D(),ref)?.item;
+        if(!item||isExample(j))continue;
+        item.images.push({id:M.uid('i'),path:j.path,nsfw:false,template:(p.tpl||Q.opts.tpl)?.key||'',createdAt:Date.now()});n++;
+    }
+    save();persist();draw();toast(n?'已存 '+n+' 张例图':'未找到对应画师');
+}
+function matrix(jobs,g){
+    const rows=new Map(),cols=new Map();
+    for(const j of Q.jobs){
+        const p=j.p,t=p.tpl||Q.rounds[j.round].opts.tpl,who=p.char??Q.rounds[j.round].opts.char;
+        const rk=p.text|| (p.ref?p.ref.type+':'+p.ref.id:p.rowId??j.id);
+        const name=p.rowName||(p.ref&&M.resolveTicket(D(),p.ref)?M.ticketName(D(),p.ref):j.label);
+        const ck=JSON.stringify([j.round,who,p.scene?.t||t?.id||t?.key||t?.text||'',p.rep||0]);
+        const title=[p.charName||D().characters?.[who]?.name,p.scene?.n||p.tplName||(t&&t.type!=='none'?tplName(t):''),p.rep?'第 '+p.rep+' 张':''].filter(Boolean).join('  ')||'例图';
+        if(!rows.has(rk))rows.set(rk,{name,cells:new Map()});
+        const cells=rows.get(rk).cells;
+        let key=ck,i=1;
+        while(cells.has(key))key=ck+'#'+(++i);
+        cols.set(key,{title:title+(i>1?'  '+i:''),round:j.round});cells.set(key,j);
+    }
+    const visible=new Set(jobs);
+    const active=new Set();
+    for(const r of rows.values())for(const [k,j] of r.cells)if(visible.has(j))active.add(k);
+    const keys=[...cols.keys()].filter(k=>active.has(k));
+    g.style.setProperty('--cols',keys.length);
+    g.classList.toggle('single',keys.length===1);
+    g.classList.toggle('wide',keys.length>=3);
+    const shared=new Set(keys.map(k=>cols.get(k).title)).size===1;
+    g.classList.toggle('allSaved',jobs.length>0&&jobs.every(isExample));
+    const parts=[];
+    function label(cls,txt){const el=document.createElement('span');el.className=cls;el.textContent=txt;parts.push(el);}
+    label('brHead brAxis',Q.jobs.some(j=>j.p.ref?.type==='artist')?'画师':'画师串');
+    for(const k of keys){
+        const {round,title}=cols.get(k);
+        label('brHead',Q.rounds.length===1?title:'第 '+(round+1)+' 批'+(shared?'':'  '+title));
+    }
+    for(const r of rows.values()){
+        if(![...r.cells.values()].some(j=>visible.has(j)))continue;
+        label('brAxis',r.name);
+        const ref=[...r.cells.values()][0].p.ref;
+        if(ref&&M.resolveTicket(D(),ref)){
+            const name=parts.pop(),b=document.createElement('button');
+            b.className='brAxis';b.textContent=name.textContent;b.dataset.edit=[...r.cells.values()][0].id;
+            b.setAttribute('aria-label','编辑 '+r.name);parts.push(b);
+        }
+        for(const k of keys){
+            const j=r.cells.get(k);
+            if(visible.has(j))parts.push(brNodes.get('ok:'+j.id));
+            else label('brMissing',!j||onlyPicked?'':({wait:'排队中',run:'生成中',err:'失败',skip:'跳过'})[j.st]||'');
+        }
+    }
+    // Keep the same image elements and scroll position when a new result arrives.
+    parts.forEach((el,i)=>{
+        const old=g.children[i];
+        if(old===el)return;
+        if(!old)g.append(el);
+        else if(old.dataset.j)g.insertBefore(el,old);
+        else if(el.dataset.j||el.dataset.edit!==old.dataset.edit||old.textContent!==el.textContent||old.className!==el.className)old.replaceWith(el);
+    });
+    while(g.children.length>parts.length)g.lastChild.remove();
+}
+let brMode='', brOwner=null, brShown='', brNodes=new Map();
+function draw() {
+    const strip=$('#qStrip'), page=$('#batchRun');
+    if(!Q){strip.hidden=true;return;}
+    initRounds();
+    const groups={wait:[],ok:[],err:[],skip:[],run:[]};
+    for(const j of Q.jobs)groups[j.st].push(j);
+    const {ok,wait,err,skip,run}=groups, current=run[0], next=wait[0];
+    const processed=ok.length+err.length, count=Q.jobs.length;
+    const fraction=processed/Math.max(count,1)*100+'%';
+    const pause=Q.paused||(!running&&!Q.rounds.some(r=>r.paused)), finished=Q.finished;
+    const status=Q.stopped?'已停止':finished?(err.length?'已结束':'已完成'):pause?(current?'本张生成后暂停':'已暂停'):current?'正在生成':!running&&Q.rounds.some(r=>r.paused)?'本批已暂停':'准备生成';
+    const summary=['成功 '+ok.length+' 张',err.length?'失败 '+err.length+' 张':'',skip.length?'跳过 '+skip.length+' 张':''].filter(Boolean).join('    ');
+    strip.hidden=!!(finished&&Q.seen);
+    $('#qBar').style.width=fraction;
+    $('#qTxt').textContent=finished?Q.title+'  '+summary:Q.title+'  '+processed+'/'+count+(pause?'  已暂停':'');
+    if(!page.classList.contains('on'))return;
+    if(finished)Q.seen=true;
+    const g=$('#brGrid');
+    if(brOwner!==Q){roundFilter=-1;brMode='';brOwner=Q;view='table';picked.clear();onlyPicked=false;brNodes.clear();brShown='';g.replaceChildren();}
+    $('#brTitle').textContent=Q.title;
+    $('#brState').hidden=false;
+    const line=$('#brBatches');
+    line.hidden=Q.kind!=='art'&&Q.rounds.length<2;
+    $('#brAgain').hidden=Q.kind!=='art';
+    const pick=$('#brRound');
+    pick.hidden=Q.rounds.length<2;
+    if(pick.options.length!==Q.rounds.length+1){
+        pick.replaceChildren(new Option('全部批次','-1'));
+        Q.rounds.forEach((r,i)=>pick.add(new Option('第 '+(i+1)+' 批',i)));
+    }
+    pick.value=roundFilter;
+    const selected=Q.rounds[roundFilter];
+    $('#brAgain').textContent='再出一批';
+    $('#brAgain').disabled=!!Q.stopped&&running;
+    $('#brRoundPause').hidden=$('#brRoundStop').hidden=!selected||!Q.jobs.some(j=>j.round===roundFilter&&['run','wait'].includes(j.st));
+    $('#brRoundPause').textContent=selected?.paused?'继续本批':'暂停本批';
+    if(selected)for(const k of ['wait','ok','err'])groups[k]=groups[k].filter(j=>j.round===roundFilter);
+    $('#brStatus').textContent=status;
+    $('#brSpin').hidden=!current||!!Q.stopped;
+    $('#brName').textContent=finished||Q.stopped?summary:current?.label||next?.label||summary;
+    $('#brTxt').textContent=processed+' / '+count;
+    $('#brBar').style.width=fraction;
+    $('#brMeter').setAttribute('aria-valuemax',count);
+    $('#brMeter').setAttribute('aria-valuenow',processed);
+    const pa=$('#brPause'),stop=$('#brStop');
+    pa.hidden=stop.hidden=!!(finished||Q.stopped);
+    pa.innerHTML=ico(pause?'play':'pause',18)+(pause?'继续':'暂停');
+    const available=['ok','wait','err'].filter(k=>groups[k].length);
+    if(!available.includes(brMode))brMode='';
+    const mode=brMode||available[0]||'';
+    const tabs=$('#brTabs');tabs.hidden=!mode||available.length===1&&mode==='ok';
+    for(const b of tabs.children){
+        const k=b.dataset.mode,n=groups[k].length;
+        b.hidden=!n;b.textContent=({ok:'已生成',wait:'待生成',err:'失败'})[k]+'  '+n;
+        b.setAttribute('aria-pressed',String(mode===k));
+        b.disabled=available.length===1;
+    }
+    const art=Q.kind==='art',show=art&&mode==='ok';
+    $('#brViews').hidden=!show;
+    for(const b of $('#brViews').children)b.setAttribute('aria-pressed',String(b.dataset.view===view));
+    if(!picked.size)onlyPicked=false;
+    const table=show&&view==='table';
+    const jobs=show&&onlyPicked?groups.ok.filter(j=>picked.has(j.id)):groups[mode]||[];
+    g.classList.toggle('matrix',table);
+    g.classList.toggle('art',art);
+    if(brShown!==mode){brShown=mode;g.replaceChildren();g.parentElement.scrollTop=0;}
+    g.dataset.mode=mode;
+    const ids=new Set(jobs.map(j=>j.id));
+    for(const child of [...g.children])if((child.dataset.j!==undefined&&!ids.has(+child.dataset.j))||(!table&&child.dataset.j===undefined))child.remove();
+    let at=0;
+    for(const j of jobs){
+        const key=j.st+':'+j.id;
+        let node=brNodes.get(key);
+        if(!node){
+            node=document.createElement(mode==='wait'?'div':'button');
+            node.dataset.j=j.id;
+            if(mode==='ok'){
+                node.className='brPhoto';
+                node.innerHTML='<span class="brPicture"></span><span class="brLabel"></span>';
+                node.title=j.label;node.setAttribute('aria-label','查看大图 '+j.label);
+                const pic=node.firstChild;
+                if(art){
+                    const box=document.createElement('div');box.className='brCell';box.dataset.j=j.id;
+                    box.append(node);node=box;
+                    const zoom=document.createElement('button');zoom.className='brZoom';zoom.setAttribute('aria-label','查看大图 '+j.label);zoom.innerHTML=ico('expand',18);node.append(zoom);
+                    const check=document.createElement('i');check.innerHTML=ico('check',18);pic.append(check);
+                }
+                db.thumbUrl(j.path).then(t=>{
+                    if(!t?.url)throw Error();
+                    const im=new Image();im.alt='';im.loading='lazy';im.decoding='async';
+                    im.onerror=()=>{pic.textContent='缩略图不可用';};im.src=t.url;pic.append(im);
+                }).catch(()=>{pic.textContent='缩略图不可用';});
+            }else{
+                node.className='brRow';
+                node.innerHTML='<span class="brIndex"></span><span class="brLabel"></span>';
+                node.firstChild.textContent=String(j.id+1).padStart(2,'0');
+                if(mode==='err'){
+                    const reason=document.createElement('small');reason.textContent=j.err||'生成失败';node.append(reason);
+                    const retry=document.createElement('span');retry.innerHTML=ico('refresh',16)+'重试';node.append(retry);
+                }
+            }
+            node.querySelector('.brLabel').textContent=j.label;
+            brNodes.set(key,node);
+        }
+        if(show){
+            const btn=node.firstChild;
+            btn.setAttribute('aria-pressed',String(picked.has(j.id)));
+            btn.setAttribute('aria-label','选择 '+j.label);
+            node.classList.toggle('saved',!!isExample(j));
+        }
+        if(!table&&g.children[at]!==node)g.insertBefore(node,g.children[at]||null);
+        at++;
+    }
+    if(table)matrix(jobs,g);else g.classList.remove('wide','single','allSaved');
+    for(const key of brNodes.keys()){
+        const [st,id]=key.split(':');
+        if(Q.jobs[+id]?.st!==st)brNodes.delete(key);
+    }
+    $('#brEmpty').hidden=!!mode||!finished;
+    $('#brEmpty').textContent='没有生成图片';
+    const main=$('#brMain'),retry=$('#brRetry');
+    const unsaved=show?[...picked].filter(id=>!isExample(Q.jobs[id])).length:0;
+    main.hidden=art?!unsaved:!ok.length||(Q.opts?.album&&!finished);
+    $('#brFilter').hidden=$('#brClear').hidden=!show||!picked.size;
+    $('#brFilter').textContent=onlyPicked?'显示全部':'只看已选 '+picked.size;
+    $('#brFilter').setAttribute('aria-pressed',String(onlyPicked));
+    retry.hidden=mode!=='err'||err.length<2;
+    main.innerHTML=Q.kind==='art'?'存为例图 '+unsaved:ico('download',20)+(savingAlbum?'正在保存':albumErrors()?'重存失败的图片':'全部存进相册');
+    main.disabled=savingAlbum||main.hidden;
+    main.parentElement.hidden=main.hidden&&retry.hidden&&$('#brFilter').hidden;
+    $('#brAlbum').textContent=albumSummary().trim();
+    $('#brAlbum').hidden=!albumErrors();
+}
+
 
 // ═════ 批量出图（生图页点「1 张」）：同一句 / 每张换（构图 姿势 动作 表情 背景 光线 衣服 词卡） / 一行一张 ═════
 let bg = { mode: 'same', src: 'combo', n: 1, how: 'norep', perChar: false, seedMode: 'rand', album: false, gap: 3 }, plan = [];
@@ -272,11 +478,11 @@ function drawPool() {
 // ═════ 批量出例图 ═════
 let ba = null;
 function storeBatchPrefs(){
-    const {refs,imported,...prefs}=ba;
+    const {refs,imported,includeBlocked,...prefs}=ba;
     A().baOpts=structuredClone({...prefs,mode:imported?'sel':ba.mode});save();
 }
 function baDefaults() { const d = D(); return { mode: 'sel', refs: [], rndN: 6, tpl: { type: 'tpl', key: d.templates.bust ? 'bust' : Object.keys(d.templates)[0] }, char: '', size: '竖', weight: 1, per: 1, sameSeed: true, skipHave: true, attach: true, onlyNoImg: true, tags: [], range: '3-5', negExtra: '', ...(A().baOpts || {}) }; }
-export function openBatchArt(refs) { ba = baDefaults(); ba.refs = refs?.length ? refs : (ba.refs || []).filter(r => M.resolveTicket(D(), r)); if (refs?.length) ba.mode = refs.every(r => r.type === 'artist') ? 'one' : 'sel'; push('batchArt'); }
+export function openBatchArt(refs) { ba = baDefaults(); ba.includeBlocked=false; ba.refs = refs?.length ? refs : (ba.refs || []).filter(r => M.resolveTicket(D(), r)); if(refs?.length)ba.tags=[]; if (refs?.length) ba.mode = refs.every(r => r.type === 'artist') ? 'one' : 'sel'; push('batchArt'); }
 
 function tagChips() {
     const d = D(), cols = Object.values(d.collections || {});
@@ -301,12 +507,12 @@ function initArtistImport(){
         rows=[];
         $('#artistPreview').innerHTML=[...tags].map(([key,tag],i)=>{
             const a=known.get(key);
-            const reason=artistSkip(tag,'batch')?'已拉黑':ba.skipHave&&a?.images?.length?'有例图，跳过':'';
+            const reason=!ba.includeBlocked&&artistSkip(tag,'batch')?'已拉黑':ba.skipHave&&a?.images?.length?'有例图，跳过':'';
             const yes=!omitted.has(key)&&!reason;
             if(yes){rows.push(tag);if(a)existing++;eligible++;}
             return `<label><input type="checkbox" data-key="${esc(key)}" ${yes?'checked':''} ${reason?'disabled':''}><span>${esc(tag)}</span><small>${reason||(a?'已在库中':'新增')}</small></label>`;
         }).join('');
-        $('#artistStats').textContent=`去重 ${repeats} 项，已选 ${rows.length} 位，新增 ${rows.length-existing} 位，预计 ${eligible*ba.per} 张`;
+        $('#artistStats').textContent=`去重 ${repeats} 项，已选 ${rows.length} 位，新增 ${rows.length-existing} 位，预计 ${eligible*ba.per*columnCount()} 张`;
         apply.disabled=!rows.length;
         apply.textContent='导入画师库并选用 '+rows.length+' 位';
     }
@@ -345,8 +551,8 @@ function initArtistImport(){
 }
 function baList() {
     const d = D();
-    if (ba.mode === 'sel') return ba.refs.filter(r => M.resolveTicket(d, r) && !(ba.skipHave && M.resolveTicket(d, r).item.images.length));
-    if (ba.mode === 'one') { const base = ba.imported ? ba.refs : ba.refs.length && ba.refs.every(r => r.type === 'artist') ? ba.refs : Object.values(d.artists).map(a => ({ type: 'artist', id: a.id })); const allowed=new Set(M.tagPool(d,ba.tags));return base.filter(r => { const a = d.artists[r.id]; return a && allowed.has(a) && !artistSkip(a.tag, 'batch') && !(ba.skipHave && a.images.length); }); }
+    if (ba.mode === 'sel') return ba.refs.filter(r => M.resolveTicket(d, r) && (ba.includeBlocked||!skipIn(r,'batch')) && !(ba.skipHave && M.resolveTicket(d, r).item.images.length));
+    if (ba.mode === 'one') { const base = ba.imported ? ba.refs : ba.refs.length && ba.refs.every(r => r.type === 'artist') ? ba.refs : Object.values(d.artists).map(a => ({ type: 'artist', id: a.id })); const allowed=new Set(M.tagPool(d,ba.tags));return base.filter(r => { const a = d.artists[r.id]; return a && allowed.has(a) && (ba.includeBlocked||!artistSkip(a.tag,'batch')) && !(ba.skipHave && a.images.length); }); }
     return Array.from({ length: ba.rndN }, () => null);
 }
 function tplName(t) { const d = D(); if(t?.type==='none')return '未设置'; if (t?.type === 'own') return t.text.slice(0, 16); if (t?.type === 'scene') return t.n || t.text.slice(0, 12); if (t?.type === 'srand') return '按标签随机 ' + t.label; if (t?.type === 'fixed') return '固定提示词 ' + (A().fixed.find(f => f.id === t.id)?.n || ''); const x = d.templates[t?.key]; return x?.name || ({ head: '头像', bust: '胸像', full: '立绘' }[t?.key]) || t?.key || '默认'; }
@@ -360,8 +566,10 @@ function drawBa() {
         else if(!t)ba.tpl={type:'none'};
     }
     if(ba.tpl?.type==='fixed'&&!A().fixed.some(f=>f.id===ba.tpl.id))ba.tpl={type:'none'};
-    if(ba.char&&!d.characters?.[ba.char])ba.char='';
-    const L=baList(),n=L.length*ba.per;storeBatchPrefs();
+    ba.chars=(ba.chars||[ba.char]).filter(k=>d.characters?.[k]);
+    ba.char=ba.chars[0]||'';
+    ba.extra=(ba.extra||[]).filter(id=>A().fixed.some(x=>x.id===id)&&id!==ba.tpl.id);
+    const L=baList(),n=L.length*ba.per*columnCount();storeBatchPrefs();
     $$('#baMode button').forEach(b => b.classList.toggle('on', b.dataset.v === ba.mode));
     let top = '';
     if (ba.mode === 'sel') {
@@ -370,26 +578,28 @@ function drawBa() {
         const all = ba.imported || ba.refs.length && ba.refs.every(r => r.type === 'artist');
         top = all ? `<div class="sec"><h2>选了 ${ba.refs.length} 位画师</h2></div>` : `<div class="sec"><h2>从哪些画师里出</h2></div>${tagChips()}`;
         if(all)top+='<div class="artistList">'+ba.refs.map((r,i)=>`<button data-rm="${i}">${esc(d.artists[r.id]?.tag||'已移除')}${ico('x',16)}</button>`).join('')+'</div>';
-        top+=`<p class="ctr sub">已排除黑名单${ba.skipHave?'和已有例图的画师':''}，本次 ${L.length} 位</p>`;
+        top+=`<p class="ctr sub">本次 ${L.length} 位</p>`;
     } else {
-        const pool = M.tagPool(d,ba.tags).filter(a=>!artistSkip(a.tag,'batch'));
+        const pool = M.tagPool(d,ba.tags).filter(a=>(ba.includeBlocked||!artistSkip(a.tag,'batch')));
         top = `<div class="sec"><h2>从哪些画师里抽</h2></div>${tagChips()}<p class="ctr sub">能抽的画师 ${pool.length} 位</p>
           <div class="sec"><h2>每串几位</h2></div><div class="seg2 mx16" id="baRange">${['2-4', '3-5', '3-7', '5-8'].map(r => `<button data-rg="${r}"${ba.range === r ? ' class="on"' : ''}>${r.replace('-', ' 到 ')} 位</button>`).join('')}</div>
           <div class="list mt12"><div class="srow static">${ico('dice', 22)}<span class="t">组几串</span><span class="stp"><button data-st="-1" aria-label="减">${ico('neg', 18)}</button><b>${ba.rndN}</b><button data-st="1" aria-label="加">${ico('plus', 18)}</button></span></div></div>`;
     }
     const wseg = `<input class="batchNum" aria-label="权重" type="number" inputmode="decimal" id="baWeight" step="any" min="0.01" max="100" value="${Number(ba.weight)}">`;
     const stat = (ic, t, tail, attrs = '') => `<div class="srow static"${attrs}>${ico(ic, 22)}<span class="t">${t}</span>${tail}</div>`;
-    const chName = ba.char ? D().characters?.[ba.char]?.name || '不要' : '不要';
+    const chName=ba.chars.map(k=>d.characters[k].name).join('、')||'不要';
     $('#baBody').innerHTML = top + `
       <div class="sec"><h2>画什么</h2></div><div class="list">
         ${row({ ic: 'book', t: '固定正面', v: esc(tplName(ba.tpl)), attrs: ' data-ba="tpl"' })}
         <div class="srow static">${ico('neg', 22)}<span class="t" style="flex:0 0 auto">固定负面</span><input class="line" id="baNeg" style="flex:1;height:36px;text-align:left;background:var(--bg);box-shadow:none" value="${esc(ba.negExtra || '')}" placeholder="每串都带上"></div>
+        ${A().fixed.some(x=>x.id!==ba.tpl.id)?row({ic:'compare',t:'追加对照模板',v:ba.extra.length?ba.extra.length+' 套':'不追加',attrs:' data-ba="extra"'}):''}
         ${row({ ic: 'user', t: '角色', v: esc(chName), attrs: ' data-ba="char"' })}
         ${row({ ic: 'shape', t: '尺寸', v: sizeName(ba.size), attrs: ' data-ba="size"' })}
       </div>
       <div class="sec"><h2>怎么出</h2></div><div class="list">
+        ${row({ic:'ban',t:ba.mode==='sel'?'本次包含黑名单画师串':'本次包含黑名单画师',go:false,tail:boxEl(!!ba.includeBlocked),attrs:' data-tg="includeBlocked"'})}
         ${stat('gauge', '权重', wseg)}
-        ${stat('img',ba.mode==='one'?'每位张数':'每串张数',`<input class="batchNum" aria-label="每串张数" type="number" inputmode="numeric" id="baNumber" min="1" max="100" step="1" value="${Number(ba.per)}">`)}
+        ${stat('img',columnCount()>1?'每格张数':ba.mode==='one'?'每位张数':'每串张数',`<input class="batchNum" aria-label="每串张数" type="number" inputmode="numeric" id="baNumber" min="1" max="100" step="1" value="${Number(ba.per)}">`)}
         ${row({ ic: 'seed', t: '同一个种子', go: false, tail: boxEl(ba.sameSeed), attrs: ' data-tg="sameSeed"' })}
         ${ba.mode === 'rnd' ? '' : row({ ic: 'check', t: '已有例图的跳过', go: false, tail: boxEl(ba.skipHave), attrs: ' data-tg="skipHave"' })}
         ${row({ ic: 'book', t: ba.mode === 'rnd' ? '出完收进画师库并挂例图' : '出完自动挂例图', go: false, tail: boxEl(ba.attach), attrs: ' data-tg="attach"' })}
@@ -409,10 +619,11 @@ function multiPick(title, items, sel) {
         openSheet('pick'); sh.addEventListener('closed', end);
     });
 }
+function columnCount(){return Math.max(1,ba.chars?.length||0)*(1+(ba.extra?.length||0));}
 function startBa() {
     const d = D(), L = baList(); storeBatchPrefs();
     const jobs = [];
-    const pool = () => M.tagPool(d,ba.tags).filter(a=>!artistSkip(a.tag,'batch'));
+    const pool = () => M.tagPool(d,ba.tags).filter(a=>(ba.includeBlocked||!artistSkip(a.tag,'batch')));
     const [lo, hi] = (ba.range || '3-5').split('-').map(Number);
     for (const r of L) {
         let shared;
@@ -424,8 +635,27 @@ function startBa() {
             jobs.push(shared={ label: '随机 ' + pk.slice(0, 2).map(t => t.replace(/^artist:/, '')).join(' + '), text: pk.join(', ') });
         }
     }
-    if (ba.tpl?.type === 'srand') { const pool=ba.tpl.list.filter(x=>fitsCast(x,ba.char?1:0)); if(!pool.length)return toast('没有符合出场人数的固定词，请换一组标签'); let d = []; for (const j of jobs) { if (!d.length) d = shuffle(pool); j.scene = d.pop(); j.label += ' ' + (j.scene.n || ''); } }
-    startQueue('art', '批量出例图', jobs, { negExtra: ba.negExtra, tpl: ba.tpl, char: ba.char, looks:ba.char&&A().nextLooks?.[ba.char]?{[ba.char]:structuredClone(A().nextLooks[ba.char])}:{}, size: ba.size, weight: ba.weight, sameSeed: ba.sameSeed, attach: ba.attach, gap: 2 });
+    const chars=ba.chars.length?ba.chars:[''];
+    const templates=[ba.tpl,...ba.extra.map(id=>({type:'fixed',id}))];
+    const columns=[];
+    const scenePool=ba.tpl.type==='srand'?ba.tpl.list.filter(x=>fitsCast(x,ba.char?1:0)):[];
+    if(ba.tpl.type==='srand'&&!scenePool.length)return toast('没有符合出场人数的固定词，请换一组标签');
+    let deck=[];
+    for(const char of chars)for(const tpl of templates)for(let k=0;k<ba.per;k++){
+        if(tpl.type==='srand'&&!deck.length)deck=shuffle(scenePool);
+        const scene=tpl.type==='srand'?deck.pop():undefined;
+        const fixed=tpl.type==='fixed'?A().fixed.find(x=>x.id===tpl.id):null;
+        const resolved=fixed?{type:'scene',n:fixed.n,text:fixed.t,neg:fixed.neg}:tpl;
+        const charName=d.characters?.[char]?.name||'';
+        const tplNameText=tpl.type==='none'?'':tplName(tpl).replace(/^固定提示词 /,'');
+        columns.push({char,charName,tpl:tpl.type==='srand'?{type:'srand'}:resolved,tplName:tplNameText,scene,rep:ba.per>1?k+1:0});
+    }
+    const batch=[];
+    for(let i=0;i<jobs.length;i+=ba.per){
+        const base=jobs[i],rowName=base.ref?M.ticketName(d,base.ref):base.label;
+        for(const col of columns)batch.push({...base,...col,rowId:i,rowName,label:[rowName,col.charName,col.scene?.n||col.tplName,col.rep||''].filter(Boolean).join('  ')});
+    }
+    startQueue('art', '批量出例图', batch, { includeBlocked:!!ba.includeBlocked,negExtra: ba.negExtra, tpl: ba.tpl, char: ba.char, looks:Object.fromEntries(chars.filter(k=>A().nextLooks?.[k]).map(k=>[k,structuredClone(A().nextLooks[k])])), size: ba.size, weight: ba.weight, sameSeed: ba.sameSeed, attach: ba.attach, gap: 2 });
 }
 
 async function compareBatch(styles){
@@ -473,17 +703,61 @@ export async function initQueue() {
     $('#tryStyles').onclick=()=>compareBatch(true);
     $('#tryClothes').onclick=()=>compareBatch(false);
     try { Q = await db.kvGet('queue'); } catch { Q = null; }
-    if (Q?.jobs) { for (const j of Q.jobs) if (j.st === 'run') j.st = 'wait'; } else Q = null;
+    if (Q?.jobs) { initRounds(); for (const j of Q.jobs) if (j.st === 'run') j.st = 'wait'; } else Q = null;
     draw();
     $('#qStrip').onclick = () => push('batchRun');
-    onPage.batchRun = () => { $('#brGrid').innerHTML = ''; if (!Q) { for(const id of ['brPause','brStop','brMain','brRetry'])$('#'+id).hidden=true; $('#brTitle').textContent = '批量'; $('#brGrid').innerHTML = '<div class="empty" style="grid-column:1/-1"><p>现在没有在出的批量</p></div>'; $('#brTxt').textContent = ''; $('#brBar').style.width = 0; return; } draw(); };
-    $('#brPause').onclick = () => { if (!Q) return; if (Q.paused || !running) { Q.paused = false; runQueue(); } else { Q.paused = true; persist(); draw(); toast('出完这张就停'); } };
+    onPage['batchRun:back']=draw;
+    onPage.batchRun=()=>{
+        if(Q)return draw();
+        for(const id of ['brState','brTabs','brViews','brPause','brStop'])$('#'+id).hidden=true;
+        $('#brMain').parentElement.hidden=true;
+        $('#brGrid').replaceChildren();$('#brTitle').textContent='批量';
+        $('#brEmpty').hidden=false;$('#brEmpty').textContent='暂无批量任务';
+    };
+    $('#brRound').onchange=e=>{roundFilter=+e.target.value;picked.clear();brShown=brMode='';draw();};
+    $('#brRoundPause').onclick=()=>{
+        const r=Q.rounds[roundFilter];r.paused=!r.paused;
+        persist();draw();if(!r.paused&&!Q.paused)runQueue();
+    };
+    $('#brRoundStop').onclick=async()=>{
+        const i=roundFilter,r=Q.rounds[i];
+        if(!await ask({title:'停止第 '+(i+1)+' 批？',ok:'停止',danger:true}))return;
+        r.stopped=true;r.paused=false;
+        for(const j of Q.jobs)if(j.round===i){
+            if(j.st==='wait')j.st='skip';
+            else if(j.st==='run')ctl?.abort();
+        }
+        persist();draw();if(!running&&!queueBusy())finish();
+    };
+    $('#brAgain').onclick=async()=>{
+        const i=roundFilter<0?Q.rounds.length-1:roundFilter;
+        const jobs=Q.jobs.filter(j=>j.round===i).map(j=>j.p).filter(p=>!p.ref||!skipIn(p.ref,'batch')||Q.rounds[i].opts.includeBlocked);
+        if(!jobs.length)return toast('这些画师均已拉黑，可在批量设置中允许本次生成');
+        if(!await ask({title:'换种子再出 '+jobs.length+' 张？',desc:'沿用第 '+(i+1)+' 批的画师、角色和提示词，可能消耗点数。',ok:'追加生成'}))return;
+        startQueue('art',Q.title,jobs,{...Q.rounds[i].opts,repeatRound:true});
+    };
+    $('#brTabs').onclick=e=>{if(e.target.dataset.mode){brMode=e.target.dataset.mode;draw();}};
+    $('#brViews').onclick=e=>{if(e.target.dataset.view){view=e.target.dataset.view;brShown='';draw();}};
+    $('#brClear').onclick=()=>{picked.clear();draw();};
+    $('#brFilter').onclick=()=>{onlyPicked=!onlyPicked;brShown='';draw();};
+    $('#brPause').onclick = () => { if (!Q) return; if (Q.paused || (!running&&!Q.rounds.some(r=>r.paused))) { Q.paused = false; persist(); draw(); runQueue(); } else { Q.paused = true; persist(); draw(); toast('出完这张就停'); } };
     $('#brStop').onclick = async () => { if (!Q) return; if (!(await ask({ title: '停止这一批？', desc: '已经出好的图都留着', ok: '停止', danger: true }))) return; Q.stopped = true; Q.paused = true; for (const j of Q.jobs) if (j.st === 'wait') j.st = 'skip'; ctl?.abort(); N.stopQueue(); if (!running) finish(); persist(); draw(); };
-    $('#brRetry').onclick = () => { if (!Q) return; for (const j of Q.jobs) if (j.st === 'err') { j.st = 'wait'; delete j.err; } Q.finished = false; Q.seen = false; Q.stopped = false; persist(); draw(); runQueue(); };
-    $('#brGrid').onclick = e => { const b = e.target.closest('[data-j]'); if (!b || !Q) return; const j = Q.jobs[+b.dataset.j]; if (j.st === 'ok') push('viewer', { path: j.path }); if (j.st === 'err') { toast(j.err || '这张失败了'); j.st = 'wait'; Q.finished = false; Q.stopped = false; persist(); draw(); runQueue(); } };
+    $('#brRetry').onclick = () => { if (!Q) return; for (const j of Q.jobs) if (j.st === 'err'&&(roundFilter<0||j.round===roundFilter)) { j.st = 'wait'; Q.rounds[j.round].paused=Q.rounds[j.round].stopped=false;delete j.err; } Q.finished = false; Q.seen = false; Q.stopped = false; persist(); draw(); runQueue(); };
+    $('#brGrid').onclick=e=>{
+        const edit=e.target.closest('[data-edit]');
+        if(edit)return push('artEdit',Q.jobs[+edit.dataset.edit].p.ref);
+        const b=e.target.closest('[data-j]');if(!b||!Q)return;
+        const j=Q.jobs[+b.dataset.j];
+        if(j.st==='ok'){
+            if(Q.kind!=='art'||e.target.closest('.brZoom'))return push('viewer',{path:j.path,batch:Q.kind==='art'?()=>Q.jobs.filter(x=>x.st==='ok'&&(roundFilter<0||x.round===roundFilter)&&(!onlyPicked||picked.has(x.id))).map(x=>({path:x.path,ref:exampleRef(x),label:x.p.rowName||x.label})):null});
+            picked.has(j.id)?picked.delete(j.id):picked.add(j.id);draw();
+        }else if(j.st==='err'){
+            j.st='wait';delete j.err;Q.rounds[j.round].paused=Q.rounds[j.round].stopped=false;Q.finished=Q.seen=Q.stopped=false;persist();draw();runQueue();
+        }
+    };
     $('#brMain').onclick = async () => {
-        if (!Q) return; const ok = Q.jobs.filter(j => j.st === 'ok');
-        if (Q.kind === 'art') { push('compare', ok); return; }
+        if (!Q) return; const ok = Q.jobs.filter(j => j.st === 'ok'&&(roundFilter<0||roundFilter===j.round));
+        if (Q.kind === 'art') { savePicked(); return; }
         if(savingAlbum || !ok.length)return;
         const targets=albumErrors()?ok.filter(j=>j.albumError):ok;
         savingAlbum=true;draw();
@@ -493,14 +767,6 @@ export async function initQueue() {
             persist();
             toast(n===targets.length ? '已保存 '+n+' 张' : '成功 '+n+' 张，失败 '+(targets.length-n)+' 张，可重存');
         } finally { savingAlbum=false;draw(); }
-    };
-    onPage.compare = list => { $('#cmpBody').innerHTML = list.map(j => `<figure data-p="${esc(j.path)}"><img data-p="${esc(j.path)}" alt=""><figcaption>${esc(j.label)}</figcaption></figure>`).join(''); for (const i of $$('#cmpBody img')) db.imageUrl(i.dataset.p).then(u => { i.src = u; }).catch(() => {}); };
-    $('#cmpBody').onclick = async e => {
-        const f = e.target.closest('figure[data-p]'); if (!f) return;
-        const path = f.dataset.p, item = D().history.find(h => h.url === path);
-        const i = await menu('这张', [{ t: '存成例图', ic: 'book' }, { t: '看大图', ic: 'expand' }]);
-        if (i === 0) (await import('./app.js')).saveAsExample(path, item).catch(er => toast(errText(er)));
-        if (i === 1) push('viewer', { path });
     };
     // 批量出图面板
     $('#bgMode').onclick = e => { const b = e.target.closest('button'); if (b) { bg.mode = b.dataset.v; if (bg.mode === 'mix' && bg.n < 2) bg.n = 8; plan = []; drawBg(); } };
@@ -558,7 +824,13 @@ export async function initQueue() {
             if(v==='none:')ba.tpl={type:'none'};else if (v === 'scur:') ba.tpl = { type: 'scene', n: cur.n || '', text: cur.t, neg: cur.neg || '' };
             else if (v === 'srand:') { if (!sf.list.length) { toast('固定提示词库里选的标签下没有内容'); } else ba.tpl = { type: 'srand', label: [sf.tab, ...sf.tags].join(' '), list: sf.list.map(p => ({ n: p.n, t: p.t, tags:p.tags,castHints:p.castHints, neg: p.neg || '' })) }; }
             else if (v === 'own:') { const t = await ask({ title: '固定正面', ok: '用这段', input: ba.tpl.type === 'own' ? ba.tpl.text : '', placeholder: '1boy, upper body, simple background' }); if (t) ba.tpl = { type: 'own', text: t }; } else if (v) { const [type, k] = v.split(/:(.*)/); ba.tpl = type === 'tpl' ? { type, key: k } : { type, id: k }; } }
-        if (b.dataset.ba === 'char') { const cs = Object.values(d.characters || {}); const v = await pick('角色', [{ v: '', t: '不要', ic: 'x' }, ...cs.map(c => ({ v: c.key, t: c.name, ic: 'user' }))], ba.char); if (v !== undefined) ba.char = v; }
+        if(b.dataset.ba==='char'||b.dataset.ba==='extra'){
+            const chars=b.dataset.ba==='char',key=chars?'chars':'extra';
+            const opts=chars?Object.values(d.characters||{}).map(c=>({v:c.key,t:c.name})):A().fixed.filter(x=>x.id!==ba.tpl.id).map(x=>({v:x.id,t:x.n||x.t.slice(0,24)}));
+            if(!opts.length)return toast('还没有可选角色');
+            const sel=new Set(ba[key]);await multiPick(chars?'每个角色单独一列':'追加对照模板',opts,sel);
+            ba[key]=[...sel];drawBa();return;
+        }
         if (b.dataset.ba === 'size') { const v = await pick('尺寸 都不花 Anlas', SIZE_LIST.map(x => ({ v: x.k, t: sizeName(x.k) + '　' + x.w + '×' + x.h, ic: 'shape' })), ({ '竖': '832x1216', '横': '1216x832', '方': '1024x1024' })[ba.size] || ba.size); if (v) ba.size = v; }
         drawBa();
     };
@@ -572,7 +844,7 @@ export async function initQueue() {
         if(el.id==='baNeg')ba.negExtra=el.value.trim();
         else if(el.matches('#baWeight,#baNumber')){
             if(el.value&&el.validity.valid)ba[el.id==='baWeight'?'weight':'per']=+el.value;
-            const n=baList().length*ba.per;
+            const n=baList().length*ba.per*columnCount();
             $('#baGo').disabled=!n||[...$('#baBody').querySelectorAll('.batchNum')].some(x=>!x.value||!x.validity.valid);
             $('#baGo').innerHTML=ico('play',20)+'开始出 '+n+' 张'+(G().free?'':' 会花 Anlas');
         }else return;

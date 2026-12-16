@@ -6,6 +6,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override public void onCreate(Bundle state) {
         registerPlugin(ZhikuAlbum.class);
+        registerPlugin(ZhikuUpdate.class);
         super.onCreate(state);
     }
 }

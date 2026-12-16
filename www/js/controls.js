@@ -1,3 +1,5 @@
+import {editTags,renderLib} from './lib.js';
+import {isBlocked,blockSheet,unblock} from './extra.js';
 import {exportImage,editWatermark} from './watermark.js';
 import { $,D,A,save,toast,errText,db,saveFile,onPage,back,dayLabel,openSheet,closeSheet,pick,ask,longPress,esc,M } from './ui.js';
 import {ico} from './kit.js';
@@ -94,11 +96,41 @@ export function viewer(act){
     const root=$('#viewer'),img=$('#vImg'),title=$('#vTitle'),pts=new Map();
     let owner,paths,index,item,path,z,x,y,start,pinch,tap,hold,fade,moved,held,last=0;
     const bar=document.createElement('div');bar.id='viewerQuick';root.append(bar);
-    bar.innerHTML=[['album','download','下载'],['grade','palette','调色'],['vibe','layers','氛围'],['artist','edit','调串'],['save','book','例图'],['more','more','更多']].map(([id,icon,t])=>`<button data-quick="${id}">${ico(icon,22)}${t}</button>`).join('');
-    bar.insertAdjacentHTML('beforeend','<small>AI 重绘可能消耗点数</small>');
+    let batch,current;
+    function tools(){
+        const ref=current?.ref,artist=ref&&M.resolveTicket(D(),ref)?.item;
+        root.classList.toggle('batchViewer',!!batch);
+        const rows=artist?[
+            ['tags','tag','标签'],['fav','heart',artist.fav?'已收藏':'收藏'],
+            ['ban',isBlocked(ref)?'undo':'ban',isBlocked(ref)?'移出黑名单':'拉黑'],
+            ['note','edit','备注'],['more','more','更多']
+        ]:[['album','download','下载'],['grade','palette','调色'],['vibe','layers','氛围'],['artist','edit','调串'],['save','book','例图'],['more','more','更多']];
+        bar.innerHTML=rows.map(([id,icon,t])=>`<button data-quick="${id}">${ico(icon,22)}${t}</button>`).join('');
+        if(!artist)bar.insertAdjacentHTML('beforeend','<small>AI 重绘可能消耗点数</small>');
+        else{
+            const tags=(artist.collections||[]).map(id=>D().collections[id]?.name).filter(Boolean);
+            if(tags.length){const label=document.createElement('small');label.textContent=tags.join('  ');bar.append(label);}
+            bar.querySelector('[data-quick=fav]').setAttribute('aria-pressed',String(!!artist.fav));
+        }
+    }
+    root.addEventListener('artistchange',()=>{if(batch&&root.classList.contains('on'))tools();});
     bar.onpointerdown=e=>{e.stopPropagation();clearTimeout(tap);last=0;};
-    bar.onclick=e=>{const b=e.target.closest('button');if(!b||!path)return;if(b.dataset.quick==='more')return actions();act(b.dataset.quick,path,item,index===0&&owner);};
-    const reveal=()=>{title.style.opacity=1;clearTimeout(fade);fade=setTimeout(()=>title.style.opacity=0,2800);};
+    bar.onclick=async e=>{
+        const b=e.target.closest('button');if(!b||!path)return;
+        const ref=current?.ref,artist=ref&&M.resolveTicket(D(),ref)?.item;
+        if(artist){
+            switch(b.dataset.quick){
+            case 'tags':return editTags(ref);
+            case 'fav':artist.fav=!artist.fav;save({flush:true});renderLib();return;
+            case 'ban':return isBlocked(ref)?unblock(ref):blockSheet(ref);
+            case 'note':{
+                const note=await ask({title:M.ticketName(D(),ref),input:artist.note||'',placeholder:'画师备注',ok:'保存'});
+                if(typeof note==='string'){artist.note=note.trim();save({flush:true});renderLib();}return;
+            }
+            }
+        }
+        if(b.dataset.quick==='more')return actions();act(b.dataset.quick,path,item,index===0&&owner);};
+    const reveal=()=>{title.style.opacity=1;clearTimeout(fade);if(!batch)fade=setTimeout(()=>title.style.opacity=0,2800);};
     function paint(){
         const k=Math.min(root.clientWidth/img.naturalWidth,root.clientHeight/img.naturalHeight);
         const bound=(v,d)=>Math.sign(v)*Math.min(Math.abs(v),Math.max(0,d/2));
@@ -107,14 +139,30 @@ export function viewer(act){
         img.style.transform=`translate(${x}px,${y}px) scale(${z})`;
     }
     async function show(i){
+        if(batch){
+            const list=batch();
+            const prev=path,offset=i-index;
+            if(prev&&paths[index]===prev&&Number.isInteger(offset)){
+                const currentIndex=list.findIndex(j=>j.path===prev);
+                if(currentIndex>=0)i=currentIndex+offset;
+            }
+            paths=list.map(j=>j.path);
+            if(!paths[i])return;
+            current=list[i];owner=current.ref;
+        }
         if(!paths[i])return;
+        tools();
         index=i;path=paths[i];root.dataset.path=path;item=D().history.find(h=>db.historyPath(h)===path);z=1;x=y=0;paint();
         title.textContent=[item?.at&&dayLabel(item.at)+' '+new Date(item.at).toTimeString().slice(0,5),item?.artName||(item?.ref&&M.ticketName(D(),item.ref)),(i+1)+' / '+paths.length].filter(Boolean).join('　');
-        reveal();const src=await db.imageUrl(paths[i]).catch(()=>'');if(index===i)img.src=src;
+        if(batch){
+            title.textContent=(current.ref&&M.resolveTicket(D(),current.ref)?M.ticketName(D(),current.ref):current.label)+'    '+(i+1)+' / '+paths.length;
+        }
+        reveal();const target=path;img.removeAttribute('src');
+        const src=await db.imageUrl(target).catch(()=>'');if(path===target)img.src=src;
     }
     onPage.viewer=arg=>{
         pts.clear();clearTimeout(tap);last=0;
-        owner=arg.owner;paths=owner?[arg.path]:D().history.map(db.historyPath).filter(Boolean);if(!paths.includes(arg.path))paths.unshift(arg.path);
+        batch=arg.batch;current=null;index=-1;path=null;owner=arg.owner;paths=batch?batch().map(j=>j.path):owner?[arg.path]:D().history.map(db.historyPath).filter(Boolean);if(!paths.includes(arg.path))paths.unshift(arg.path);
         show(paths.indexOf(arg.path));
     };
     async function actions(){

@@ -69,7 +69,16 @@ function counts() {
     const [a, b, c] = $$('#libTabs button');
     a.textContent = `画师串 ${Object.keys(d.groups).length}`; b.textContent = `单个画师 ${Object.keys(d.artists).length}`; c.textContent = `收藏 ${fav}`;
 }
+function updateArtistBlock(){
+    const b=$('#aeBlock');
+    if(!b||editing?.type!=='artist')return;
+    const blocked=isBlocked(editing);
+    b.innerHTML=ico(blocked?'undo':'ban',16)+(blocked?'移出黑名单':'加入黑名单');
+    b.onclick=()=>{if(isBlocked(editing)){unblock(editing);updateArtistBlock();}else blockSheet(editing);};
+}
 export function renderLib() {
+    updateArtistBlock();
+    $('#viewer')?.dispatchEvent(new Event('artistchange'));
     const tags=Object.values(D().collections||{});
     if(!tags.some(c=>c.id===filterTag))filterTag='';
     $('#tagFilters').innerHTML=[{id:'',name:'全部'},...tags].map(c=>'<button data-tag="'+esc(c.id)+'" class="'+(filterTag===c.id?'on':'')+'">'+esc(c.name)+'</button>').join('')+'<button id="addTag">＋ 标签</button>';
@@ -139,7 +148,7 @@ async function editTag(id){
     }else return;
     save({flush:true});endSel();renderLib();
 }
-function editTags(r){
+export function editTags(r){
     const d=D(),t=M.resolveTicket(d,r);if(!t)return;
     const fields=$('#panelFields'),done=$('#panelDone');
     $('#panelTitle').textContent='编辑标签';
@@ -149,7 +158,7 @@ function editTags(r){
         const keys=[...fields.querySelectorAll('input:checked')].map(el=>el.value);
         t.item.collections=[...new Set([...keys,...$('#newTagName').value.split(/[,，]/).map(newTag).filter(Boolean)])];
         closeSheet();save({flush:true});renderLib();
-        if($('#aeTags'))$('#aeTags').textContent=tagTitle(t.item);
+        if($('#aeTags')&&editing&&M.sameRef(editing,r))$('#aeTags').textContent=tagTitle(t.item);
     };
     openSheet('panel');fields.scrollTop=0;
 }
@@ -312,8 +321,8 @@ async function sampleFor(r) {
     const d = D(), tpl = d.templates.bust || Object.values(d.templates)[0];
     toast('在出例图…');
     try {
-        const pos = [M.ticketString(d, r), tpl.positive].filter(Boolean).join(', ');
-        const res = await N.generate({ positive: pos, negative: [tpl.negative, M.ticketNeg(d, r)].filter(Boolean).join(', '), width: 832, height: 1216 });
+        const pos = [M.ticketString(d, r), tpl?.positive||'solo, upper body'].filter(Boolean).join(', ');
+        const res = await N.generate({ positive: pos, negative: [tpl?.negative, M.ticketNeg(d, r)].filter(Boolean).join(', '), width: 832, height: 1216 });
         const im = await db.putImage(res.image);
         M.resolveTicket(d, r).item.images.push({ id: M.uid('i'), path: im.path, nsfw: false, template: 'bust', createdAt: Date.now() });
         d.history.unshift({ id: M.uid('h'), url: im.path, thumb: im.path, w: im.w, h: im.h, sent: res.sent, from: '例图', at: Date.now() });
@@ -327,16 +336,30 @@ function initEdit() {
     onPage['artEdit:back']=drawImgs;
     onPage.artEdit = r => {
         editing = r; const d = D(), t = r && M.resolveTicket(d, r);
-        $('#aeTitle').textContent = r ? (r.type === 'group' ? t.item.name || '画师串' : '单个画师') : '新建画师串';
+        $('#artEdit').classList.toggle('individual',r?.type==='artist');
+        $('#aeTitle').textContent = r?.type==='artist'?t.item.tag.replace(/^artist:/,''):r ? (r.type === 'group' ? t.item.name || '画师串' : '单个画师') : '新建画师串';
         $('#aeVer').hidden = r?.type !== 'group';
-        const it = t?.item || {};
+        const it = t?.item || {};$('#aeForm').after($('#aeImgs'));
         $('#aeForm').innerHTML = `
-          ${r?.type === 'artist' ? `<div class="fld"><span class="lab">画师</span><div class="line ctr">${esc(it.tag)}</div></div>` : `<div class="fld"><label for="aeName">名字</label><input id="aeName" class="line" value="${esc(it.name || '')}" placeholder="不填就用前两位画师的名字"></div>
+          ${r?.type === 'artist' ? `<div class="aeTools"><button id="aeSample"></button><button id="aeBlock"></button></div>` : `<div class="fld"><label for="aeName">名字</label><input id="aeName" class="line" value="${esc(it.name || '')}" placeholder="不填就用前两位画师的名字"></div>
           <div class="fld"><label for="aeStr">画师串</label><textarea id="aeStr" class="line" rows="5" placeholder="artist:xxx, 1.2::artist:yyy::">${esc(r ? M.ticketString(d, r) : '')}</textarea></div>
           <div class="fld"><label for="aeNeg">默认负面</label><textarea id="aeNeg" class="line" rows="2" placeholder="这串专用的负面，可以不写">${esc(it.neg || '')}</textarea></div>`}
           <div class="fld"><label for="aeNote">备注</label><input id="aeNote" class="line" value="${esc(it.note || '')}" placeholder="比如适合什么题材"></div>
           ${r?.type === 'artist' ? '' : `<div class="list flat">${row({ ic: 'model', t: '绑定模型', v: esc(it.model ? modelShort(it.model) : '跟着设置'), attrs: ' id="aeModel"' })}</div>`}`;
         const form=$('#aeForm');
+        if(r?.type==='artist'){
+            updateArtistBlock();
+            const sample=$('#aeSample');
+            sample.innerHTML=ico('img',18)+'生成例图';
+            sample.onclick=async()=>{
+                if(isBlocked(r)&&!await ask({title:'为黑名单画师生成一张例图？',desc:'仅本次使用，保留黑名单设置',ok:'生成一次'}))return;
+                sample.disabled=true;sample.textContent='正在生成';
+                try{await sampleFor(r);}finally{
+                    sample.disabled=false;sample.innerHTML=ico('img',18)+'生成例图';
+                    if(editing===r)drawImgs();
+                }
+            };
+        }
         if(r){
             const tags=document.createElement('button');tags.className='act';tags.id='aeTags';tags.textContent=tagTitle(it);
             tags.onclick=()=>editTags(r);form.append(tags);
@@ -376,6 +399,8 @@ async function drawImgs() {
     if (!item) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="sec"><h2>例图 ${item.images.length || ''}</h2><label class="act">${ico('plus', 16)}从相册加<input type="file" id="aeAdd" accept="image/*" multiple hidden></label></div>` + (item.images.length ? `<div class="imgs">${item.images.map(i => `<button data-p="${esc(i.path)}" aria-label="例图"></button>`).join('')}</div>` : '<p class="ctr sub">暂无例图</p>');
     $('#aeAdd').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) { try { const im = await db.putImage(f); item.images.push({ id: M.uid('i'), path: im.path, nsfw: false, template: '', createdAt: Date.now() }); } catch (er) { toast(errText(er)); } } save(); drawImgs(); renderLib(); toast(`已加 ${fs.length} 张`); };
+    if(editing.type==='artist')$('#aeForm').before(box);
+    else $('#aeForm').after(box);
     const title=box.querySelector('h2');
     for(const b of box.querySelectorAll('[data-p]')){
         b.hidden=true;

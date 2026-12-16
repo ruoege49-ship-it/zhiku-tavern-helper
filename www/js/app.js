@@ -20,7 +20,7 @@ import { migrateLegacyData } from './legacy-merge.js';
 
 import { initVibes, useVibe, selected, vibeCost, vibeRefs, vibeButton } from './vibes.js';
 import { initControls, tuning, viewer, genderChoice } from './controls.js';
-export const VERSION = '0.2.30';
+export const VERSION = '0.2.31';
 
 // ═════ 启动 ═════
 async function boot() {

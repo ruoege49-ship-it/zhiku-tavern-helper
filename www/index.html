@@ -222,14 +222,15 @@
 
 <section class="page" id="batchRun" aria-label="批量进行中">
   <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><span class="ttl" id="brTitle">批量</span><button class="act" id="brPause" style="margin-left:auto" data-ic="pause">暂停</button><button class="act" id="brStop" data-ic="stop">停止</button></div>
-  <div class="prog"><span class="pbar"><i id="brBar"></i></span><span id="brTxt"></span></div>
-  <div class="scroll"><div class="bgrid" id="brGrid"></div></div>
-  <div class="gobar row2"><button class="sbtn" id="brRetry" data-ic="refresh">重出失败的</button><button class="prim" id="brMain" data-ic="compare">并排对比</button></div>
-</section>
-
-<section class="page" id="compare" aria-label="并排对比">
-  <div class="top back"><button class="ib" data-back aria-label="返回" data-ic="back"></button><span class="ttl">并排对比</span></div>
-  <div class="cmp" id="cmpBody"></div>
+  <div id="brBatches" hidden><select id="brRound" aria-label="查看批次"></select><button id="brRoundPause"></button><button id="brRoundStop">停止本批</button><button id="brAgain">再出一批</button></div>
+  <div id="brState">
+    <div class="brLine"><i class="spin" id="brSpin"></i><strong id="brStatus"></strong><span id="brName"></span><span id="brTxt"></span></div>
+    <span class="pbar" id="brMeter" role="progressbar" aria-label="生成进度"><i id="brBar"></i></span><small id="brAlbum"></small>
+  </div>
+  <div id="brTabs"><button data-mode="ok"></button><button data-mode="wait"></button><button data-mode="err"></button></div>
+  <div id="brViews" hidden><button data-view="table">对照表</button><button data-view="list">一张张看</button></div>
+  <div class="scroll" tabindex="0"><div id="brGrid"></div><div id="brEmpty" class="empty" hidden></div></div>
+  <div class="gobar row2" hidden><button id="brClear">取消选择</button><button id="brFilter"></button><button class="sbtn" id="brRetry" data-ic="refresh">全部重试</button><button class="prim" id="brMain"></button></div>
 </section>
 
 <div class="sheet" id="sh-vibeQuick" aria-label="选择氛围"></div><div class="sheet" id="sh-quickWear"></div><div class="sheet" id="sh-colorRef"></div>
@@ -284,7 +285,7 @@
 
 <section class="page" id="about" aria-label="关于智库">
   <div class="top back"><button class="ib" data-back data-ic="back" aria-label="返回"></button><h1>关于智库</h1></div>
-  <div class="scroll aboutBody"><h2>智库</h2><p id="aboutVersion"></p>
+  <div class="scroll aboutBody"><h2>智库</h2><p id="aboutVersion"></p><button id="aboutDownload" class="act" hidden></button>
     <h3>特别感谢</h3>
     <b>从前佬</b><p>感谢你创作《智绘姬》。智库在这个项目的基础上继续开发，保留原脚本署名及 AFPL v9 许可说明。</p>
     <b>小鸟游星野</b><p>感谢你分享《漫画台》预设。智库漫画模式的页面协议和创作玩法源自这份作品。</p>
