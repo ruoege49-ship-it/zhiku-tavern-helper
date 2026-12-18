@@ -10,7 +10,7 @@ const CSS = [
     '.pc-slot-c .pc-c-hidden,.pc-slot-c [hidden]{display:none!important}',
     '.pc-slot-c .pc-c-frame{position:relative;width:fit-content;max-width:100%;margin:0 auto;border-radius:10px;overflow:hidden;line-height:0}',
     '.pc-slot-c .pc-c-frame .pc-result-image{display:block;margin:0;max-width:100%;max-height:520px;object-fit:contain;cursor:zoom-in}',
-    '.pc-slot-c button.pc-c-more{position:absolute;top:8px;right:8px;width:auto;height:auto;min-height:0;margin:0;padding:0 10px 4px;border:0;border-radius:7px;background:rgba(0,0,0,.45);color:#fff;font:15px/1.4 sans-serif;letter-spacing:.12em;cursor:pointer;box-shadow:none;opacity:.9}',
+    '.pc-slot-c button.pc-c-more{position:absolute;top:8px;right:8px;width:44px;height:44px;min-height:44px;margin:0;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font:15px/1.4 sans-serif;letter-spacing:.12em;cursor:pointer;box-shadow:none;opacity:.9}',
     '.pc-slot-c button.pc-c-more.on{background:rgba(0,0,0,.7);opacity:1}',
     '.pc-slot-c .pc-c-dots{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:6px;line-height:0}',
     '.pc-slot-c button.pc-c-dot{width:7px;height:7px;min-height:0;margin:0;padding:0;border:0;border-radius:4px;background:rgba(255,255,255,.5);cursor:pointer;box-shadow:none}',
@@ -48,7 +48,8 @@ export function applySlotCCompatibility(s) {
         const wrapper=slot.querySelector('.pc-result-collapse'),img=wrapper?.querySelector('img.pc-result-image')||null;
         const make=(tag,cls,text)=>{const el=doc.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;if(tag==='button')el.type='button';return el;};
         const menu=make('div','pc-c-menu');menu.hidden=true;
-        const more=make('button','pc-c-more','···');more.title='更多：重画、修改提示词、删掉';
+        const more=make('button','pc-c-more');more.title='图片操作';more.setAttribute('aria-label','图片操作');
+        more.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
         more.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();menu.hidden=!menu.hidden;more.classList.toggle('on',!menu.hidden);});
         const item=(text,hint,fn,cls)=>{const b=make('button','pc-c-item'+(cls?' '+cls:'')),t=make('span','',text),h=make('small','',hint||'');b.append(t,h);b.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();if(!b.disabled)fn(b,t);});return b;};
         const redo=item(record?.url?'重画':'生成图片',record?.url?'同一段提示词再画一次':'',()=>{menu.hidden=true;more.classList.remove('on');void process(id,{manual:true,tokenIndex:index});});

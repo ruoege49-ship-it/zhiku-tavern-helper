@@ -5016,8 +5016,6 @@ function lpFire(t) {
 }`);
 patch(`        root.addEventListener('contextmenu', ev => { if (ev.target.closest?.('[data-lp]')) ev.preventDefault(); });`,`        // 手机上长按时浏览器先发 contextmenu（还会 pointercancel 把计时器取消）：直接在这里触发长按；电脑上右键也一样
         root.addEventListener('contextmenu', ev => { const t = ev.target.closest?.('[data-lp]'); if (!t) return; ev.preventDefault(); if (!(ui.selecting && t.dataset.lp === 'ticket')) lpFire(t); });`);
-// 0.8.39：双击段落生图的弹窗改用智库自己的弹窗（样子统一，不会被挤到屏幕上面看不见）
-patch(`notify:message=>toastr.info(message,'智库 · 选段生图')});`,`notify:message=>toastr.info(message,'智库 · 选段生图'),modal:inner=>__mod_ui.modal(inner)});`);
 // 0.8.39：插图张数改成「画满」
 patch(`<span>每条回复最多几张 · 自行填写</span>`,`<span>每条回复画几张（一定画满）</span>`);
 // Shared modal delayed focus must preserve the viewport, including paragraph dialogs.
@@ -5571,7 +5569,7 @@ s=applyScrollGuardCompatibility(s); // 0.9.20：改楼层后视线不跳到底�
 s=applyTicketParamsCompatibility(s); // 0.9.21：每个画师串 / 画师能单独设出图参数
 s=applyPresetExactCompatibility(s); // 0.9.22：AI 功能套酒馆预设时照酒馆自己的发法来
 s=applyStoryLookCompatibility(s); // 0.9.23：按剧情记住样子；正文标记没写 $名字$ 也认人；漫画每页人物上限
-s=applySelDialogCompatibility(s); // 0.9.24：双击生图的弹窗改成和「修改提示词」一样的纸页样子
+s=applySelDialogCompatibility(s); // 0.9.24：整楼补图面板样式
 s=applyLookHintCompatibility(s); // 0.9.24：自动记样子没成时提示去哪里重试
 s=applyIllustRetryCompatibility(s); // 0.9.24：正文插图失败了点楼层 🖼 重来
 s=applyNightWarnCompatibility(s); // 0.9.25：夜间模式提示卡看不见字
@@ -5583,7 +5581,7 @@ s=applyFreeOnlyCompatibility(s); // 0.9.28：只出不花 Anlas 的图（默认�
 s=applyLwbCompatibility(s); // 0.9.28：小白X 摘要藏起来的楼照常算正文；双击失败分原因；看订阅档
 s=applyFloorGenCompatibility(s); // 0.9.29：整楼生图（没出的图一起生成、都有了再加几张、魔棒菜单）；同名人设认对
 s=applyUpdateCheckCompatibility(s); // 0.9.30：旧缓存 / 有新版提醒；报错带版本号
-s=applyComicRefCompatibility(s); // 0.9.30：双击弹窗加「整楼生图」；漫画带角色参考
+s=applyComicRefCompatibility(s); // 0.9.30：漫画带角色参考
 s=applySelAnchorCompatibility(s); // 0.9.30：双击生图定位句对不上也插在段尾
 s=applyBackupCompatibility(s); // 0.9.31：导出改成完整备份 zip（画师库 + 例图），导入认 zip
 s=applyLobbyUidCompatibility(s); // 0.9.31：共享身份存进画师库，换设备还是同一个人

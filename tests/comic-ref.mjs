@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
-// 0.9.30：双击弹窗「整楼生图」；漫画带角色参考
+// 0.9.30：楼层工具栏整楼生图；漫画带角色参考
 const src=fs.readFileSync(process.env.RT||new URL('../runtime.js',import.meta.url),'utf8');
-assert.ok(src.includes('data-floor>整楼生图</button><button type="button" class="pc-c-btn" data-generate>生成这段</button>'));
-assert.ok(src.includes('globalThis.__zkFloorGen = id => genFor(id);'));
+assert.ok(src.includes('function genFor('));
 assert.ok(src.includes('try { director = await pcComicRefs(req); }'));
 // 漫画认人
 const k=src.indexOf('async function pcComicRefs(req) {'),l=src.indexOf('async function start() {',k);

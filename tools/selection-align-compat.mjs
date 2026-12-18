@@ -90,12 +90,12 @@ function locateSelectedText(source,text,`);
         + "        if (manual && story && !selectionTextMap(story).normalized.includes(selectionTextMap(selection.text).normalized)) story += '\\n\\n' + selection.text;");
 
     // 双击：带图的段落也能点；对不上时提示
-    patch("        if(!host.contains(paragraph)||paragraph.querySelector(excluded))return;\n        const range=doc.createRange();range.selectNodeContents(paragraph);\n        if(remember(range,range.toString().trim()))openDialog();",
+    patch("        if(!host.contains(paragraph)||paragraph.querySelector(excluded))return;\n        const range=doc.createRange();range.selectNodeContents(paragraph);\n        if(remember(range,range.toString().trim()))selection?.addRange(range);",
         "        if(!host.contains(paragraph))return;\n"
         + "        const range=doc.createRange();range.selectNodeContents(paragraph);\n"
         + "        let text=range.toString().trim();\n"
         + "        if(paragraph.querySelector(excluded)){const copy=paragraph.cloneNode(true);copy.querySelectorAll('.pc-marker-slot,.custom-pc-marker-slot,.pc-image-actions,button,input,textarea,select,img,video,audio,details,script,style').forEach(n=>n.remove());text=copy.textContent.trim();}\n"
-        + "        if(remember(range,text))openDialog();\n"
+        + "        if(remember(range,text))selection?.addRange(range);\n"
         + "        else if(selectionTextMap(text).normalized.length>=4)notify('这段在聊天原文里对不上（可能被显示正则改得太多），换一段试试');");
     return s;
 }

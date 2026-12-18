@@ -41,23 +41,21 @@ export function selectedImageStory(source, {start='image###',end='###'}={}) {
     return imageStoryText(text);
 }
 
-export function createSelectedImageController({document:doc,getContext,settings,generate,notify,modal}) {
+export function createSelectedImageController({document:doc,getContext,settings,generate,notify}) {
     const win=doc.defaultView;
-    let stopped=false,snapshot=null,panel=null,busy=false,timer;
+    let stopped=false,snapshot=null,anchor=null,busy=false,timer;
     const key=c=>String(c.getCurrentChatId?.()??c.chatId??'')+'|'+String(c.characterId??'')+'|'+String(c.groupId??'');
     const mount=el=>(doc.documentElement||doc.body).appendChild(el);
     const style=doc.createElement('style');style.textContent=`
-      .pc-selection-image{position:fixed;right:16px;bottom:100px;z-index:2147480100;padding:11px 18px;border:1.5px solid #3a2a22;border-radius:999px;background:#f4efe4;color:#3a2a22;font-size:15px;box-shadow:0 3px 0 #3a2a2233,0 6px 18px #0003;cursor:pointer}
+      .pc-selection-image{position:fixed;z-index:2147480100;display:flex;align-items:center;gap:8px;padding:8px 16px;min-height:44px;border:0;border-radius:24px;background:var(--pc-ink,#392d25);color:var(--pc-paper,#fff9ed);font:600 15px/1.5 "Microsoft YaHei",sans-serif;box-shadow:0 4px 12px #0002;cursor:pointer;touch-action:manipulation}
       .pc-selection-image[hidden]{display:none}
-      .pc-selection-backdrop{position:fixed;inset:0;z-index:2147480200;display:flex;align-items:center;justify-content:center;background:#0009;padding:14px;box-sizing:border-box}
-      .pc-selection-dialog{width:min(100%,560px);max-height:90dvh;overflow:auto;box-sizing:border-box;border-radius:18px;padding:20px;background:#f4efe4;color:#3a2a22;border:1.5px solid #3a2a22;font:15px/1.6 serif;scrollbar-width:none}
-      .pc-selection-dialog *{box-sizing:border-box;scrollbar-width:none}.pc-selection-dialog::-webkit-scrollbar,.pc-selection-dialog *::-webkit-scrollbar{display:none}
-      .pc-selection-dialog h3{margin:0 0 14px}.pc-selection-dialog label{display:block;margin:12px 0 6px}
-      .pc-selection-dialog textarea{display:block;width:100%;height:160px;resize:vertical;overflow:auto;border:0;border-radius:12px;padding:10px;background:#ebe3d3;color:inherit;font:inherit}
-      .pc-selection-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.pc-selection-actions button{min-height:42px;padding:8px 18px;border-radius:999px;border:1.5px solid #3a2a22;background:#f4efe4;color:#3a2a22;font:inherit;cursor:pointer}.pc-selection-actions button[data-generate]{background:#3a2a22;color:#f4efe4}.pc-selection-actions button:disabled{opacity:.6}
-      .pc-selection-dialog p{font-size:13px;color:#7a6a5c;margin:10px 0}.pc-selection-status{white-space:pre-wrap;overflow-wrap:anywhere}
+      .pc-selection-image:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
+      .pc-selection-image:disabled{cursor:wait}
+      .pc-selection-image:active{opacity:.85}
+      @media(hover:hover){.pc-selection-image:hover{filter:brightness(1.15)}}
     `;mount(style);
-    const button=doc.createElement('button');button.type='button';button.className='pc-selection-image';button.textContent='为这段生图';button.hidden=true;mount(button);
+    const button=doc.createElement('button');button.type='button';button.className='pc-selection-image';button.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 17l6-6 5 5 3-3 4 4"/><circle cx="16" cy="8" r="1.5"/></svg><span aria-live="polite">生图</span>';
+    const label=button.lastElementChild;button.hidden=true;mount(button);
     const current=s=>{const c=getContext();return !stopped&&key(c)===s.chatKey&&c.chat?.[s.id]===s.msg&&s.msg.mes===s.source&&s.msg.swipe_id===s.swipe;};
     const element=node=>node?.nodeType===1?node:node?.parentElement;
     const excluded='.pc-marker-slot,.custom-pc-marker-slot,.pc-image-actions,a,button,input,textarea,select,img,video,audio,details,script,style,[contenteditable="true"]';
@@ -71,18 +69,19 @@ export function createSelectedImageController({document:doc,getContext,settings,
         const occurrence=needle?before.split(needle).length-1:0;
         const source=String(msg.mes||''),cfg=settings(),location=locateSelectedText(source,text,{...cfg,occurrence});
         if(!location||!selectionTextMap(selectedImageStory(source,cfg)).normalized.includes(needle)){button.hidden=true;snapshot=null;return false;}
-        snapshot={id,msg,source,swipe:msg.swipe_id,chatKey:key(c),text,occurrence,...location};button.hidden=false;return true;
+        snapshot={id,msg,source,swipe:msg.swipe_id,chatKey:key(c),text,occurrence,...location};anchor=range.cloneRange();
+        label.textContent='生图';button.hidden=false;position();return true;
     }
     function capture(){
-        if(stopped||panel||busy)return;
+        if(stopped||busy)return;
         const selection=win?.getSelection?.();
         if(!selection||selection.isCollapsed||!selection.rangeCount){button.hidden=true;snapshot=null;return;}
         remember(selection.getRangeAt(0),selection.toString().trim());
     }
-    // 双击（手机上是连点两下）段落才弹确认框，单击不打扰阅读
+    // 双击只选整段，用户点生图才发请求
     let lastTap=null;
     function clickParagraph(event){
-        if(stopped||panel||busy||event.defaultPrevented)return;
+        if(stopped||busy||event.defaultPrevented||button.contains(event.target))return;
         const target=element(event.target),host=target?.closest('.mes_text');
         if(!host||target.closest(excluded)){lastTap=null;return;}
         const block=target.closest('p,li,blockquote');
@@ -96,49 +95,55 @@ export function createSelectedImageController({document:doc,getContext,settings,
         selection?.removeAllRanges?.();
         if(!host.contains(paragraph)||paragraph.querySelector(excluded))return;
         const range=doc.createRange();range.selectNodeContents(paragraph);
-        if(remember(range,range.toString().trim()))openDialog();
+        if(remember(range,range.toString().trim()))selection?.addRange(range);
     }
-    const schedule=()=>{clearTimeout(timer);timer=setTimeout(capture,120);};
-    const preserve=e=>{if(e.type==='mousedown'||e.pointerType==='mouse')e.preventDefault();};
-    button.addEventListener('pointerdown',preserve);button.addEventListener('mousedown',preserve);
-    function dismiss(){panel?.remove();panel=null;snapshot=null;button.hidden=true;}
-    function openDialog(){
-        if(!snapshot||busy||panel)return;
+    const schedule=()=>{if(busy)return;clearTimeout(timer);timer=setTimeout(capture,120);};
+    function position(){
+        if(!anchor||!snapshot)return;
+        if(!current(snapshot)||!anchor.startContainer.isConnected){dismiss();return;}
+        const rect=anchor.getBoundingClientRect();
+        const frame=anchor.startContainer.ownerDocument?.defaultView?.frameElement?.getBoundingClientRect();
+        const top=rect.top+(frame?.top||0),bottom=rect.bottom+(frame?.top||0);
+        const width=win.innerWidth,height=win.innerHeight;
+        button.hidden=bottom<0||top>height;
+        if(button.hidden)return;
+        const excerpt=!frame&&!busy&&doc.querySelector('.pc-excerpt-btn');
+        const gap=excerpt?.offsetWidth?excerpt.offsetWidth+8:0;
+        const x=rect.right+(frame?.left||0)-button.offsetWidth;
+        const left=Math.max(8+gap,Math.min(width-button.offsetWidth-8,x));
+        const maxY=Math.min(height,doc.querySelector('#send_form')?.getBoundingClientRect().top||height)-button.offsetHeight-8;
+        const hostBottom=element(anchor.startContainer)?.closest('.mes_text')?.getBoundingClientRect().bottom;
+        const below=hostBottom>=bottom&&hostBottom-bottom<96&&hostBottom+12<=maxY?hostBottom+12:bottom+12;
+        const y=Math.max(8,Math.min(maxY,below<=maxY?below:top-button.offsetHeight-12));
+        button.style.left=left+'px';button.style.top=y+'px';
+        if(gap){excerpt.style.left=(left-gap)+'px';excerpt.style.top=y+'px';}
+    }
+    function dismiss(){
+        clearTimeout(timer);snapshot=null;anchor=null;button.hidden=true;busy=false;button.disabled=false;
+    }
+    async function draw(){
         const shot=snapshot;
-        if(!current(shot)){notify('聊天或原文已变化，请重新选择文字');dismiss();return;}
-        if(!Number.isInteger(shot.insertAt)){notify('所选文字无法对应聊天原文，请在正文里重新选择一段');return;}
-        button.hidden=true;
-        let box;
-        if(modal){
-            // 用智库自己的弹窗：样子统一，也不会被主题的缩放 / 变形挤到屏幕外
-            box=modal('<h3 class="pc-h3">为这段生成图片？</h3><textarea class="pc-textarea" readonly aria-label="选中段落" style="height:140px"></textarea><div class="pc-hint">结合整篇正文，为这段生成一张图片，插在这段之后。</div><div class="pc-selection-status pc-dim small" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></div><div class="pc-actions"><button type="button" class="pc-btn" data-close>取消</button><button type="button" class="pc-btn dark" data-generate>生成图片</button></div>');
-            box.setAttribute('aria-modal','true');box.setAttribute('aria-label','为这段生成图片？');
-            // The shared modal can also close through its backdrop, outside this controller.
-            const observer=new win.MutationObserver(()=>{if(!box.isConnected&&panel===handle)dismiss();});
-            const handle={remove:()=>{observer.disconnect();box.closeModal?.();}};
-            panel=handle;observer.observe(box.parentNode.parentNode,{childList:true});
-        }else{
-        panel=doc.createElement('div');panel.className='pc-selection-backdrop';
-        box=doc.createElement('div');box.className='pc-selection-dialog';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','为这段生成图片？');
-        box.innerHTML='<h3>为这段生成图片？</h3><textarea readonly aria-label="选中段落"></textarea><p>结合整篇正文，为这段生成一张图片，插在这段之后。</p><div class="pc-selection-status" role="status"></div><div class="pc-selection-actions"><button type="button" data-generate>生成图片</button><button type="button" data-close>取消</button></div>';
-        }
-        box.querySelector('textarea').value=shot.text;
-        const submit=box.querySelector('[data-generate]'),status=box.querySelector('[role="status"]');
-        box.querySelector('[data-close]').onclick=dismiss;
-        submit.onclick=async()=>{
-            if(busy)return;
-            if(!current(shot)){status.textContent='聊天或原文已变化，请关闭后重新选择';return;}
-            busy=true;submit.disabled=true;status.textContent='正在结合正文生成这段的图片…';
-            try{const result=await generate(shot);if(current({...shot,source:shot.msg.mes}))status.textContent=result?'已处理，图片结果显示在原楼层。':'没有生成新的画面，请查看提示信息。';submit.textContent=result?'已处理':'重试生成';if(!result)submit.disabled=false;}
-            catch(e){status.textContent=e.message||String(e);submit.disabled=false;}
-            finally{busy=false;}
-        };
-        if(!modal){panel.append(box);mount(panel);}try{submit.focus({preventScroll:true});}catch{submit.focus();}
+        if(!shot||busy)return;
+        if(!current(shot)){notify('聊天或原文已变化，请重新选段');dismiss();return;}
+        if(!Number.isInteger(shot.insertAt)){notify('未找到原文，请重新选段');dismiss();return;}
+        clearTimeout(timer);busy=true;button.disabled=true;label.textContent='正在生成…';position();
+        anchor?.startContainer.ownerDocument?.defaultView?.getSelection()?.removeAllRanges();
+        let result;
+        try{result=await generate(shot);}
+        catch(e){if(snapshot===shot&&current(shot))notify(e.message||String(e));}
+        // After the saved marker appears, its existing queue owns progress and retry.
+        if(snapshot!==shot)return;
+        if(result||!current(shot)){dismiss();return;}
+        clearTimeout(timer);busy=false;button.disabled=false;label.textContent='重试生图';position();
     }
-    button.addEventListener('click',openDialog);
+    const preserve=e=>{clearTimeout(timer);e.preventDefault();};
+    button.addEventListener('pointerdown',preserve);button.addEventListener('mousedown',preserve);
+    button.addEventListener('click',draw);
+    doc.addEventListener('zhiku-excerpt-visible',position);
+    win.addEventListener('scroll',position,true);win.addEventListener('resize',position);
     doc.addEventListener('click',clickParagraph);
-    const escape=e=>{if(e.key==='Escape')dismiss();};
+    const escape=e=>{if(e.key==='Escape'&&!busy&&snapshot){anchor?.startContainer.ownerDocument?.defaultView?.getSelection()?.removeAllRanges();dismiss();}};
     for(const event of ['selectionchange','pointerup','touchend','keyup'])doc.addEventListener(event,schedule);
     doc.addEventListener('keydown',escape);
-    return {capture,reset:dismiss,stop(){stopped=true;clearTimeout(timer);for(const event of ['selectionchange','pointerup','touchend','keyup'])doc.removeEventListener(event,schedule);doc.removeEventListener('keydown',escape);doc.removeEventListener('click',clickParagraph);dismiss();button.remove();style.remove();}};
+    return {capture,reset:dismiss,stop(){stopped=true;clearTimeout(timer);for(const event of ['selectionchange','pointerup','touchend','keyup'])doc.removeEventListener(event,schedule);doc.removeEventListener('keydown',escape);doc.removeEventListener('click',clickParagraph);doc.removeEventListener('zhiku-excerpt-visible',position);win.removeEventListener('scroll',position,true);win.removeEventListener('resize',position);dismiss();button.remove();style.remove();}};
 }

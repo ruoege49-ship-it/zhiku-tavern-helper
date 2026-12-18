@@ -19,6 +19,8 @@ export function applyIllustrationPlans(s) {
         onRequest: request => { illustrationLastRequest = request; },
         afterSave: async (id, selection = {}) => { addMesButtons(); return __mod_marker.process(id, selection.manual ? {manual:true,tokenIndices:selection.tokenIndices} : {}); },
     });
+    globalThis.__zkFloorGen = id => genFor(id);
+    cleanups.push(() => { delete globalThis.__zkFloorGen; });
     const selectedImages = createSelectedImageController({document:DOC,getContext:()=>SillyTavern.getContext(),settings:()=>__mod_marker.settings(),generate:shot=>illustrationPlanner.selected(shot),notify:message=>toastr.info(message,'智库 · 选段生图')});
     cleanups.push(() => selectedImages.stop());
     const syncIllust = type => illustrationPlanner.sync(type);

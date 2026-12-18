@@ -23,24 +23,24 @@ export function applyFrameChatCompatibility(s) {
         "        if(!host||host!==hostOf(b)||a.closest(excluded)||b.closest(excluded)){button.hidden=true;snapshot=null;return false;}");
     patch("        const floor=host.closest('.mes[mesid]'),id=",
         "        const floor=host.closest('.mes[mesid]')||host.ownerDocument?.defaultView?.frameElement?.closest('.mes[mesid]'),id=");
-    patch("    function capture(){\n        if(stopped||panel||busy)return;\n        const selection=win?.getSelection?.();",
-        "    function capture(w=win){\n        if(stopped||panel||busy)return;\n        const selection=w?.getSelection?.();");
+    patch("    function capture(){\n        if(stopped||busy)return;\n        const selection=win?.getSelection?.();",
+        "    function capture(w=win){\n        if(stopped||busy)return;\n        const selection=w?.getSelection?.();");
     patch("        const target=element(event.target),host=target?.closest('.mes_text');",
         "        const target=element(event.target),host=hostOf(target),view=target?.ownerDocument?.defaultView||win;");
     patch("        const selection=win?.getSelection?.();\n        if(!twice){if(selection&&!selection.isCollapsed)capture();return;}",
         "        const selection=view?.getSelection?.();\n        if(!twice){if(selection&&!selection.isCollapsed)capture(view);return;}");
     patch("        const range=doc.createRange();range.selectNodeContents(paragraph);",
         "        const range=(target.ownerDocument||doc).createRange();range.selectNodeContents(paragraph);");
-    patch("    const schedule=()=>{clearTimeout(timer);timer=setTimeout(capture,120);};",
-        "    const schedule=e=>{const t=e?.target,w=(t?.nodeType===9?t:t?.ownerDocument)?.defaultView||win;clearTimeout(timer);timer=setTimeout(()=>capture(w),120);};");
+    patch("    const schedule=()=>{if(busy)return;clearTimeout(timer);timer=setTimeout(capture,120);};",
+        "    const schedule=e=>{if(busy||e.key==='Escape'||button.contains(e.target))return;const t=e?.target,w=(t?.nodeType===9?t:t?.ownerDocument)?.defaultView||win;clearTimeout(timer);timer=setTimeout(()=>capture(w),120);};");
     patch("    return {capture,reset:dismiss,stop(){stopped=true;",
         "    /** 楼层 iframe 里的文档也挂上双击 / 选段监听 */\n"
         + "    function attachFrame(fd){\n"
         + "        if(stopped||!fd||fd===doc||frames.has(fd))return;\n"
-        + "        frames.add(fd);fd.addEventListener('click',clickParagraph);fd.addEventListener('keydown',escape);\n"
+        + "        frames.add(fd);fd.addEventListener('scroll',position,true);fd.addEventListener('click',clickParagraph);fd.addEventListener('keydown',escape);\n"
         + "        for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.addEventListener(event,schedule);\n"
         + "    }\n"
-        + "    return {capture,attachFrame,reset:dismiss,stop(){stopped=true;for(const fd of frames){try{fd.removeEventListener('click',clickParagraph);fd.removeEventListener('keydown',escape);for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.removeEventListener(event,schedule);}catch{}}frames.clear();");
+        + "    return {capture,attachFrame,reset:dismiss,stop(){stopped=true;for(const fd of frames){try{fd.removeEventListener('scroll',position,true);fd.removeEventListener('click',clickParagraph);fd.removeEventListener('keydown',escape);for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.removeEventListener(event,schedule);}catch{}}frames.clear();");
 
     // 选段来自 iframe 时：图就插在 HTML 里这一段后面（不往代码块外挪），重画后槽会出现在 iframe 里
     patch("        snapshot={id,msg,source,swipe:msg.swipe_id,chatKey:key(c),text,occurrence,...location};",

@@ -1,5 +1,5 @@
 // ═════════════════════ 0.9.2 摘要：把聊天里喜欢的段落做成一张卡（智库自己的版式） ═════════════════════
-// 来源：聊天里选中字点「✦ 摘要」，或者在摘要页搜楼层勾选。提取正文时去掉 HTML、代码和设置里写的标签。
+// 来源：聊天里选中字点「摘要」，或者在摘要页搜楼层勾选。提取正文时去掉 HTML、代码和设置里写的标签。
 // 版式：大多数直接套（不叫 AI）；批注、心声、回顾要 AI 补一点东西；「AI 排」让 AI 挑段落、断行、加粗、红绿字和版式。
 // 正文用一小套 markdown：## 标题、**粗**、*斜*、{红:字} {绿:字} {蓝:字}、--- 分割线。
 const EX_DROP_DEFAULT = ['thinking', 'think', 'status', 'statusblock', 'state', 'details', 'summary', 'comic_plan', 'image', 'imgthink', 'update', 'UpdateVariable'];
@@ -232,8 +232,8 @@ function createExcerptController(deps) {
         const seg = (key, list, def) => { const cur = String(o[key] ?? def); return `<div class="pc-seg" style="grid-template-columns:repeat(${list.length},minmax(0,1fr))">${list.map(([v, t]) => `<button class="${cur === v ? 'on' : ''}" data-xseg="${key}" data-v="${esc(v)}">${esc(t)}</button>`).join('')}</div>`; };
         const tags = (kind, list) => `<div class="pc-chips wrap" style="margin:4px 0 8px">${list.map((t, i) => `<button class="pc-pill tiny" data-xtagdel="${kind}" data-i="${i}">${esc(t)} ×</button>`).join('')}<input class="pc-input" data-xtagnew="${kind}" value="${esc(st.newTag[kind])}" placeholder="标签名" style="width:96px;min-height:30px;padding:2px 10px"><button class="pc-pill dashed tiny" data-xtagadd="${kind}">＋ 加</button></div>`;
         return `<section class="pc-card pc-pad pc-mt"><div style="display:flex;justify-content:space-between;align-items:center"><h3 class="pc-h3" style="margin:0">摘要设置</h3><button class="pc-pill dashed tiny" data-x="settings">收起</button></div>
-            ${sw('excerptOn', '摘要功能', '关掉以后聊天里不会出「✦ 摘要」')}
-            ${sw('excerptSelect', '选中字时出现「✦ 摘要」', '在聊天里选中一段字，旁边多一个小按钮')}
+            ${sw('excerptOn', '摘要功能', '关掉以后聊天里不会出「摘要」')}
+            ${sw('excerptSelect', '选中字时出现「摘要」', '在聊天里选中一段字，旁边多一个小按钮')}
             <div class="pc-label">提取正文</div>
             <div class="pc-dim small">只要这些标签里的（不填就是整楼）</div>${tags('only', r.only)}
             <div class="pc-dim small">去掉这些标签（连里面的字一起）</div>${tags('drop', r.drop)}
@@ -351,7 +351,7 @@ function createExcerptController(deps) {
         });
     }
 
-    // ── 聊天里选中字 → 「✦ 摘要」 ──
+    // ── 聊天里选中字 → 「摘要」 ──
     let btn = null, selTimer = 0, picked = null;
     function hideBtn() { if (btn) btn.style.display = 'none'; picked = null; }
     function onSel() {
@@ -365,8 +365,8 @@ function createExcerptController(deps) {
             let rect; try { rect = sel.getRangeAt(0).getBoundingClientRect(); } catch { return hideBtn(); }
             picked = { text, floor: Number(mes.getAttribute('mesid')) };
             if (!btn) {
-                btn = doc.createElement('button'); btn.type = 'button'; btn.textContent = '✦ 摘要'; btn.className = 'pc-excerpt-btn';
-                btn.style.cssText = 'position:fixed;z-index:2147483000;padding:8px 14px;border-radius:999px;border:0;background:#f4efe4;color:#3a2a22;font:600 14px "Noto Serif SC",serif;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer';
+                btn = doc.createElement('button'); btn.type = 'button'; btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>摘要'; btn.className = 'pc-excerpt-btn';
+                btn.style.cssText = 'position:fixed;z-index:2147483000;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border-radius:24px;border:0;background:#f4efe4;color:#3a2a22;font:600 15px/1.5 "Microsoft YaHei",sans-serif;box-shadow:0 4px 12px #0002;cursor:pointer';
                 // 按下时别让选区消失
                 btn.addEventListener('pointerdown', ev => ev.preventDefault());
                 btn.addEventListener('mousedown', ev => ev.preventDefault());
@@ -381,8 +381,9 @@ function createExcerptController(deps) {
             const vw = win.innerWidth, vh = win.innerHeight;
             // 放在选区下面偏右，避开系统的复制菜单（一般在选区上方）
             const y = rect.bottom + 12 + 44 > vh ? Math.max(8, rect.top - 56) : rect.bottom + 12;
-            btn.style.display = 'block'; btn.style.top = `${y}px`; btn.style.left = `${Math.min(vw - 110, Math.max(8, rect.right - 90))}px`;
-        }, 220);
+            btn.style.display = 'flex'; btn.style.top = `${y}px`; btn.style.left = `${Math.min(vw - 110, Math.max(8, rect.right - 90))}px`;
+            doc.dispatchEvent(new win.Event('zhiku-excerpt-visible'));
+        }, 120);
     }
     function syncSelect() {
         const want = on() && opts().excerptSelect !== false;
