@@ -42,5 +42,30 @@ return {
     replace("'将会发送的内容', '正面 + 固定提示词 + 质量词，负面预设 + 负面'","'发送预览', ''");
     replace("'自动加的词',","'模型预设',");
     replace("' · 只用一次'","'（单次）'");
+    // 楼层工具和正文图片共用渲染事件，开关只控制工具按钮。
+    replace('            showStub: true,', '            showFloorButtons: true,\n            showStub: true,');
+    replace("['魔棒', d.options.showStub ? '小票根' : '', d.options.showChip ? '输入框上方' : ''].filter(Boolean).join(' · ')",
+        "d.options.showFloorButtons ? '楼层按钮已开启' : '楼层按钮已关闭'");
+    replace('聊天输入框上方显示当前画师串','输入框上方显示画师串');
+    replace('点一下切换画师串，长按打开画师库，可以上下拖动','点按换串，长按打开画师库，可拖动');
+    const stub = "      ${sw('showStub',";
+    replace(stub, "      ${sw('showFloorButtons', '小铅笔旁的智库按钮', '整楼生图、服装设计、漫画')}\n" + stub);
+    const toolbar = "    DOC.querySelectorAll('#chat .mes').forEach(mes => {\n        const box = mes.querySelector('.extraMesButtons')";
+    replace(toolbar, `    if (getData().options.showFloorButtons !== false) mountFloorButtons();
+}
+function mountFloorButtons() {
+${toolbar}`);
+    const listener = '    const onRendered = id => { setTimeout(addMesButtons, 50); };';
+    replace(listener, `    let floorButtonsVisible;
+    function syncFloorButtons() {
+        const visible = getData().options.showFloorButtons !== false;
+        if (visible === floorButtonsVisible) return;
+        floorButtonsVisible = visible;
+        if (visible) mountFloorButtons();
+        else DOC.querySelectorAll('#chat .pc-mes-gen, #chat .pc-mes-outfit, #chat .pc-mes-comic').forEach(el => el.remove());
+    }
+    syncFloorButtons();
+    cleanups.push(onChange(syncFloorButtons));
+${listener}`);
     return source;
 }

@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.35（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.36（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4567,7 +4567,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.35';
+globalThis.__PC_VERSION = '0.9.36';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -4667,6 +4667,7 @@ function emptyData() {
         options: {
             imageExpanded: true,
             stripArtistFromFixed: true, // 用票时去掉固定提示词里原有的 artist: 词
+            showFloorButtons: true,
             showStub: true,             // 界面上的小票根
             showChip: false,            // 输入框上方显示当前画师串
             lobbyShowNsfw: false,
@@ -14579,9 +14580,10 @@ function viewSettings(d) {
       ${PC_NAV_ALL.filter(([k]) => k !== 'studio').map(([k, t]) => `<label class="pc-switch"><input type="checkbox" data-act="navshow" data-k="${k}" ${pcNavHidden(d).includes(k) ? '' : 'checked'}><span></span>${t}</label>`).join('')}
       <div class="pc-hint">关掉的标签不显示，页面和里面的东西都还在。也可以点顶部标签最后的「✎」或长按标签，直接点 × 收起。「生图」一直留着。</div>`);
 
-    const entry = setFold('entry', '入口', ['魔棒', d.options.showStub ? '小票根' : '', d.options.showChip ? '输入框上方' : ''].filter(Boolean).join(' · '), `
-      ${sw('showStub', '界面上显示小票根', '点一下切换画师串，长按打开画师库，可以上下拖动')}
-      ${sw('showChip', '聊天输入框上方显示当前画师串')}
+    const entry = setFold('entry', '入口', d.options.showFloorButtons ? '楼层按钮已开启' : '楼层按钮已关闭', `
+      ${sw('showFloorButtons', '小铅笔旁的智库按钮', '整楼生图、服装设计、漫画')}
+      ${sw('showStub', '界面上显示小票根', '点按换串，长按打开画师库，可拖动')}
+      ${sw('showChip', '输入框上方显示画师串')}
       <div class="pc-hint">魔棒菜单里一直有「画师库」。</div>`);
 
     const share = setFold('share', '共享', L.serverBase() ? `${esc(d.lobby.nickname || '没起昵称')} · 屏蔽 ${(d.blockedTags || []).length} 个标签` : '没填服务器', `
@@ -18165,6 +18167,9 @@ function injectCss() {
 function addMesButtons() {
     __mod_marker.decorateAll();
     try { pcRetryChips(); } catch { /* 放不了重试按钮不影响别的 */ }
+    if (getData().options.showFloorButtons !== false) mountFloorButtons();
+}
+function mountFloorButtons() {
     DOC.querySelectorAll('#chat .mes').forEach(mes => {
         const box = mes.querySelector('.extraMesButtons') || mes.querySelector('.mes_buttons');
         if (!box || box.querySelector('.pc-mes-gen')) return;
@@ -18506,6 +18511,16 @@ async function start() {
     const onChat = () => { selectedImages.reset(); return setTimeout(() => { globalThis.__zhikuComic?.renderAll({ chatChanged: true }); UI.renderChip(); UI.renderStub(); E.applyBindingOnChatChange(); addMesButtons(); }, 300); };
     DOC.addEventListener('click', onChatClick, true);
     cleanups.push(() => { DOC.removeEventListener('click', onChatClick, true); DOC.querySelectorAll('.pc-mes-gen, .pc-mes-outfit, .pc-mes-comic').forEach(n => n.remove()); });
+    let floorButtonsVisible;
+    function syncFloorButtons() {
+        const visible = getData().options.showFloorButtons !== false;
+        if (visible === floorButtonsVisible) return;
+        floorButtonsVisible = visible;
+        if (visible) mountFloorButtons();
+        else DOC.querySelectorAll('#chat .pc-mes-gen, #chat .pc-mes-outfit, #chat .pc-mes-comic').forEach(el => el.remove());
+    }
+    syncFloorButtons();
+    cleanups.push(onChange(syncFloorButtons));
     const onRendered = id => { setTimeout(addMesButtons, 50); };
     const onUserRendered = id => { onRendered(id); };
     const onEdited = id => { onRendered(id); };
