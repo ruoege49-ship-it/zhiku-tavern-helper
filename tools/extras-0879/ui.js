@@ -51,8 +51,8 @@ function pcTrashPurge(d, only = null) {
 function pcUndoBar(text, onUndo) {
     DOC.getElementById('pc-undobar')?.remove();
     const el = DOC.createElement('div'); el.id = 'pc-undobar';
-    el.setAttribute('style', 'position:fixed;left:12px;right:12px;bottom:max(18px,env(safe-area-inset-bottom));z-index:2147483646;display:flex;align-items:center;gap:10px;max-width:520px;margin:0 auto;padding:10px 14px;border-radius:14px;background:#3a2e26;color:#f4efe4;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25);box-sizing:border-box');
-    el.innerHTML = `<span style="flex:1">${esc(text)}</span><button type="button" style="font:inherit;border:0;border-radius:999px;padding:4px 14px;background:#f4efe4;color:#3a2e26;cursor:pointer">撤销</button>`;
+    el.setAttribute('style', 'position:fixed;left:12px;right:12px;bottom:max(18px,env(safe-area-inset-bottom));z-index:2147483646;display:flex;align-items:center;gap:8px;max-width:520px;margin:0 auto;padding:8px 16px;border-radius:12px;background:#191919;color:#fff;font:14px/20px "Microsoft YaHei",sans-serif;overflow-wrap:anywhere;box-sizing:border-box');
+    el.innerHTML = `<span style="flex:1">${esc(text)}</span><button type="button" style="font:inherit;border:0;border-radius:999px;padding:8px 16px;background:#fff;color:#191919;cursor:pointer">撤销</button>`;
     el.querySelector('button').addEventListener('click', ev => { ev.stopPropagation(); el.remove(); onUndo(); });
     pcMount(el);
     setTimeout(() => el.remove(), 9000);

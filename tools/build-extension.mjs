@@ -1,3 +1,4 @@
+import { buildDesk } from './desk/build.mjs';
 import {applyStudioFakeArtistCompatibility} from './studio-fake-artist-compat.mjs';
 import {applyBatchArtistFixCompatibility} from './batch-artist-fix-compat.mjs';
 import {applyArtistMergeCompatibility} from './artist-merge-compat.mjs';
@@ -949,7 +950,6 @@ patch("const VIEWS = { cast: viewCast,", `/** 漫画页：漫画设置直接摊�
 function viewComic(d) {
     return \`<h2 class="pc-pagetitle">漫画</h2>
       <section class="pc-card pc-pad"><div class="pc-dim small">AI 读楼层的正文改编成漫画，再用 NAI 一页页画出来。楼层按钮里的 📖「画成漫画」、漫画书「目录」里都能挑一楼画。</div>
-        <div class="pc-dim small" style="margin-top:6px;opacity:.8">漫画协议和玩法来自「漫画台」预设，作者 小鸟游星野（__takanashi_hoshino__）。</div>
         <div class="pc-actions wrap"><button class="pc-btn dark" data-act="comicbook">翻看这个聊天的漫画</button></div></section>
       <section class="pc-card pc-pad pc-mt"><h3 class="pc-h3">漫画设置</h3><div id="pc-comic-view"></div></section>
       <div style="height:24px"></div>\`;
@@ -1612,21 +1612,27 @@ function zkToast(type, msg, title, opt = {}) {
     let host = DOC.getElementById('pc-toasts');
     if (!host) {
         host = DOC.createElement('div'); host.id = 'pc-toasts';
-        host.setAttribute('style', 'position:fixed;left:0;right:0;top:max(14px,env(safe-area-inset-top));z-index:2147483646;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px;box-sizing:border-box;max-height:calc(100dvh - 28px);overflow-y:auto;scrollbar-width:none;pointer-events:none');
+        host.setAttribute('style', 'position:fixed;left:0;right:0;bottom:calc(80px + env(safe-area-inset-bottom));z-index:2147483646;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px;box-sizing:border-box;max-height:60dvh;overflow-y:auto;scrollbar-width:none;pointer-events:none');
         pcMount(host);
     }
-    const color = { success: '#5f7d5a', info: '#7ea29c', warning: '#c98a3e', error: '#9b4f45' }[type] || '#7ea29c';
     const el = DOC.createElement('div');
     el.setAttribute('role', type === 'error' ? 'alert' : 'status');
-    el.setAttribute('style', 'pointer-events:auto;box-sizing:border-box;flex-shrink:0;display:flex;gap:10px;align-items:flex-start;max-width:min(520px,100%);padding:10px 14px;border-radius:14px;background:#f4efe4;color:#3a2a22;border:1.5px solid #3a2a22;box-shadow:0 4px 0 rgba(26,22,18,.22);font:14px/1.55 "Noto Serif SC","Songti SC",serif;word-break:break-word;cursor:pointer;transition:opacity .2s,transform .2s;opacity:0;transform:translateY(-6px)');
-    const dot = DOC.createElement('i');
-    dot.setAttribute('style', \`flex-shrink:0;width:12px;height:12px;margin-top:5px;border-radius:50%;background:\${color}\`);
+    el.setAttribute('style', 'pointer-events:auto;box-sizing:border-box;flex-shrink:0;display:flex;gap:8px;align-items:flex-start;max-width:min(520px,100%);min-height:44px;padding:12px 16px;border-radius:12px;background:#191919;color:#fff;font:14px/20px "PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere;cursor:pointer;opacity:0');
+    if (!P.matchMedia?.('(prefers-reduced-motion: reduce)').matches) el.style.transition = 'opacity .15s';
+    const svg = DOC.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    svg.style.cssText = 'width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round';
+    const path = DOC.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('d', {success:'M4 12l5 5L20 6',info:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 11v5M12 8h.01',warning:'M12 3 2 21h20ZM12 10v4m0 3h.01',error:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M9 9l6 6m0-6-6 6'}[type]);
+    svg.appendChild(path);
     const body = DOC.createElement('div'); body.style.minWidth = '0';
-    if (title) { const b = DOC.createElement('b'); b.textContent = title; b.setAttribute('style', \`display:block;font-size:12px;letter-spacing:.1em;color:\${color}\`); body.appendChild(b); }
+    if (title && title !== '智库') { const b = DOC.createElement('b'); b.textContent = title; b.style.display='block'; body.appendChild(b); }
     const t = DOC.createElement('div'); t.textContent = String(msg ?? ''); body.appendChild(t);
-    el.append(dot, body);
+    el.append(svg, body);
     host.appendChild(el);
     while (host.children.length > 4) host.firstChild.remove();
+    host.scrollTop = host.scrollHeight;
     requestAnimationFrame(() => { el.style.opacity = '1'; el.style.transform = 'none'; });
     const close = () => { el.style.opacity = '0'; setTimeout(() => el.remove(), 220); };
     el.addEventListener('click', close);
@@ -5585,6 +5591,7 @@ s=applyComicRefCompatibility(s); // 0.9.30：漫画带角色参考
 s=applySelAnchorCompatibility(s); // 0.9.30：双击生图定位句对不上也插在段尾
 s=applyBackupCompatibility(s); // 0.9.31：导出改成完整备份 zip（画师库 + 例图），导入认 zip
 s=applyLobbyUidCompatibility(s); // 0.9.31：共享身份存进画师库，换设备还是同一个人
+s=buildDesk(s);
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
