@@ -38,9 +38,9 @@ export function applyCanonRetryCompatibility(s) {
         "        if (!selected.length) { if (manual) warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）'); else pcIllustFail(id, '没有可用的画面方案（AI 可能拒绝了或没按格式写）', warn); forget();return; }");
 
     // ───── ② 同人角色标签 ─────
-    patch("        const tags = [person.registered ? '' : person.appearance, person.pose,",
+    patch("        const tags = [person.registered && !roster.some(r=>r.char===char && r.persona) ? '' : person.appearance, person.pose,",
         "        const pcCanon = person.registered ? '' : (clean(person.canon).replace(/_/g, ' ') || (pcCanonLike(person.name) ? person.name.replace(/_/g, ' ') : ''));\n"
-        + "        const tags = [pcCanon, person.registered ? '' : person.appearance, person.pose,");
+        + "        const tags = [pcCanon, person.registered && !roster.some(r=>r.char===char && r.persona) ? '' : person.appearance, person.pose,");
     patch("            const tags = [token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');",
         "            const tags = [char.unregistered && pcCanonLike(token.name) ? token.name.replace(/_/g, ' ') : '', token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');");
     // 选画面时告诉 AI 没登记的人写 canon（放在请求内容里，不动玩家自己改过的提示词）

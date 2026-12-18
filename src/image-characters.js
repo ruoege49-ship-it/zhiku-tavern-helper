@@ -1,6 +1,7 @@
 // Per-image protocol adapter. Never use the surrounding message as the image cast.
 export function imageCharacterNames(character) {
-    return [character.name, ...String(character.name || '').split('|'), ...String(character.aliases || '').split(/[,，、;；|]+/)]
+    const player = character.kind === 'user' || String(character.key || '').startsWith('user:');
+    return [...(player ? ['{{user}}','<user>','user','玩家','玩家本人'] : []),character.name, ...String(character.name || '').split('|'), ...String(character.aliases || '').split(/[,，、;；|]+/)]
         .map(s => String(s || '').trim()).filter(Boolean);
 }
 
@@ -8,7 +9,7 @@ export function imageCharacterNames(character) {
 export function parseCharacterToken(value) {
     const text = String(value || '').trim();
     if (!text) return null;
-    if (text.startsWith('{')) {
+    if (text.startsWith('{') && !/^\{\{user\}\}(?:-|$)/i.test(text)) {
         let data;
         try { data = JSON.parse(text); } catch { return null; }
         if (!data || typeof data.name !== 'string' || !data.name.trim()) return null;
@@ -37,6 +38,7 @@ export function resolveImageCharacters(prompt, roster) {
     const matchCharacter = name => {
         const found = roster.filter(row => imageCharacterNames(row.char).some(n => normalize(n) === normalize(name)));
         const enabled = found.filter(row => row.on);
+        if (!enabled.length && found.some(row=>row.group==='user' || row.char.kind==='user')) return null;
         if (enabled.length > 1) throw new Error(`角色「${name}」匹配到多人，请在角色页设置不同的名字或别名`);
         // 没登记或没开的人照样画：不带外貌和参考图，按这张图里写的标签画
         if (!enabled.length) { unknown.push(name); return { name, appearance: [], outfits: [], outfitMode: 'story', negative: '', unregistered: true }; }
@@ -54,6 +56,7 @@ export function resolveImageCharacters(prompt, roster) {
             const token = parseCharacterToken(tokens[i][1]);
             nsfw ||= token.nsfw;
             const char = matchCharacter(token.name);
+            if (!char) continue;
             const tags = [token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');
             const existing = picks.find(p => p.char === char || (char.unregistered && p.char.unregistered && p.char.name === char.name));
             if (existing) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 
 const src=fs.readFileSync(process.env.RT||new URL('../runtime.js',import.meta.url),'utf8');
 const between=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert(i>=0&&j>i,a);return src.slice(i,j);};
 // 只要 compileIllustrationPlan + pcCanonLike；resolveImageCharacters 单独测 parsePart
-const X=vm.runInNewContext(between('function pcLooseAnchor(story, anchor) {','function applyIllustrationRating(')+between('function imageCharacterNames(character) {','function resolveImageCharacters(')+';({compileIllustrationPlan,pcCanonLike,illustrationMarkerText,pcIllustFail})',{resolveImageCharacters:()=>({picks:[]})});
+const X=vm.runInNewContext(between('function pcLooseAnchor(story, anchor) {','function applyIllustrationRating(')+between('function imageCharacterNames(character) {','function imageStoryText(')+';({compileIllustrationPlan,pcCanonLike,illustrationMarkerText,pcIllustFail})',{});
 const story='初音未来站在雨里，看着他。';
 const plan={source:'初音未来站在雨里',title:'雨',moment:'雨',rating:'sfw',scene:'rain',characters:[
  {name:'初音未来',registered:false,gender:'girl',canon:'hatsune_miku, vocaloid',appearance:'long hair',pose:'standing'},

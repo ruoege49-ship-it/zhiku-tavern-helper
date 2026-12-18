@@ -4,7 +4,7 @@ export function applyWardrobeCanonCompatibility(s) {
     const patch = (a,b) => { assert.equal(s.split(a).length,2,a.slice(0,100));s=s.replace(a,()=>b); };
     patch('    b.nsfwBody = structuredClone(a.nsfwBody || []);', `    b.nsfwBody = structuredClone(a.nsfwBody || []);
     b.canonTag = String(a.canonTag || ''); b.canonOn = !!a.canonOn; b.canonKeepLook = !!a.canonKeepLook;`);
-    patch('const on = flags[key] ?? (ch.appearance.length > 0);', 'const on = flags[key] ?? !!lookTags(ch);');
+    patch('const on = flags[key] ?? (ch.appearance.length > 0);', "const persona = group==='user' && d.options.illustPersona && !lookTags(ch) ? String(c.powerUserSettings?.persona_descriptions?.[key.slice(5)]?.description || '').trim().slice(0,400) : '';\n        const on = flags[key] ?? !!(lookTags(ch) || persona);");
     patch('const ok = c.appearance.length > 0;', 'const ok = !!C.lookTags(c);');
     for (const [a,b] of [
         ["c ? C.tagText(c.appearance) : '1boy'", "c ? C.lookTags(c) : '1boy'"],

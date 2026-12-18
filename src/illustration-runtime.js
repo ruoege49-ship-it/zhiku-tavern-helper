@@ -1,3 +1,4 @@
+import { illustrationWorld, conciseScene, sceneLimit } from './illustration-context.js';
 import { illustrationRequest, compileIllustrationPlan, illustrationMarkerText } from './illustration-plans.js';
 import { imageStoryText, imageInsertionPoint, safeImageInsertionPoint, cleanImageTags, resolveImageCharacters } from './image-characters.js';
 import { parseImageMarkers, shiftImageRecords } from './marker-generation.js';
@@ -8,16 +9,25 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
     const seen = new WeakMap();
     const selectedBusy = new WeakSet();
     const chatKey=c=>String(c.getCurrentChatId?.() ?? c.chatId ?? '')+'|'+String(c.characterId??'')+'|'+String(c.groupId??'');
-    function request(mode, story = '', selectedPassage) {
+    function request(mode, story = '', selectedPassage, world) {
         const cfg = settings();
         const options=getData().options;
-        return illustrationRequest({options, mode, roster:roster(), markers:{start:cfg.start,end:cfg.end}, story, selectedPassage});
+        return illustrationRequest({options, mode, roster:roster(), markers:{start:cfg.start,end:cfg.end}, story, selectedPassage, world});
     }
-    function sync(type) {
+    let revision=0;
+    async function sync(type) {
+        const ticket=++revision;
         const c = getContext(), cfg = settings();
         if (typeof c.setExtensionPrompt !== 'function') return;
         const enabled = !stopped && type !== 'quiet' && getData().options.illustMode === 'inline' && cfg.start && cfg.end;
-        const req = enabled ? request('inline') : null;
+        const key=chatKey(c);
+        let world;
+        if (enabled && getData().options.illustWorld) {
+            c.setExtensionPrompt('zhiku_illust','',1,0,false,0);
+            world=await illustrationWorld(c,String(c.chat?.at(-1)?.mes || ''));
+            if(stopped || revision!==ticket || key!==chatKey(getContext())) return;
+        }
+        const req = enabled ? request('inline','',undefined,world) : null;
         c.setExtensionPrompt('zhiku_illust', req?.injection || '', 1, 0, false, 0);
         if (req) onRequest(req);
     }
@@ -30,7 +40,10 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
         if (!source.trim() || (!manual && parseImageMarkers(source,cfg.start,cfg.end).length)) return;
         const story = manual?selectedImageStory(source,cfg):imageStoryText(source);
         if (!story) return;
-        const req = request('after', story,selection?.text), signature = String(msg.swipe_id) + source + req.system + req.user;
+        const before=chatKey(c), beforeSwipe=msg.swipe_id;
+        const world=getData().options.illustWorld ? await illustrationWorld(c,story) : undefined;
+        if(stopped || before!==chatKey(getContext()) || getContext().chat?.[id]!==msg || msg.mes!==source || msg.swipe_id!==beforeSwipe) return;
+        const req = request('after', story,selection?.text,world), signature = String(msg.swipe_id) + source + req.system + req.user;
         if (!manual && seen.get(msg) === signature) return;
         if(!manual)seen.set(msg,signature);
         const forget=()=>{if(seen.get(msg)===signature)seen.delete(msg);};
@@ -50,6 +63,7 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
                 let tags, anchor, plan;
                 if (Array.isArray(item?.characters)) {
                     const compiled = compileIllustrationPlan(item,roster(),story);
+                    compiled.scene=conciseScene(compiled.scene,sceneLimit(getData().options));
                     tags=illustrationMarkerText(compiled);anchor=compiled.summary.source;plan=item;
                 } else {
                     // Keep older user-written prompts usable, with an actual story anchor.

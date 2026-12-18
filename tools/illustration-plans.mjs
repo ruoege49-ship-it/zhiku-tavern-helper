@@ -57,6 +57,15 @@ export function applyIllustrationPlans(s) {
 
 function viewSettings(d) {`);
     patch('挑画面写标签，插回正文。多一次请求', '先整理瞬间、人物姿势和镜头构图，再转成标签插回正文。多一次请求');
-    const helpers=['illustration-plans.js','illustration-runtime.js','illustration-ui.js','selected-image.js'].map(name=>fs.readFileSync(new URL('../src/'+name,import.meta.url),'utf8').replace(/\r\n/g,'\n').replace(/^import .*;\n/gm,'').replace(/^export /gm,'')).join('\n');
+    patch("    if (el.hasAttribute('data-illmax'))", `    if (el.matches('[data-illworld],[data-illchars],[data-illpersona]')) {
+        const flag=!el.hasAttribute('data-illchars'), key=el.hasAttribute('data-illpersona')?'illustPersona':flag?'illustWorld':'illustSceneChars', old=d.options[key];
+        d.options[key]=flag?el.checked:Number(el.value);
+        try { await commit({immediate:true}); }
+        catch(e) { d.options[key]=old; if(flag)el.checked=!!old;else el.value=String(sceneLimit(d.options)); toastr.error('插图设置保存失败'); }
+        return;
+    }
+    if (el.hasAttribute('data-illmax'))`);
+    patch('return { key, char: ch, on, group };', 'return { key, char: ch, on, group, ...(on && persona ? {persona} : {}) };');
+    const helpers=['illustration-context.js','illustration-plans.js','illustration-runtime.js','illustration-ui.js','selected-image.js'].map(name=>fs.readFileSync(new URL('../src/'+name,import.meta.url),'utf8').replace(/\r\n/g,'\n').replace(/^import .*;\n/gm,'').replace(/^export /gm,'')).join('\n');
     return helpers+'\nlet illustrationLastRequest = null;\n'+s;
 }

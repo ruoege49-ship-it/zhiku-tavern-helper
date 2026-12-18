@@ -14,8 +14,8 @@ export function applyReplanCompatibility(s) {
     patch("            const ready=token.raw+'|'+(record?.url||'');", "            const ready=token.raw+'|'+(record?.url||'')+(replanner?'|r':'');");
 
     // ---------- 写画面的 AI：换掉一张 ----------
-    patch("        const req = request('after', story,selection?.text), signature = String(msg.swipe_id) + source + req.system + req.user;",
-        "        const req = request('after', story,selection?.text);\n"
+    patch("        const req = request('after', story,selection?.text,world), signature = String(msg.swipe_id) + source + req.system + req.user;",
+        "        const req = request('after', story,selection?.text,world);\n"
         + "        if (selection?.replace) { try { const u = JSON.parse(req.user); u.previousImage = { note: selection.wish ? '用户想把这段正文的画面改成：' + selection.wish + '。按这个要求重新写这张图，没提到的地方保持合理' : '用户对这段正文上一次的画面不满意，请换一个不同的瞬间、构图、镜头或动作，不要照抄', ...(selection.previous || {}) }; u.imageLimit = 1; req.user = JSON.stringify(u); } catch {} }\n"
         + "        const signature = String(msg.swipe_id) + source + req.system + req.user;");
     patch("        let next='',cursor=0;const positions=new Set(),shifts=[];\n",
