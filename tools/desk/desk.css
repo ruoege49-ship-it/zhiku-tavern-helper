@@ -462,7 +462,7 @@ html.pc-night .editor11{
 }
 html.pc-night .editor11 :is(header,footer){border:0}
 html.pc-night .editor11 header b{font-weight:550;font-size:17px}
-html.pc-night .editor11 :is(label,.line11 b,header button,.line11 button,nav button){
+html.pc-night .editor11 :is(label,header button,.line11 button,nav button){
  color:var(--label);font-size:14px;font-weight:400;
 }
 html.pc-night .editor11 :is(input,textarea,output){
@@ -481,6 +481,37 @@ html.pc-night .editor11 footer{justify-content:flex-end;gap:12px}
 html.pc-night .editor11 footer button{flex:0 1 auto;padding:8px 24px;min-height:44px;border-radius:24px;font-size:15px;font-weight:500}
 html.pc-night .editor11 footer [data-new]:not(.primary11){background:transparent;color:var(--pc-ink);padding-inline:12px}
 @media(hover:hover){
- html.pc-night .editor11 button:not(:disabled):not([data-save]):not(.primary11):hover{background:var(--hover);color:var(--pc-ink);border-radius:24px}
+ html.pc-night .editor11 button:not(:disabled):not([data-save]):not(.primary11):not(.example15):hover{background:var(--hover);color:var(--pc-ink);border-radius:24px}
 }
 html.pc-night :is(.pc-selection-image,.pc-excerpt-btn){background:var(--pc-paper-2)!important;color:var(--pc-ink)!important}
+/* Keep the example and the controls together, reveal raw tokens on demand. */
+.editor11[open] #title14{display:block;margin:0 0 8px}
+.editor11[open] .example15{display:block;padding:0;width:100%;overflow:hidden;border-radius:16px}
+.editor11 .example15 img{display:block;width:100%;height:clamp(120px,23dvh,236px);object-fit:cover;object-position:50% 36%}
+.editor11 .example15.full15 img{height:auto;max-height:60dvh;object-fit:contain}
+.editor11[open] #title14 label{display:flex;align-items:center;margin:4px 0 0;gap:12px;color:var(--zk-muted,#555)}
+.editor11[open] #name11{font-size:18px;font-weight:600;background:transparent;color:var(--zk-text,#222);padding:4px 0;border-radius:0}
+.editor11 #title14 label svg{width:18px;margin-right:12px}
+.editor11[open] .line11 b,.editor11[open] .terms15 b{font-size:16px;font-weight:500;color:var(--zk-text,#222)}
+.editor11[open] .line11 [data-add]{color:var(--pcn-strong,var(--zk-text,#222))}
+.editor11 .weight11 span{display:flex;align-items:center;gap:8px;padding-right:4px}
+.editor11 .weight11 span img{width:40px;height:40px;object-fit:cover;border-radius:10px;flex:none}
+.editor11[open] .terms15>button{
+ display:grid;grid-template-columns:24px auto minmax(0,1fr) 20px;gap:12px;align-items:center;
+ width:100%;min-height:56px;background:transparent;text-align:left;padding:8px 0;
+}
+.editor11 .terms15>button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right;color:var(--zk-muted,#555);font-size:14px}
+.editor11 .terms15 svg:first-child{color:var(--pcn-strong,var(--zk-text,#222))}
+.editor11 .terms15 svg:last-child{width:16px;color:var(--zk-muted,#555)}
+.editor11 .terms15 [aria-expanded=true] span{visibility:hidden}
+.editor11 .terms15 textarea{margin:0 0 12px}
+.editor11[open] nav button{font-size:15px;gap:6px}
+.editor11 nav svg{width:17px}
+.editor11[open] .terms15>button:hover{border-radius:8px;background:var(--zk-panel,#eee)}
+.editor11[open] .example15[hidden]{display:none}
+#pc-root .pc-chips:has([data-act=nighttheme]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#pc-root [data-act=nighttheme]{min-height:44px;padding:4px}
+@media(max-width:360px){
+ .editor11[open] .terms15>button{gap:6px}
+ .editor11 .weight11 span:has(img){flex-direction:column;align-items:start}
+}

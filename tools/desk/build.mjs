@@ -67,11 +67,16 @@ ${toolbar}`);
     syncFloorButtons();
     cleanups.push(onChange(syncFloorButtons));
 ${listener}`);
-    // Neutral grays from ChatGPT web. Keep the stored mono key and the separate sea palette.
-    const mono = source.match(/        \/\/ [^\n]*#131112[^\n]*\n        mono: [^\n]+/);
-    assert(mono, 'Missing mono palette');
-    replace(mono[0], `        mono: { name: '黑与白', mist: '#181818', dot: 'rgba(255,255,255,.04)', paper: '#212121', paper2: '#303030', user: '#282828', sunk: '#494949', ink: '#ececec', soft: '#b4b4b4', gold: '#cdcdcd', strong: '#f1f1f1', onStrong: '#181818', line: 'rgba(255,255,255,.12)', danger: '#e08a80', warn: '#eaa49b', paperRgb: '33, 33, 33', inkRgb: '236, 236, 236' },`);
-    replace("'#131112', '#e6e6e6'", "'#212121', '#f1f1f1'");
+    // Generate the picker and the runtime CSS from the same palette list.
+    const palettes = JSON.parse(read('palettes.json'));
+    const options = Object.entries(palettes).map(([id,t]) => [id,t.name,t.paper,t.strong]);
+    const block = source.match(/    const NIGHT_THEMES = \{[\s\S]*?\n    \};/);
+    assert(block, 'Missing night palettes');
+    replace(block[0], '    const NIGHT_THEMES = ' + JSON.stringify(palettes, null, 8) + ';');
+    const chips = source.match(/\[\['mono', '黑与白'.*?\]\](?=\.map\(\(\[v, t, bg, ac\])/);
+    assert(chips, 'Missing night picker');
+    replace(chips[0], JSON.stringify(options));
+    replace("['mono', 'sea'].includes(d.options.nightTheme)", JSON.stringify(Object.keys(palettes)) + '.includes(d.options.nightTheme)');
     // Keep explicit day/night settings. New installs follow the host.
     replace("d.options.nightMode || 'day'", "d.options.nightMode || 'auto'");
     const start = source.indexOf('    const tavernDark =');

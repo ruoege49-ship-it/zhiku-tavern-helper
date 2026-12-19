@@ -1,4 +1,7 @@
 Object.assign(iconPaths,{
+ undo:'M4 4v7h7M4 11a8 8 0 1 1 2 7',ban:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',
+ eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
  save:'M4 3h13l4 4v14H3V3zM8 3v6h8V3M7 21v-8h10v8',studio:iconPaths.image,comic:'M3 3h18v18H3ZM3 11h18M12 11l-3 10',
  comfy:'M3 3h6v6H3zM15 15h6v6h-6zM3 15h6v6H3zM6 9v6M9 6h6a3 3 0 0 1 3 3v6',
  video:'M3 5h12v14H3zM15 10l6-4v12l-6-4',excerpt:'M5 3h10l4 4v14H5zM9 11h6M9 15h5M14 3v5h5',
@@ -49,14 +52,14 @@ function toolbar11(root,d,M,E,save){
 function editor11(d,M,E,save){
  if(document.querySelector('.editor11'))return
  const ref=d.active,g=ref?.type==='group'?d.groups[ref.id]:null,dlg=document.createElement('dialog')
- dlg.className='editor11'
+ dlg.className='editor11';dlg.autofocus=true;dlg.setAttribute('aria-label','正文画师串')
  const old=M.ticketString(d,ref),initial=M.ticketName(d,ref),oldNeg=M.ticketNeg(d,ref)
  let members=[],changed=false,parts=[],mode='fields'
  const opts=d.options,basePos=opts.chatPositive||'',baseNeg=opts.chatNegative||''
- dlg.innerHTML='<header><button data-back aria-label="返回">'+svg9('back')+'</button><b>正文画师串</b><button data-reset>还原</button></header>'+
- '<nav><button data-mode="fields">分项</button><button data-mode="raw">原串</button><button data-mode="preview">预览</button></nav>'+
- '<main><label id="title14">名称<input id="name11" placeholder="画师串名称"></label>'+
- '<section id="fields"><div class="line11"><b>画师</b><button data-add>'+svg9('plus')+'添加</button></div><div id="find11" hidden><input type="search" placeholder="画师名或含 artist: 的完整串" aria-label="搜索画师"><div class="matches11"></div></div><div id="members11"></div>'+
+ dlg.innerHTML='<header><button data-back aria-label="返回">'+svg9('back')+'</button><b>正文画师串</b><button data-reset aria-label="还原" title="还原">'+svg9('undo')+'</button></header>'+
+ '<nav><button data-mode="fields">'+svg9('tune')+'调整</button><button data-mode="raw">'+svg9('code')+'原串</button><button data-mode="preview">'+svg9('eye')+'预览</button></nav>'+
+ '<main><section id="title14"><button class="example15" hidden aria-label="放大例图"><img alt="当前画师串例图"></button><label><input id="name11" aria-label="画师串名称" placeholder="画师串名称">'+svg9('edit')+'</label></section>'+
+ '<section id="fields"><div class="line11"><b>画师</b><button data-add aria-label="添加画师" title="添加画师">'+svg9('plus')+'</button></div><div id="find11" hidden><input type="search" placeholder="画师名或含 artist: 的完整串" aria-label="搜索画师"><div class="matches11"></div></div><div id="members11"></div>'+
  '<label>质量词<textarea id="quality14" rows="2" placeholder="best quality, highres"></textarea></label><label>风格与其他词<textarea id="extra11" rows="2" placeholder="watercolor, year 2024"></textarea></label></section>'+
  '<section id="raw"><label>正面原串<textarea id="source14" rows="7" placeholder="粘贴完整正面词，画师用 artist: 标记"></textarea></label></section>'+
  '<label id="negative14">负面词<textarea id="neg11" rows="2" placeholder="可选"></textarea></label>'+
@@ -64,7 +67,51 @@ function editor11(d,M,E,save){
  '<small role="status"></small><footer><button data-new>另存并使用</button><button data-save>保存</button></footer>'
  document.body.append(dlg)
  const q=k=>dlg.querySelector(k),name=q('#name11'),extra=q('#extra11'),neg=q('#neg11'),search=q('[type=search]'),finder=q('#find11'),quality=q('#quality14'),source=q('#source14'),pos=q('#pos14'),uc=q('#neg14')
- const info=t=>q('small').textContent=t
+ const info=t=>q('[role=status]').textContent=t
+ const cover=ref&&M.ticketCover(d,ref),example=q('.example15')
+ if(cover&&(cover.path||cover.url)){
+  const img=example.querySelector('img')
+  img.onload=()=>{example.hidden=false}
+  img.onerror=()=>{example.hidden=true}
+  img.src=imgUrl(cover)
+  example.onclick=()=>{
+   const full=example.classList.toggle('full15')
+   example.setAttribute('aria-label',full?'收起例图':'放大例图')
+  }
+ }
+ const summaries=new Map(),shown=new Map()
+ const terms={'best quality':'最佳画质','high quality':'高画质',highres:'高清',masterpiece:'杰作',watercolor:'水彩', 'jpeg artifacts':'压缩噪点',watermark:'水印',lowres:'低分辨率','bad anatomy':'肢体错误','no text':'无文字',blurry:'模糊','very aesthetic':'高美感'}
+ for(const [field,title,icon] of [[quality,'质量词','wand'],[extra,'风格与其他词','palette'],[neg,'负面词','ban']]){
+  const wrap=field.parentElement,button=document.createElement('button')
+  const box=document.createElement('div')
+  if(wrap.id)box.id=wrap.id
+  box.className='terms15'
+  button.innerHTML=svg9(icon)+'<b>'+title+'</b><span></span>'+svg9('edit')
+  button.setAttribute('aria-controls',field.id)
+  button.setAttribute('aria-expanded','false')
+  field.setAttribute('aria-label',title)
+  field.hidden=true
+  wrap.replaceWith(box);box.append(button,field)
+  button.onclick=()=>{
+   field.hidden=!field.hidden
+   button.setAttribute('aria-expanded',String(!field.hidden))
+   if(!field.hidden){field.focus({preventScroll:true});field.scrollIntoView({block:'nearest'})}
+  }
+  summaries.set(field,button.querySelector('span'))
+ }
+ function describe(){
+  for(const [field,span] of summaries){
+   if(shown.get(field)===field.value)continue
+   shown.set(field,field.value)
+   const tokens=M.tokenize(field.value)
+   const words=tokens.slice(0,2).map(t=>{
+    const key=t.text.toLowerCase().replaceAll('_',' ')
+    return Object.hasOwn(terms,key)?terms[key]:key.replace(/^year (\d{4})$/,'$1 年')
+   })
+   span.textContent=words.length?words.join('、')+(tokens.length>2?'…':''):'添加'
+   span.title=field.value
+  }
+ }
  q('[data-save]').hidden=!g
  if(!g){q('[data-new]').textContent='保存为正文画师串';q('[data-new]').classList.add('primary11')}
  const format=(tag,w)=>w===1?tag:M.fmtWeight(w)+'::'+tag+(/[\d.]$/.test(tag)?' ':'')+'::'
@@ -109,6 +156,7 @@ function editor11(d,M,E,save){
   finder.hidden=true;parse(old)
  }
  function update(){
+  describe()
   const raw=current(),invalid=!M.tokenize(raw).length||M.tokenize(raw).some(t=>t.isArtist&&!t.weight)||(mode!=='raw'&&members.some(m=>!Number.isFinite(m.weight)||!m.weight))
   const preview=E.composeStudio({pos:M.mergeTags(raw,pos.value),neg:[neg.value.trim(),uc.value.trim()].filter(Boolean).join(', ')})
   q('output').textContent=preview.positive||'无';q('#minus14').textContent=preview.negative||'无'
@@ -124,9 +172,12 @@ function editor11(d,M,E,save){
   for(const b of dlg.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.dataset.mode===mode)
   for(const id of ['fields','preview','raw'])q('#'+id).hidden=id!==mode
   q('#negative14').hidden=q('#title14').hidden=mode==='preview'
+  const negative=q('#negative14 button')
+  neg.hidden=mode!=='raw';negative.setAttribute('aria-expanded',String(!neg.hidden))
   q('main').scrollTop=0
  }
  for(const b of dlg.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.mode)
+ const artistsByTag=new Map(Object.values(d.artists).map(a=>[M.artistKey(a.tag),a]))
  function render(){
   const list=q('#members11');list.replaceChildren()
   members.forEach((m,i)=>{
@@ -134,6 +185,14 @@ function editor11(d,M,E,save){
    const tag=m.tag.replace(/^artist:/i,'')
    row.innerHTML='<span></span><button aria-label="降低权重">'+svg9('minus')+'</button><input type="number" step="0.01" inputmode="decimal"><button aria-label="提高权重">'+svg9('plus')+'</button><button aria-label="移除画师">'+svg9('remove')+'</button>'
    row.firstElementChild.textContent=tag
+   const owner=artistsByTag.get(M.artistKey(m.tag))
+   if(owner?.images?.length){
+    const thumb=M.ticketCover(d,{type:'artist',id:owner.id})
+    if(thumb){
+     const img=document.createElement('img');img.alt='';img.loading='lazy';img.onerror=()=>img.remove();img.src=imgUrl(thumb)
+     row.firstElementChild.prepend(img)
+    }
+   }
    const input=row.querySelector('input');input.value=m.weight;input.setAttribute('aria-label',tag+' 权重')
    input.oninput=()=>{m.weight=input.valueAsNumber;update()}
    const [down,up,del]=row.querySelectorAll('button')
