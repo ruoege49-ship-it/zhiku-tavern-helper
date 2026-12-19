@@ -8,6 +8,9 @@ export function buildDesk(source) {
         assert(source.includes(anchor), 'Missing desk anchor: ' + anchor);
         source = source.replace(anchor, () => value);
     };
+    replace('<button class="pc-add" data-act="register"', '<button type="button" class="pc-bulk-add" data-act="bulkadd">批量导入</button><button class="pc-add" data-act="register"');
+    replace("case 'register': openRegister();", "case 'bulkadd': openLibraryImport(); break; case 'register': openRegister();");
+    replace('async function openRegister() {',read('import.js')+'\nasync function openRegister() {');
     // Register both prompts together. A negative belongs to the string, never the artist.
     replace('添加画师 / 画师组</h3>', '添加画师串</h3>');
     replace('画师串（一位画师就存成单个画师，两位以上存成画师组）', '正面词');
@@ -27,7 +30,7 @@ export function buildDesk(source) {
     replace('const g = Object.values(d.groups).find(g => norm(M.ticketString(d,', "const g = Object.values(d.groups).find(g => (u.neg === undefined || String(g.neg || '').trim() === u.neg) && norm(M.ticketString(d,");
     replace('start: () => __mod_script_entry.start(),', 'start: update => { pcManualUpdate = update; return __mod_script_entry.start(); },');
     replace('const __mod_ui = (() => {','let pcManualUpdate;\nconst __mod_ui = (() => {');
-    replace('去酒馆「扩展 → 管理扩展」更新智库，更新完把酒馆页面关掉重开。','打开智库设置，点右上角「更新智库」。');
+    replace('去酒馆「扩展 → 管理扩展」更新智库，更新完把酒馆页面关掉重开。','打开智库设置，点右上角「快速更新」。');
     replace('画师串（可以直接改）</label>', '正面词</label>');
     replace('从${esc(from)}单个画师里随机抽${ui.search.trim() ? \'（只抽搜索出来的）\' : \'\'}，共 ${poolSize} 位，跳过拉黑的。换上面的标签就能换抽取范围。', '${esc(from)}画师${ui.search.trim() ? \'（搜索结果）\' : \'\'} 中可抽 ${poolSize} 位');
     replace('每位画师随机给 0.8～1.3 的权重','0.8～1.3');

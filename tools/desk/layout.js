@@ -52,7 +52,7 @@ function refine(root,ui,d){
   function paintUpdate(){
    const state=layoutState.update||{}
    update.disabled=!!state.busy
-   const caption=state.busy?'更新中…':state.reload?'刷新生效':'更新智库'
+   const caption=state.busy?'更新中…':state.reload?'刷新生效':'快速更新'
    tool9(update,'refresh',caption,caption)
    status.textContent=state.message||''
   }

@@ -283,6 +283,14 @@ if(!s.includes('!e.retryable'))patch('catch(e){if(e.status!==429||attempt>=2)thr
 patch(`function batchBanWarn(d, text) {`,`/** 导入 zhiku-artist-pack.mjs 打出来的画师串包；同一串、同一张图重复导入会跳过 */
 async function importPacks(files) {
     const d = getData();
+    // Build the lookup once so pasting hundreds of rows does not reparse the library for every row.
+    const byPrompt = new Map();
+    const keyOf = (text,neg) => JSON.stringify([M.tokenize(text).map(t=>[t.text.toLowerCase(),t.weight]).sort(),String(neg || '').trim()]);
+    for (const g of Object.values(d.groups)) {
+        const ref = {type:'group',id:g.id};
+        const key = keyOf(M.ticketString(d,ref),g.neg);
+        if (!byPrompt.has(key)) byPrompt.set(key,ref);
+    }
     let strings = 0, images = 0, skipped = 0, failed = 0;
     const say = msg => toastr.info(msg, '智库 · 导入画师串包', { timeOut: 1500 });
     for (const f of files) {
@@ -297,8 +305,9 @@ async function importPacks(files) {
             const neg = String(it.neg ?? it.negative ?? '').trim();
             const single = it.group !== true && !neg && p.members.length === 1 && !p.extra && Math.abs(p.members[0].weight - 1) < 0.001;
             const unit = single ? { tag: p.members[0].tag } : { text, members: p.members, neg };
-            let ref = findUnit(d, unit);
-            if (!ref) { ref = M.createFromString(d, { name: String(it.name || '').slice(0, 40), text, neg, forceGroup: it.group === true, note: it.note || '' }); if (ref) strings++; }
+            const promptKey = single ? null : keyOf(text,neg);
+            let ref = single ? findUnit(d, unit) : byPrompt.get(promptKey);
+            if (!ref) { ref = M.createFromString(d, { name: String(it.name || '').slice(0, 40), text, neg, forceGroup: it.group === true, note: it.note || '' }); if (ref) { strings++; if (promptKey) byPrompt.set(promptKey,ref); } }
             if (!ref) continue;
             const item = M.resolveTicket(d, ref).item;
             if (it.collection) {

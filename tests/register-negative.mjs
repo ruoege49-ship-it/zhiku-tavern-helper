@@ -46,3 +46,17 @@ assert.equal(M.findTicketForString(data,'artist:rain','watermark').id,entries[1]
 const quality=M.createFromString(data,{text:'artist:rain, masterpiece',neg:'blur'});
 assert.equal(M.findTicketForString(data,'sky, artist:rain, masterpiece','blur').id,quality.id);
 assert.equal(M.findTicketForString(data,'sky, artist:rain','blur').id,entries[0].id);
+const parseImport=vm.runInNewContext(cut('function parseLibraryImport(', 'function openLibraryImport(')+';parseLibraryImport');
+const raw=Array.from({length:500},(_,i)=>'风格'+i+' | artist:rain, watercolor, best quality | blur'+i).join('\n');
+const rows=parseImport(raw);
+assert.equal(rows.length,500);
+assert.equal(rows[1].neg,'blur1');
+assert.equal(rows[1].name,'风格1');
+assert.equal(parseImport('[artist:rain], best quality')[0].text,'[artist:rain], best quality');
+assert.equal(parseImport('[{"positive":"artist:sky","negative":"lowres"}]')[0].negative,'lowres');
+assert.throws(()=>parseImport('{"items":[null]}'),/第 1 条/);
+assert.throws(()=>parseImport('artist:sky\n| missing'),/第 2 行/);
+const many={name:'test',text:async()=>JSON.stringify({app:'zhiku-pack',items:rows})};
+await api.importPacks([many,many]);
+assert.equal(Object.keys(target.groups).length,502);
+assert.ok(Object.values(target.groups).some(g=>g.name==='风格499'&&g.neg==='blur499'&&g.extra.includes('best quality')));

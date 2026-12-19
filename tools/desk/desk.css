@@ -181,7 +181,18 @@ html #pc-root.pc-overlay.open{background:var(--zk-base,#f5f5f5)!important}
 #pc-root [data-screen=book] .pc-ticket-text{padding:8px 12px}
 #pc-root [data-screen=book] .pc-ticket-text small{display:none}
 #pc-root [data-screen=book] .pc-ticket-text b{font-size:15px}
-#pc-root [data-screen=book] .pc-toprow{gap:8px}
+#pc-root [data-screen=book] .pc-toprow{gap:4px}
+@media(max-width:370px){
+ #pc-root [data-screen=book] .pc-vt button.on{display:none}
+ #pc-root [data-screen=book] .pc-vt{border:none}
+}
+#pc-root .pc-bulk-add{font:500 15px var(--zk-face);cursor:pointer;white-space:nowrap;color:inherit;background:none;border:0;padding:0 4px;min-height:44px}
+.pc-modal #pc-import-text{font:400 16px/1.5 var(--zk-face);resize:none;max-height:35dvh;overflow:auto;scrollbar-width:none}
+.pc-modal #pc-import-text::-webkit-scrollbar{display:none}
+.pc-modal .pc-import-file{display:flex;align-items:center;gap:12px;margin:12px 0}
+.pc-modal .pc-import-file span{font-size:14px;overflow-wrap:anywhere;color:var(--pc-ink-soft)}
+.pc-modal .pc-import-file button{flex:none}
+.pc-modal [data-import]:disabled{opacity:.55}
 #pc-root [data-screen=book] .pc-search,#pc-root .ward9 .pc-search{border:0;border-radius:8px}
 #pc-root [data-screen=book] .pc-add{background:var(--zk-active,#191919);color:var(--zk-selected,white);border:0}
 #pc-root .pc-vt button{width:44px;height:44px}
