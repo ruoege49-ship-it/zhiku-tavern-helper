@@ -16,6 +16,35 @@ function checkHost() {
     return c;
 }
 
+// Use the loaded module's exact extension ID, including renamed installations.
+async function updateZhiku() {
+    const url = new URL(import.meta.url);
+    const match = url.pathname.match(/\/scripts\/extensions\/third-party\/([^/]+)\/index\.js$/);
+    const extensionName = match && decodeURIComponent(match[1]);
+    if (!extensionName || /[/\\]/.test(extensionName) || url.origin !== location.origin) throw new Error('未识别安装目录，请在酒馆管理扩展中更新。');
+    const { extensionTypes } = await import('../../../extensions.js');
+    const type = extensionTypes?.['third-party/' + extensionName];
+    if (!['local','global'].includes(type)) throw new Error('未识别安装范围，请在酒馆管理扩展中更新。');
+    const response = await fetch('/api/extensions/update', {
+        method: 'POST', headers: checkHost().getRequestHeaders(), signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({ extensionName, global: type === 'global' }),
+    });
+    if (!response.ok) {
+        if (response.status === 403) throw new Error('没有更新权限，请联系酒馆管理员。');
+        if (response.status === 404) throw new Error('未找到扩展目录，请检查酒馆安装。');
+        throw new Error('更新失败，请检查网络和 Git 安装。手动解压安装的版本需手动更新。');
+    }
+    const data = await response.json();
+    if (typeof data.isUpToDate !== 'boolean') throw new Error('酒馆没有返回更新结果。');
+    if (!data.isUpToDate) return true;
+    // The server may have auto-updated while the tab was still running old code.
+    const manifest = await fetch(new URL('manifest.json', url), { cache: 'no-store', signal: AbortSignal.timeout(60000) });
+    if (!manifest.ok) throw new Error('无法确认已安装的版本，请稍后重试。');
+    const {version} = await manifest.json();
+    if (!version) throw new Error('无法确认已安装的版本。');
+    return version !== globalThis.__PC_VERSION;
+}
+
 async function startExtension() {
     if (!enabled || runtime) return;
     if (pending) return pending;
@@ -25,7 +54,7 @@ async function startExtension() {
         if (!enabled) return;
         const candidate = createRuntime();
         try {
-            await candidate.start();
+            await candidate.start(updateZhiku);
             if (!enabled) await candidate.stop();
             else runtime = candidate;
         } catch (error) { await candidate.stop(); throw error; }

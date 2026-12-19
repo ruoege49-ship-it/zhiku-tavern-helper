@@ -33,3 +33,16 @@ for(const g of Object.values(target.groups)){
  assert(!sent.positive.includes(g.neg));
 }
 assert.equal(M.createFromString(target,{text:'artist:rain'}).type,'artist');
+
+const ui={batch:{}};
+const refill=vm.runInNewContext('(function(v){const el={dataset:{v}};switch("batchfill"){'+cut("            case 'batchfill': {","            case 'batchpause':")+'}})',{M,d:data,ui,toastr:{info(){}},render(){}});
+refill('groups');
+const batch=vm.runInNewContext(cut('function batchUnits(d, text)', 'async function importPacks(')+';({batchUnits,findUnit})',{ui,M});
+const lines=batch.batchUnits(data,ui.batch.text);
+assert.equal(lines.length,2);
+assert.deepEqual(Array.from(lines,u=>M.ticketNeg(data,batch.findUnit(data,u))),['blur','watermark']);
+assert.equal(M.findTicketForString(data,'artist:rain','watermark').id,entries[1].id);
+
+const quality=M.createFromString(data,{text:'artist:rain, masterpiece',neg:'blur'});
+assert.equal(M.findTicketForString(data,'sky, artist:rain, masterpiece','blur').id,quality.id);
+assert.equal(M.findTicketForString(data,'sky, artist:rain','blur').id,entries[0].id);

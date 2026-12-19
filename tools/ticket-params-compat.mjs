@@ -22,7 +22,7 @@ export function applyTicketParamsCompatibility(s) {
         + "    return out;\n"
         + "}\n"
         + "/** 这次出图用的是哪个设了参数的画师串：正面里包含它的全部标签；命中多个取标签最多的 */\n"
-        + "function pcTicketParamsFor(positive) {\n"
+        + "function pcTicketParamsFor(positive, negative) {\n"
         + "    try {\n"
         + "        const d = __mod_store.getData(), M = __mod_model;\n"
         + "        if (!d) return null;\n"
@@ -33,22 +33,24 @@ export function applyTicketParamsCompatibility(s) {
         + "        if (d.active) { const t = M.resolveTicket(d, d.active); if (pcHasTicketParams(t?.item)) cands.push([d.active, t.item]); }\n"
         + "        for (const g of Object.values(d.groups || {})) if (pcHasTicketParams(g)) cands.push([{ type: 'group', id: g.id }, g]);\n"
         + "        for (const a of Object.values(d.artists || {})) if (pcHasTicketParams(a)) cands.push([{ type: 'artist', id: a.id }, a]);\n"
-        + "        let best = null, bestN = 0;\n"
+        + "        let best = null, bestN = 0, bestNeg = -1; const negatives = new Set(tagsOf(negative));\n"
         + "        for (const [ref, it] of cands) {\n"
         + "            // 单个画师：只有它自己当正文画师串、或者正面里只有它一个画师时才算（不然组里的某一位会把整组的参数改掉）\n"
         + "            if (ref.type === 'artist' && !(d.active?.type === 'artist' && d.active.id === ref.id) && artistsInPos > 1) continue;\n"
         + "            const tags = tagsOf(M.ticketString(d, ref));\n"
-        + "            if (tags.length > bestN && tags.every(t => have.has(t))) { best = it; bestN = tags.length; }\n"
+        + "            const neg = tagsOf(ref.type === 'group' ? it.neg : '');\n"
+        + "            if (negative !== undefined && !neg.every(t => negatives.has(t))) continue;\n"
+        + "            if (tags.length && (tags.length > bestN || (tags.length === bestN && neg.length > bestNeg)) && tags.every(t => have.has(t))) { best = it; bestN = tags.length; bestNeg = neg.length; }\n"
         + "        }\n"
         + "        return best;\n"
         + "    } catch { return null; }\n"
         + "}\n"
-        + "function pcWithTicketParams(s, positive) { const it = pcTicketParamsFor(positive); return it ? pcApplyItemParams(s, it) : s; }\n"
+        + "function pcWithTicketParams(s, positive, negative) { const it = pcTicketParamsFor(positive, negative); return it ? pcApplyItemParams(s, it) : s; }\n"
         + "function pcFitHook() {");
     patch("function buildParameters({ positive, negative, width, height, seed, chars = [], refs = null, director = null, comic = false }) {",
         "function buildParameters({ positive, negative, width, height, seed, chars = [], refs = null, director = null, comic = false }) {\n    const pcRawPos = positive;");
     patch("const s = comic ? comicSettings(settings()) : settings();",
-        "const pcS0 = typeof pcWithTicketParams === 'function' ? pcWithTicketParams(settings(), pcRawPos) : settings();\n    const s = comic ? comicSettings(pcS0) : pcS0;");
+        "const pcS0 = typeof pcWithTicketParams === 'function' ? pcWithTicketParams(settings(), pcRawPos, negative) : settings();\n    const s = comic ? comicSettings(pcS0) : pcS0;");
     // ② 分享这串时带的是这串自己的参数
     patch("    return { model: item?.model || s.novelaimode || undefined, sampler: s.novelai_sampler || undefined, steps: n(s.novelai_steps), cfg: n(s.nai3Scale), rescale: Number(s.cfg_rescale) || 0, schedule: s.Schedule || undefined, width: n(s.novelai_width), height: n(s.novelai_height) };",
         "    const ps = item && typeof pcApplyItemParams === 'function' ? pcApplyItemParams(s, item) : s;\n"

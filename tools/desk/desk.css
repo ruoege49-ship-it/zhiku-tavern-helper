@@ -525,13 +525,24 @@ html.pc-night.pc-nt-claude .editor11 nav{background:var(--pc-paper-user)}
 html.pc-night.pc-nt-claude .editor11 nav [aria-pressed=true]{background:var(--pc-mist)}
 html.pc-night.pc-nt-claude .editor11 .terms15 svg:first-child{color:var(--pc-gold)}
 
-.pc-modal:has(#pc-reg-text){max-height:90dvh;overflow:auto;scrollbar-width:none}
-.pc-modal:has(#pc-reg-text)::-webkit-scrollbar{display:none}
+.pc-modal:has(#pc-reg-text,#pc-mk-text){max-height:90dvh;overflow:auto;scrollbar-width:none}
+.pc-modal:has(#pc-reg-text,#pc-mk-text)::-webkit-scrollbar{display:none}
 .pc-modal:has(#pc-reg-text) :is(.pc-label,summary){font:500 .9375rem/1.5 var(--zk-face)}
 .pc-modal:has(#pc-reg-text) .pc-h3{text-align:center;margin-bottom:16px}
-.pc-modal:has(#pc-reg-text) :is(input,textarea){font:400 1rem/1.5 var(--zk-face)}
-.pc-modal :is(#pc-reg-text,#pc-reg-neg){resize:none;field-sizing:content;min-height:84px;max-height:24dvh;margin-bottom:12px;overflow:auto}
-.pc-modal #pc-reg-neg{min-height:64px}
+.pc-modal .pc-maker-row{display:flex;align-items:center}
+.pc-modal .pc-maker-row :is(h3,label){margin:0 auto 0 0}
+.pc-modal .pc-maker-row button.tool9{display:grid;place-items:center;padding:0;border:0;background:none;width:44px;height:44px;color:inherit}
+.pc-modal:has(#pc-reg-text,#pc-mk-text) :is(input,textarea){font:400 1rem/1.5 var(--zk-face)}
+.pc-modal :is(#pc-reg-text,#pc-reg-neg,#pc-mk-text,#pc-mk-neg){resize:none;field-sizing:content;min-height:84px;max-height:24dvh;margin-bottom:12px;overflow:auto}
+.pc-modal :is(#pc-reg-neg,#pc-mk-neg){min-height:64px}
 .pc-modal .pc-reg-more summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;cursor:pointer;color:var(--pc-ink-soft)}
 .pc-modal .pc-reg-more[open] summary path:last-child{display:none}
 .pc-modal:has(#pc-reg-text) [data-m=fromfixed]{margin:0 0 12px}
+
+#pc-root .pc-version-bar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;margin-bottom:8px}
+#pc-root .pc-version-bar .pc-pagetitle{margin:0}
+#pc-root .pc-version-bar span{font-size:14px;color:var(--zk-muted,#555);overflow-wrap:anywhere}
+#pc-root .pc-version-bar button{justify-self:end;gap:4px;min-height:44px;background:none;border:0;color:var(--zk-text,#222);font:500 15px var(--zk-face);cursor:pointer;padding:4px}
+#pc-root .pc-version-bar button:disabled{opacity:.68;cursor:wait}
+#pc-root .pc-version-status:not(:empty){font-size:14px;margin:0 0 12px;overflow-wrap:anywhere;color:var(--zk-text,#222)}
+.pc-modal:has(#pc-mk-text) .pc-row-between{flex-wrap:wrap}

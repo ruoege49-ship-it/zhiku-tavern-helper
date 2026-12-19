@@ -22,7 +22,13 @@ assert.equal(X.w(S,'artist:ccc, 1girl').cfg_rescale,0.5);
 d.active={type:'artist',id:'a1'};assert.equal(X.w(S,'artist:ccc, artist:qqq').cfg_rescale,0.5);
 // 越界值不套
 assert.equal(X.a(S,{steps:'99',cfg:'abc',sampler:'<x>'}).novelai_steps,'28');
+d.groups.g3={id:'g3',str:'artist:rain',neg:'blur',steps:'30'};
+d.groups.g4={id:'g4',str:'artist:rain',neg:'watermark',steps:'36'};
+d.active={type:'group',id:'g3'};
+assert.equal(X.w(S,'artist:rain, sky','watermark, lowres').novelai_steps,36);
+assert.equal(X.w(S,'artist:rain, sky','blur').novelai_steps,30);
+assert.equal(X.w(S,'artist:rain, sky','').novelai_steps,'28');
 // 运行时接上了
-assert.ok(rt.includes('pcWithTicketParams(settings(), pcRawPos)')&&rt.includes('comicSettings(pcS0) : pcS0'));assert.ok(rt.includes('${pcParamCard(ref, g)}')&&rt.includes('${pcParamCard(ref, a)}'));
+assert.ok(rt.includes('pcWithTicketParams(settings(), pcRawPos, negative)')&&rt.includes('comicSettings(pcS0) : pcS0'));assert.ok(rt.includes('${pcParamCard(ref, g)}')&&rt.includes('${pcParamCard(ref, a)}'));
 assert.ok(!rt.includes('data-bind-group="${g.id}" data-field="model"'),'旧的绑定模型框应该挪进出图参数里');
 console.log('ticket-params ok');

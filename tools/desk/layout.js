@@ -43,7 +43,34 @@ function refine(root,ui,d){
   const groups=[['正文','chat','illprompt','aip','comic'],['连接','nai','ai'],['偏好','look','entry','dl','tpl'],['管理','data','share','ban','deleted','about']]
   const names={chat:'聊天插图',illprompt:'场景词与提示词',aip:'AI 预设',comic:'漫画',nai:'生图接口与模型',ai:'翻译与 AI 接口',dl:'下载与水印',entry:'快捷入口',tpl:'画师例图提示词',data:'存储与备份',deleted:'已删除的画师',share:'共享大厅',about:'版本与日志'}
   const rows=all('[data-sfold]'),nav=box('div','pc-seg four categories')
-  q('.pc-pagetitle').after(nav)
+  const heading=q('.pc-pagetitle'),bar=box('div','pc-version-bar'),status=box('div','pc-version-status')
+  heading.before(bar)
+  bar.append(box('span','', 'v'+globalThis.__PC_VERSION),heading)
+  const update=box('button','')
+  update.type='button';bar.append(update);bar.after(status,nav)
+  status.setAttribute('role','status')
+  function paintUpdate(){
+   const state=layoutState.update||{}
+   update.disabled=!!state.busy
+   const caption=state.busy?'更新中…':state.reload?'刷新生效':'更新智库'
+   tool9(update,'refresh',caption,caption)
+   status.textContent=state.message||''
+  }
+  layoutState.paintUpdate=paintUpdate
+  paintUpdate()
+  update.onclick=async()=>{
+   if(layoutState.update?.busy)return
+   if(layoutState.update?.reload){window.location.reload();return}
+   layoutState.update={busy:true};paintUpdate()
+   try{
+    if(typeof pcManualUpdate!=='function')throw new Error('请在酒馆中更新智库。')
+    const reload=await pcManualUpdate()
+    layoutState.update={reload,message:reload?'已更新。保存未发送的内容后再刷新。':'已是最新版本'}
+   }catch(error){
+    layoutState.update={message:error.name==='TimeoutError'?'等待超时，请稍后检查版本。':error.name==='TypeError'?'无法连接酒馆，请检查网络后重试。':error.message}
+   }
+   layoutState.paintUpdate()
+  }
   const find=k=>rows.find(e=>e.dataset.sfold===k)
   for(const row of rows){
    const key=row.dataset.sfold

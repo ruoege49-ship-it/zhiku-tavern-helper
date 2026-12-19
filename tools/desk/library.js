@@ -1,4 +1,6 @@
 const iconPaths={
+ refresh:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
+ close:'M6 6l12 12M18 6L6 18',copy:'M8 8h13v13H8ZM4 16H3V3h13v1',
  heart:'M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z',
  star:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z',
  plus:'M5 12h14M12 5v14',tag:'M3 3h9l9 9-9 9-9-9ZM8 8h.1M15 7h6M18 4v6',

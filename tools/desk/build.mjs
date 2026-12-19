@@ -25,6 +25,50 @@ export function buildDesk(source) {
             if (!text.trim()) { box.querySelector('#pc-reg-text').focus(); toastr.warning('请先填写正面词', '添加'); return; }
             const ref = M.createFromString(d, { name, text, neg, forceGroup: !!name, note:`);
     replace('const g = Object.values(d.groups).find(g => norm(M.ticketString(d,', "const g = Object.values(d.groups).find(g => (u.neg === undefined || String(g.neg || '').trim() === u.neg) && norm(M.ticketString(d,");
+    replace('start: () => __mod_script_entry.start(),', 'start: update => { pcManualUpdate = update; return __mod_script_entry.start(); },');
+    replace('const __mod_ui = (() => {','let pcManualUpdate;\nconst __mod_ui = (() => {');
+    replace('去酒馆「扩展 → 管理扩展」更新智库，更新完把酒馆页面关掉重开。','打开智库设置，点右上角「更新智库」。');
+    replace('画师串（可以直接改）</label>', '正面词</label>');
+    replace('从${esc(from)}单个画师里随机抽${ui.search.trim() ? \'（只抽搜索出来的）\' : \'\'}，共 ${poolSize} 位，跳过拉黑的。换上面的标签就能换抽取范围。', '${esc(from)}画师${ui.search.trim() ? \'（搜索结果）\' : \'\'} 中可抽 ${poolSize} 位');
+    replace('每位画师随机给 0.8～1.3 的权重','0.8～1.3');
+    replace('data-mk="save">存成画师组','data-mk="save">保存');
+    replace("const ta = box.querySelector('#pc-mk-text');","desk.maker(box);\n    const ta = box.querySelector('#pc-mk-text');");
+    const makerName = '<label class="pc-field pc-mt-s"><span>名字（不填就用前两位画师的名字）</span><input id="pc-mk-name" value=""></label>';
+    replace(makerName, `<label class="pc-label" for="pc-mk-neg">负面词</label>
+      <textarea id="pc-mk-neg" class="pc-textarea mono" rows="2" placeholder="可选，如 watermark, lowres"></textarea>
+      <label class="pc-field"><span>名称</span><input id="pc-mk-name" placeholder="默认使用前两位画师名"></label>`);
+    replace("text: textNow });","text: textNow, neg: box.querySelector('#pc-mk-neg').value.trim(), forceGroup: true });");
+    replace('data-mk="copy">复制</button>', 'data-mk="copy">复制正面</button>');
+    replace('存并设为正文画师串</button>', '保存并使用</button>');
+    replace('<div class="pc-row-between pc-mt-s"><span class="pc-dim small">一次抽好多串去测</span>', '<details class="pc-reg-more"><summary>批量抽取</summary><div class="pc-row-between pc-mt-s">');
+    replace('串，放进批量生成例图去测</button>', '串，批量生成例图</button></details>');
+    // Filling from the library must not reduce distinct tickets to a deduplicated list of tags.
+    replace(".map(g => M.ticketString(d, { type: 'group', id: g.id })).filter(t => t && !M.bannedIn(d, t).length) : [];",
+        ".map(g => ({ ref: { type:'group', id:g.id }, text:M.ticketString(d,{type:'group',id:g.id}), name:g.name })).filter(u => u.text && !M.bannedIn(d, u.text).length) : [];");
+    replace("ui.batch.text = [...groups, ...arts.map(a => a.tag.replace(/^artist:/, ''))].join('\\n');",
+        `ui.batch.text = [...groups.map(u => u.text), ...arts.map(a => a.tag.replace(/^artist:/, ''))].join('\\n');
+                ui.batch.libraryInput = { text:ui.batch.text, units:[...groups,...arts.map(a=>({ref:{type:'artist',id:a.id},tag:a.tag}))] };`);
+    replace('function batchUnits(d, text) {', `function batchUnits(d, text) {
+    const input = typeof ui !== 'undefined' && ui.batch?.libraryInput;
+    if (input && input.text === text) return input.units.filter(u=>M.resolveTicket(d,u.ref) && !M.bannedIn(d,M.ticketString(d,u.ref)).length);`);
+    replace("function findUnit(d, u) {","function findUnit(d, u) {\n    if (u.ref) return u.ref;");
+    replace("const pcBanLines = M.parseBatchLines(ui.batch.text).length - list.length;", "const pcBanLines = (ui.batch.libraryInput?.text === ui.batch.text ? ui.batch.libraryInput.units : M.parseBatchLines(ui.batch.text)).length - list.length;");
+    replace("if (el.dataset.bind === 'batch.text') { const w", "if (el.dataset.bind === 'batch.text') { delete ui.batch.libraryInput; const w");
+    replace('ui.batch.text = lines.map(', 'delete ui.batch.libraryInput; ui.batch.text = lines.map(');
+    replace('ui.batch.text = g.members.map(', 'delete ui.batch.libraryInput; ui.batch.text = g.members.map(');
+    replace("function findTicketForString(data, text) {","function findTicketForString(data, text, neg) {");
+    replace('const want = sig(members);', `const want = sig(members);
+    const tags = str => String(str || '').toLowerCase().split(/[,\\n]/).map(t=>t.trim()).filter(Boolean);
+    const have = new Set(tags(text));
+    let best = null, score = -1;`);
+    replace("if (sig(ms) === want) return { type: 'group', id: g.id };", `if (sig(ms) !== want || (neg !== undefined && String(g.neg || '').trim() !== String(neg || '').trim())) continue;
+        const extra = tags(g.extra);
+        if (extra.length > score && extra.every(t=>have.has(t))) {
+            best = { type: 'group', id: g.id };
+            score = extra.length;
+        }`);
+    replace("if (members.length === 1) {\n        const a = findArtistByTag(data, members[0].tag);", "if (best) return best;\n    if (members.length === 1) {\n        const a = findArtistByTag(data, members[0].tag);");
+    replace("studioSource() || M.findTicketForString(d, ui.studio.pos);","studioSource() || M.findTicketForString(d, ui.studio.pos, ui.studio.neg);");
     const nav = source.match(/const PC_NAV_ALL = .*?;/)[0];
     replace(nav, "const PC_NAV_ALL = [['studio', '生图'], ['book', '画师库'], ['comic', '漫画'], ['cast', '角色'], ['vibe', '氛围'], ['lobby', '共享'], ['excerpt', '摘要'], ['comfy', 'ComfyUI'], ['video', '视频']];");
     const picker = source.match(/function openSwitcher\([^]*?\n\}/)[0];
@@ -33,6 +77,22 @@ export function buildDesk(source) {
     const files = ['layout.js','library.js','plans.js','editor.js'];
     replace(ui,ui+'\nconst desk = (() => {\n'+files.map(read).join('\n')+`
 return {
+    maker(box) {
+        for (const [act,icon,title,selector] of [
+            ['close','close','关闭','h3'],['again','shuffle','再随机一次','label[for=pc-mk-text]'],['copy','copy','复制正面词','label[for=pc-mk-text]']
+        ]) {
+            const btn=box.querySelector('[data-mk='+act+']');
+            if(!btn) continue;
+            const el=box.querySelector(selector);
+            if(!el.parentElement.classList.contains('pc-maker-row')){
+                const row=document.createElement('div');
+                row.className='pc-maker-row';
+                el.before(row);row.append(el);
+            }
+            tool9(btn,icon,title);
+            el.parentElement.append(btn);
+        }
+    },
     mount(root,ui,d,M,E,save) {
         refine(root,ui,d);
         toolbar11(root,d,M,E,save);
