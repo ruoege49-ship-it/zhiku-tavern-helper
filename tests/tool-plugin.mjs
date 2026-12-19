@@ -20,6 +20,40 @@ assert.throws(()=>api.zkFetch(url),/network/);
 state.options.toolPluginCompat=false;
 api.zkFetch(url);
 assert.deepEqual(calls,['isolated','plugin','failure','isolated']);
+// TwinTail 5.5.22 supplies the only switch when present, including after late loading.
+const settings={pluginEnabled:true,externalPluginEnabled:true,externalPluginPolicyMode:'custom',pluginToolTransport:'on',toolTransport:false};
+w.__twintailPlugin__={instanceId:'tt-1',getSettings:()=>settings};
+w.fetch=()=>calls.push('twin');
+w.fetch.__twintailPlugin_fetch_v1__={instanceId:'tt-1',entry:{bypass:false}};
+function checkRoute(expected){
+    api.zkFetch(url);
+    assert.equal(calls.at(-1),expected);
+}
+delete state.options.toolPluginCompat;
+checkRoute('twin');
+state.options.toolPluginCompat=false;
+checkRoute('twin');
+state.options.toolPluginCompat=true;
+settings.pluginToolTransport='off';
+checkRoute('isolated');
+settings.pluginToolTransport='follow';
+checkRoute('isolated');
+settings.toolTransport=true;
+checkRoute('twin');
+settings.externalPluginPolicyMode='follow';
+settings.pluginToolTransport='off';
+checkRoute('twin');
+for (const key of ['pluginEnabled','externalPluginEnabled']) {
+    settings[key]=false;
+    checkRoute('isolated');
+    settings[key]=true;
+}
+delete w.fetch.__twintailPlugin_fetch_v1__;
+w.__twintailPlugin__.getStatus=()=>({installed:true,instanceId:'tt-1'});
+delete state.options.toolPluginCompat;
+checkRoute('twin');
+delete w.__twintailPlugin__;
+checkRoute('isolated');
 const output=(name,args)=>({function:{name,arguments:JSON.stringify(args)}});
 const response=(tool_calls,content=null)=>({choices:[{message:{content,tool_calls},finish_reason:'tool_calls'}]});
 const page='<image>@page\ncomic\n@panel P1\nrainy street</image>';

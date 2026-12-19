@@ -1,5 +1,29 @@
 /** Only unwrap final output. Never dispatch a model-requested tool or replay a request. */
+// null: no TwinTail. Its own off setting must win over a legacy manual opt-in.
+function zkTwinTailMode() {
+    try {
+        const w = zkPageWindow();
+        const api = w?.__twintailPlugin__;
+        if (!api?.instanceId || typeof api.getSettings !== 'function') return null;
+        const hook = w.fetch?.__twintailPlugin_fetch_v1__;
+        if (hook?.instanceId === api.instanceId) {
+            if (hook.entry?.bypass) return false;
+        } else {
+            // Another extension may wrap TwinTail's fetch. Check the live installation.
+            const status = api.getStatus?.();
+            if (!status?.installed || status.instanceId !== api.instanceId) return null;
+        }
+        const s = api.getSettings();
+        if (s?.pluginEnabled !== true || s.externalPluginEnabled !== true) return false;
+        if (s.externalPluginPolicyMode === 'custom' && ['on','off'].includes(s.pluginToolTransport)) {
+            return s.pluginToolTransport === 'on';
+        }
+        return s.toolTransport === true;
+    } catch { return false; }
+}
 function zkToolCompat() {
+    const twin = zkTwinTailMode();
+    if (twin !== null) return twin;
     return typeof getData === 'function' && getData()?.options?.toolPluginCompat === true;
 }
 // TwinTail 5.5.22 final-text carriers. Input helpers and incomplete parts are not final answers.

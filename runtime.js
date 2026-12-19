@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.39-rc.3（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.39（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4567,7 +4567,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.39-rc.3';
+globalThis.__PC_VERSION = '0.9.39';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -4667,6 +4667,7 @@ function emptyData() {
         options: {
             imageExpanded: true,
             stripArtistFromFixed: true, // 用票时去掉固定提示词里原有的 artist: 词
+            toolPluginCompat: true,
             showFloorButtons: true,
             showStub: true,             // 界面上的小票根
             showChip: false,            // 输入框上方显示当前画师串
@@ -7850,7 +7851,31 @@ function stopFetch() {
     zkFetchFrame = null;
 }
 /** Only unwrap final output. Never dispatch a model-requested tool or replay a request. */
+// null: no TwinTail. Its own off setting must win over a legacy manual opt-in.
+function zkTwinTailMode() {
+    try {
+        const w = zkPageWindow();
+        const api = w?.__twintailPlugin__;
+        if (!api?.instanceId || typeof api.getSettings !== 'function') return null;
+        const hook = w.fetch?.__twintailPlugin_fetch_v1__;
+        if (hook?.instanceId === api.instanceId) {
+            if (hook.entry?.bypass) return false;
+        } else {
+            // Another extension may wrap TwinTail's fetch. Check the live installation.
+            const status = api.getStatus?.();
+            if (!status?.installed || status.instanceId !== api.instanceId) return null;
+        }
+        const s = api.getSettings();
+        if (s?.pluginEnabled !== true || s.externalPluginEnabled !== true) return false;
+        if (s.externalPluginPolicyMode === 'custom' && ['on','off'].includes(s.pluginToolTransport)) {
+            return s.pluginToolTransport === 'on';
+        }
+        return s.toolTransport === true;
+    } catch { return false; }
+}
 function zkToolCompat() {
+    const twin = zkTwinTailMode();
+    if (twin !== null) return twin;
     return typeof getData === 'function' && getData()?.options?.toolPluginCompat === true;
 }
 // TwinTail 5.5.22 final-text carriers. Input helpers and incomplete parts are not final answers.
@@ -7923,6 +7948,31 @@ async function zkTavernToolText(ctx, messages, maxTokens) {
         bus.removeListener(events.GENERATION_STOPPED, stop);
     }
 }
+
+// The host text path already emits these events. Independent text and vision
+// requests do not. Hand plugins a quiet payload without credentials or URLs.
+async function zkSendAI(compat, url, init) {
+    if (!compat) return zkFetch(url, init, false);
+    const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext?.() : null;
+    const bus = ctx?.eventSource, events = ctx?.eventTypes;
+    if (bus?.emit && (events?.CHAT_COMPLETION_PROMPT_READY || events?.CHAT_COMPLETION_SETTINGS_READY)) {
+        const body = JSON.parse(init.body);
+        const event = { chat: body.messages, dryRun: false, type: 'quiet', source: 'zhiku' };
+        if (events.CHAT_COMPLETION_PROMPT_READY) await bus.emit(events.CHAT_COMPLETION_PROMPT_READY, event);
+        const payload = { type: 'quiet', messages: event.chat, model: body.model, stream: false,
+            chat_completion_source: body.chat_completion_source || 'custom', max_tokens: body.max_tokens };
+        if (events.CHAT_COMPLETION_SETTINGS_READY) await bus.emit(events.CHAT_COMPLETION_SETTINGS_READY, payload);
+        if (!Array.isArray(payload.messages) || !payload.messages.length) throw new Error('插件处理后提示词为空，已停止发送。');
+        body.messages = payload.messages;
+        if (Array.isArray(payload.tools) && payload.tools.length) {
+            body.tools = payload.tools;
+            if (payload.tool_choice != null) body.tool_choice = payload.tool_choice;
+            if (typeof payload.parallel_tool_calls === 'boolean') body.parallel_tool_calls = payload.parallel_tool_calls;
+        }
+        init = { ...init, body: JSON.stringify(body) };
+    }
+    return zkFetch(url, init, true);
+}
 function zkPageWindow() {
     try { if (typeof DOC !== 'undefined' && DOC.defaultView) return DOC.defaultView; } catch {}
     return typeof window !== 'undefined' ? window : globalThis;
@@ -7939,12 +7989,13 @@ function zkClientBridge(w) {
     try { if (w.top?.__TAURI__ || w.top?.__TAURI_INTERNALS__) return true; } catch {}
     try { return /TauriTavern/i.test(DOC.title || ''); } catch { return false; }
 }
-function zkFetch(...args) {
+function zkFetch(url, init, compat = zkToolCompat()) {
+    const args = init === undefined ? [url] : [url, init];
     if (zkFetchStopped) throw new Error('智库已关闭');
     const w = zkPageWindow(), local = zkLocalApi(args[0], w);
     const pageFetch = (...request) => typeof w.fetch === 'function' ? w.fetch(...request) : fetch(...request);
     // Client API bridges must be selected before creating an isolated iframe.
-    if (zkToolCompat() || (local && zkClientBridge(w))) return pageFetch(...args);
+    if (compat || (local && zkClientBridge(w))) return pageFetch(...args);
     if (zkFetchFrame && !zkFetchFrame.isConnected) {
         zkFetchFrame = null;
         zkCleanFetch = null;
@@ -8095,13 +8146,13 @@ async function askLLMOnce(system, user, { maxTokens = 800, fn = '' } = {}) {
     if (!res && !api.model) throw new Error('单独填的 AI 没选模型');
     if (res) { /* 上面已经照预设发给酒馆了 */ }
     else if (api.bypass) {
-        res = await zkFetch(`${api.url}/chat/completions`, {
+        res = await zkSendAI(compat, `${api.url}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(api.key ? { Authorization: `Bearer ${api.key}` } : {}) },
             body: JSON.stringify({ model: api.model, messages, temperature: 0.3, stream: false, max_tokens: maxTokens }),
         });
     } else {
-        res = await zkFetch('/api/backends/chat-completions/generate', {
+        res = await zkSendAI(compat, '/api/backends/chat-completions/generate', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({
@@ -8440,7 +8491,7 @@ async function askVisionOnce(system, text, imageDataUrl, { maxTokens = 800, fn =
     } else {
         if (!api.url || !api.model) throw new Error('这个 AI 接口没填地址或模型');
         if (api.bypass) {
-            const r = await zkFetch(`${api.url}/chat/completions`, {
+            const r = await zkSendAI(compat, `${api.url}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...(api.key ? { Authorization: `Bearer ${api.key}` } : {}) },
                 body: JSON.stringify({ model: api.model, messages, temperature: 0.3, stream: false, max_tokens: maxTokens }),
@@ -8453,7 +8504,7 @@ async function askVisionOnce(system, text, imageDataUrl, { maxTokens = 800, fn =
             model: api.model, messages, temperature: 0.3, stream: false, max_tokens: maxTokens,
         };
     }
-    const r = await zkFetch('/api/backends/chat-completions/generate', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+    const r = await zkSendAI(compat, '/api/backends/chat-completions/generate', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
     return readChat(r, compat);
 }
 async function readChat(r, compat) {
@@ -8805,7 +8856,7 @@ ${PAIRS}
     } catch (e) { if (e?.name === 'AbortError') throw e; console.warn('[智库] 构图复核没成功，用第一遍的结果', e); }
     return { people, concept, idea, pose, composition, props, background, nsfw, look: lookOut };
 }
-return { AI_FNS, ideaPose, stopFetch, extractCastFromChat, identifyCanon, apiFor, aiSeen, aiCfg, splitFormat, stToEntries, tavernPresets, entriesFor, currentTavernPreset, imagePose, imageToPrompt, zhForTags, extractCast, hasChinese, apiProfiles, activeApiId, currentApi, askLLM, translateToTags, pickJson, extractAppearance, textToPairs, sceneFromChat, listModels, designOutfit, outfitFromStory, designOutfitsFromChat, askVision, outfitFromImage, lookFromImage, outfitFromText };
+return { AI_FNS, ideaPose, zkTwinTailMode, stopFetch, extractCastFromChat, identifyCanon, apiFor, aiSeen, aiCfg, splitFormat, stToEntries, tavernPresets, entriesFor, currentTavernPreset, imagePose, imageToPrompt, zhForTags, extractCast, hasChinese, apiProfiles, activeApiId, currentApi, askLLM, translateToTags, pickJson, extractAppearance, textToPairs, sceneFromChat, listModels, designOutfit, outfitFromStory, designOutfitsFromChat, askVision, outfitFromImage, lookFromImage, outfitFromText };
 })();
 
 // ───── chars.js ─────
@@ -14661,7 +14712,7 @@ function viewSettings(d) {
     const ai0 = setFold('ai', '翻译和 AI', esc(T.currentApi().from) + (T.currentApi().model ? ' · ' + esc(T.currentApi().model) : ''), `
       <div class="pc-dim small">翻译、补全细节、读角色外貌、聊天生图都用这个。点一下就切换，可以存好几个。</div>
       ${apiChips()}
-      ${sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。')}
+      ${T.zkTwinTailMode() === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。') : ''}
       <label class="pc-field"><span>回复长度上限（token，所有 AI 功能共用）</span><input type="number" min="256" step="1000" inputmode="numeric" data-optstr="aiMaxTokens" value="${esc(String(d.options.aiMaxTokens || ''))}" placeholder="不填 = 16000"></label>
       <div class="pc-hint">只是上限，用多少算多少，填大不会多花。带思考的模型（deepseek 思考、gemini 思考这类）思考也算在里面，回复空了、读卡读不全（人多时名字和外貌缺一截）就调大。模型不收这么大时会报错，再改小。</div>
       ${prof ? `

@@ -40,3 +40,28 @@ async function zkTavernToolText(ctx, messages, maxTokens) {
         bus.removeListener(events.GENERATION_STOPPED, stop);
     }
 }
+
+// The host text path already emits these events. Independent text and vision
+// requests do not. Hand plugins a quiet payload without credentials or URLs.
+async function zkSendAI(compat, url, init) {
+    if (!compat) return zkFetch(url, init, false);
+    const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext?.() : null;
+    const bus = ctx?.eventSource, events = ctx?.eventTypes;
+    if (bus?.emit && (events?.CHAT_COMPLETION_PROMPT_READY || events?.CHAT_COMPLETION_SETTINGS_READY)) {
+        const body = JSON.parse(init.body);
+        const event = { chat: body.messages, dryRun: false, type: 'quiet', source: 'zhiku' };
+        if (events.CHAT_COMPLETION_PROMPT_READY) await bus.emit(events.CHAT_COMPLETION_PROMPT_READY, event);
+        const payload = { type: 'quiet', messages: event.chat, model: body.model, stream: false,
+            chat_completion_source: body.chat_completion_source || 'custom', max_tokens: body.max_tokens };
+        if (events.CHAT_COMPLETION_SETTINGS_READY) await bus.emit(events.CHAT_COMPLETION_SETTINGS_READY, payload);
+        if (!Array.isArray(payload.messages) || !payload.messages.length) throw new Error('插件处理后提示词为空，已停止发送。');
+        body.messages = payload.messages;
+        if (Array.isArray(payload.tools) && payload.tools.length) {
+            body.tools = payload.tools;
+            if (payload.tool_choice != null) body.tool_choice = payload.tool_choice;
+            if (typeof payload.parallel_tool_calls === 'boolean') body.parallel_tool_calls = payload.parallel_tool_calls;
+        }
+        init = { ...init, body: JSON.stringify(body) };
+    }
+    return zkFetch(url, init, true);
+}
