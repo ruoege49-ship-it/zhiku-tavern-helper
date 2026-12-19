@@ -66,7 +66,7 @@ function editor11(d,M,E,save){
  const q=k=>dlg.querySelector(k),name=q('#name11'),extra=q('#extra11'),neg=q('#neg11'),search=q('[type=search]'),finder=q('#find11'),quality=q('#quality14'),source=q('#source14'),pos=q('#pos14'),uc=q('#neg14')
  const info=t=>q('small').textContent=t
  q('[data-save]').hidden=!g
- if(!g){q('[data-new]').textContent='保存为正文画师串';q('[data-new]').style.cssText='background:#181818;color:white'}
+ if(!g){q('[data-new]').textContent='保存为正文画师串';q('[data-new]').classList.add('primary11')}
  const format=(tag,w)=>w===1?tag:M.fmtWeight(w)+'::'+tag+(/[\d.]$/.test(tag)?' ':'')+'::'
  const literal=t=>t.grp?.n===1?t.grp.raw:t.raw||format(t.text,t.weight)
  const isQuality=t=>/^(?:masterpiece|.*[ _]quality|(?:very[ _])?aesthetic|(?:incredibly[ _])?absurdres|highres|lowres|high[ _]resolution|ultra[ _-]?detailed|no[ _]text|score_\d+(?:_up)?|\d+k|uhd|hd|hdr)$/i.test(t.text)

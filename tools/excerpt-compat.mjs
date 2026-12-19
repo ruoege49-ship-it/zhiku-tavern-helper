@@ -21,7 +21,7 @@ export function applyExcerptCompatibility(s) {
         + "    const excerpt = createExcerptController({\n"
         + "        document: DOC, getContext: () => SillyTavern.getContext(), getData, commit: () => __mod_store.commit({ silent: true }), esc: UI.esc,\n"
         + "        generateImage: req => N.generate({ ...req, src: '摘要' }), storeImage: pcStoreImage, resolveUrl: u => pcLocal.url(u),\n"
-        + "        askLLM: (s, u, o) => __mod_translate.askLLM(s, u, { ...o, fn: 'excerpt' }), openView: v => openWindow(v),\n"
+        + "        askLLM: (s, u, o) => __mod_translate.askLLM(s, u, { ...o, fn: 'excerpt' }), openView: v => UI.openWindow(v),\n"
         + "        style: () => { const d = getData(), ref = d.active; return ref ? { pos: __mod_model.ticketString(d, ref), neg: __mod_model.ticketNeg(d, ref) } : {}; },\n"
         + "        notify: m => toastr.info(m, '智库 · 摘要', { timeOut: 2000 }), notifyError: m => toastr.error(m, '智库 · 摘要', { timeOut: 9000 }),\n"
         + "    });\n"

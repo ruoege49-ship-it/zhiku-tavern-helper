@@ -19,7 +19,7 @@ function cleanStyles(root){
   for(const r of sheet.cssRules){if(r.style)neutralStyle(r.style);if(r.cssRules)walk(r)}}
  const sheet=document.getElementById('pc-css')?.sheet
  if(sheet)walk(sheet)
- root.querySelectorAll('[style]').forEach(el=>neutralStyle(el.style))
+ root.querySelectorAll('[style]').forEach(el=>{if(!el.closest('[data-act=nighttheme]'))neutralStyle(el.style)})
 }
 function refine(root,ui,d){
  const page=root.querySelector('.pc-page'),view=ui.view

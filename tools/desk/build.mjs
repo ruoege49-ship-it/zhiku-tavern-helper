@@ -67,5 +67,28 @@ ${toolbar}`);
     syncFloorButtons();
     cleanups.push(onChange(syncFloorButtons));
 ${listener}`);
+    // Neutral grays from ChatGPT web. Keep the stored mono key and the separate sea palette.
+    const mono = source.match(/        \/\/ [^\n]*#131112[^\n]*\n        mono: [^\n]+/);
+    assert(mono, 'Missing mono palette');
+    replace(mono[0], `        mono: { name: '黑与白', mist: '#181818', dot: 'rgba(255,255,255,.04)', paper: '#212121', paper2: '#303030', user: '#282828', sunk: '#494949', ink: '#ececec', soft: '#b4b4b4', gold: '#cdcdcd', strong: '#f1f1f1', onStrong: '#181818', line: 'rgba(255,255,255,.12)', danger: '#e08a80', warn: '#eaa49b', paperRgb: '33, 33, 33', inkRgb: '236, 236, 236' },`);
+    replace("'#131112', '#e6e6e6'", "'#212121', '#f1f1f1'");
+    // Keep explicit day/night settings. New installs follow the host.
+    replace("d.options.nightMode || 'day'", "d.options.nightMode || 'auto'");
+    const start = source.indexOf('    const tavernDark =');
+    const end = source.indexOf('    // 第一次用：装过智绘姬', start);
+    assert(start >= 0 && end > start);
+    source = source.slice(0, start) + read('night.js') + '\n' + source.slice(end);
+    replace("    if (view) ui.view = view;\n    root.classList.add('open');",
+        "    if (view) ui.view = view;\n    DOC.dispatchEvent(new P.Event('zhiku:before-open'));\n    root.classList.add('open');");
+    replace("    DOC.body.classList.add('pc-lock');\n    render();\n    pcFitFixed();", `    DOC.body.classList.add('pc-lock');
+    try {
+        render();
+        pcFitFixed();
+    } catch (error) {
+        closeWindow();
+        console.error('[智库] 打开窗口失败', error);
+        toastr.error('智库打开失败，已返回聊天。请查看控制台。');
+        return;
+    }`);
     return source;
 }

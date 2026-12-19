@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replace(/\r/g, '');
+const runtime = read('runtime.js');
+const css = read('tools/desk/desk.css');
+assert(runtime.includes(JSON.stringify('\n' + css)));
+assert(runtime.includes(read('tools/desk/night.js').trim()));
+assert.match(css, /^html:not\(\.pc-night\).*--pc-mist:/);
+assert.match(css, /html\.pc-night :is\(#pc-root,\.pc-sheet-backdrop,\.pc-modal-backdrop,\.editor11\)/);
+assert.doesNotMatch(css.split('\n').slice(1).join('\n'), /(?:background|color):(?:#(?:fff|f5f5f5|181818|191919)|white)\b/);
+assert.match(runtime,/openView: v => UI\.openWindow\(v\)/);
+assert.match(runtime,/zhiku:before-open'\)\);\s*root.classList.add\('open'\)/);
+assert.match(runtime,/d\.options\.nightMode \|\| 'auto'/);
