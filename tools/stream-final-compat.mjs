@@ -17,7 +17,5 @@ export function applyStreamFinalCompatibility(s) {
     };`);
     patch("        if (more.length) return asUrl(pick(more, 'PNG 图片'));", "        if (more.length) return asUrl(pick(more, 'PNG 图片'));\n        if (mime === 'image/png') return asUrl(pick([u8], 'PNG 图片'));");
     patch("    try{const out={image:await imageFromResponse(buf,responseInfo),sent};", "    responseInfo.want={w:Number(params.width)||0,h:Number(params.height)||0};\n    try{const out={image:await imageFromResponse(buf,responseInfo),sent};");
-    patch("'NovelAI 服务器返回 '+e.status+'，等待 '+wait+' 秒后重试'", "(e.status?'NovelAI 服务器返回 '+e.status:'只收到生成中的预览图')+'，等待 '+wait+' 秒后重试'");
-    patch("(e.status===429?'限流 429':'服务器 '+e.status)", "(e.status===429?'限流 429':e.status?'服务器 '+e.status:'只收到预览图')");
     return s;
 }

@@ -7,12 +7,15 @@ export function createNaiGate({sleep=ms=>new Promise(r=>setTimeout(r,ms)),now=()
    const delay=next-now();if(delay>0)await Promise.race([sleep(delay),stopping]);
    if(stopped)throw new Error('生图已停止');
    try{return await fn();}
-   catch(e){if(e?.name==='AbortError'||(e.status!==429&&!(retryServer&&(e.retryable||(e.status>=500&&e.status<=504))))||attempt>=2)throw e;
+   catch(e){if(e?.name==='AbortError'||(e.status!==429&&!(retryServer&&(e.retryable||(e.status>=500&&e.status<=504))))||attempt>=(e.maxRetry??2))throw e;
     const seconds=Number(e.retryAfter),date=Date.parse(e.retryAfter);
     const retry=Number.isFinite(seconds)&&seconds>0?seconds*1000:Number.isFinite(date)?Math.max(0,date-now()):0;
     next=now()+Math.max(retry,5000*2**attempt);const wait=Math.ceil((next-now())/1000);
-    notice(e.status===429?'请求受到限流（共享账号可能有人同时在用），等待 '+wait+' 秒后重试':'NovelAI 服务器返回 '+e.status+'，等待 '+wait+' 秒后重试');
-    globalThis.__zkLog?.('生图重试',(e.status===429?'限流 429':'服务器 '+e.status)+' · 第 '+(attempt+1)+' 次重试，等 '+wait+' 秒');
+    const route=e.naiRoute||'生图接口';
+    const reason=e.status?route+'返回 HTTP '+e.status+(e.status===429?'（限流）':''):'只收到生成中的预览图';
+    const message=reason+'，'+wait+' 秒后自动重试（'+(attempt+1)+'/'+(e.maxRetry??2)+'）';
+    notice(message);
+    globalThis.__zkLog?.('生图重试',message);
    }finally{next=Math.max(next,now()+gap);}
   }
  });queue=job.catch(()=>{});return job;}};

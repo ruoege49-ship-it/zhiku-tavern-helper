@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.41（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.42（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4569,7 +4569,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.41';
+globalThis.__PC_VERSION = '0.9.42';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -6323,8 +6323,11 @@ function createNaiGate({sleep=ms=>new Promise(r=>setTimeout(r,ms)),now=()=>Date.
     const seconds=Number(e.retryAfter),date=Date.parse(e.retryAfter);
     const retry=Number.isFinite(seconds)&&seconds>0?seconds*1000:Number.isFinite(date)?Math.max(0,date-now()):0;
     next=now()+Math.max(retry,5000*2**attempt);const wait=Math.ceil((next-now())/1000);
-    notice(e.status===429?'请求受到限流（共享账号可能有人同时在用），等待 '+wait+' 秒后重试':(e.status?'NovelAI 服务器返回 '+e.status:'只收到生成中的预览图')+'，等待 '+wait+' 秒后重试');
-    globalThis.__zkLog?.('生图重试',(e.status===429?'限流 429':e.status?'服务器 '+e.status:'只收到预览图')+' · 第 '+(attempt+1)+' 次重试，等 '+wait+' 秒');
+    const route=e.naiRoute||'生图接口';
+    const reason=e.status?route+'返回 HTTP '+e.status+(e.status===429?'（限流）':''):'只收到生成中的预览图';
+    const message=reason+'，'+wait+' 秒后自动重试（'+(attempt+1)+'/'+(e.maxRetry??2)+'）';
+    notice(message);
+    globalThis.__zkLog?.('生图重试',message);
    }finally{next=Math.max(next,now()+gap);}
   }
  });queue=job.catch(()=>{});return job;}};
@@ -6780,7 +6783,7 @@ async function generateRequestInner(opts, recordNai = () => {}, responseInfo = {
         recordNai(body);
         const r = await http('/api/novelai/generate-image', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
         const text = await r.text();
-        if (!r.ok) throw Object.assign(new Error(r.status === 500 ? tavern500(params, model) : explain(r.status, text, true)),{status:r.status,retryAfter:r.headers?.get('Retry-After'),retryable:r.status===500,maxRetry:1});
+        if (!r.ok) throw Object.assign(new Error(r.status === 500 ? tavern500(params, model) : explain(r.status, text, true)),{status:r.status,retryAfter:r.headers?.get('Retry-After'),retryable:r.status===500,naiRoute:'酒馆转发',maxRetry:1});
         let b64 = text.trim();
         try { const j = JSON.parse(b64); b64 = j.images?.[0] || j.image || j.data || b64; } catch { /* 原样就是 base64 */ }
         anlasSoon();
@@ -6795,7 +6798,7 @@ async function generateRequestInner(opts, recordNai = () => {}, responseInfo = {
         body: JSON.stringify(body),
     },responseInfo);
     const buf = new Uint8Array(await r.arrayBuffer());
-    if (!r.ok) throw Object.assign(new Error(explain(r.status, new TextDecoder().decode(buf))),{status:r.status,retryAfter:r.headers?.get('Retry-After')});
+    if (!r.ok) throw Object.assign(new Error(explain(r.status, new TextDecoder().decode(buf), false, s.naiMode === 'site')),{naiRoute:s.naiMode === 'site' ? '第三方站点' : 'NovelAI 直连',status:r.status,retryAfter:r.headers?.get('Retry-After')});
     responseInfo.want={w:Number(params.width)||0,h:Number(params.height)||0};
     try{const out={image:await imageFromResponse(buf,responseInfo),sent};anlasSoon();return out;}catch(e){siteForget('/ai/generate-image');throw e;}
 }
@@ -6813,9 +6816,9 @@ function tavern500(params, model) {
     const paid = w * h > 1024 * 1024 || steps > 28;
     return '酒馆转发 NovelAI 时出错（500）。酒馆会把 NovelAI 的报错都显示成 500，真正的原因在运行酒馆的后台窗口（黑框 / Termux）里「NovelAI returned an error」那一行。最常见的是：'
         + (paid ? `这次是 ${w}×${h}、${steps} 步，超出 Opus 免费范围要扣点，点数（Anlas）用完了就会这样（改回 1024×1024 以内、28 步以内试试）；` : '点数（Anlas）用完了；')
-        + '同一个账号正在别处生成（官网、别的插件）；酒馆版本太旧不认这个模型' + (String(model || '').includes('nai-diffusion-5') ? '（V5）' : '') + '。到智库「设置 → NovelAI」改成「填我的 key」，就能直接看到 NovelAI 的原话。';
+        + '同一个账号正在别处生成（官网、别的插件）；酒馆版本太旧不认这个模型' + (String(model || '').includes('nai-diffusion-5') ? '（V5）' : '') + '。到智库「设置 → 连接 → 生图接口与模型」改成「使用密钥」，就能直接看到 NovelAI 的原话。';
 }
-function explain(status, text, viaTavern = false) {
+function explain(status, text, viaTavern = false, viaSite = false) {
     let msg = text;
     try { const j = JSON.parse(text); msg = j.message || j.error?.message || (typeof j.error === 'string' ? j.error : JSON.stringify(j.error)) || text; } catch { /* 不是 JSON */ }
     msg = String(msg || '').slice(0, 200);
@@ -6825,7 +6828,7 @@ function explain(status, text, viaTavern = false) {
     if (status === 402) return 'NovelAI 点数不够，或者订阅不支持这个尺寸/步数（打开「只出不花 Anlas 的图」会自动压回免费范围）';
     if (status === 429) return 'NovelAI 说太快了，同一个账号一次只能生成一张，等上一张出来再试';
     if (status === 400) return '参数不对：' + msg;
-    if (status >= 500) return 'NovelAI 服务器返回错误（' + status + '）' + (msg && !/^<|<html/i.test(msg) ? '：' + msg : '') + (viaTavern ? '。酒馆转发也可能将限流显示为这个状态' : '');
+    if (status >= 500) return (viaSite ? '第三方站点' : viaTavern ? '酒馆转发' : 'NovelAI 直连') + '返回错误（' + status + '）' + (msg && !/^<|<html/i.test(msg) ? '：' + msg : '') + (viaTavern ? '。酒馆转发也可能将限流显示为这个状态' : '');
     return `生成失败（${status}）：${msg}`;
 }
 
@@ -7205,7 +7208,7 @@ async function inpaintRequest({ image, mask, prompt, negative, width, height, st
         body: JSON.stringify({ action: 'infill', input: prompt, model, parameters, use_new_shared_trial: true }),
     });
     const buf = new Uint8Array(await r.arrayBuffer());
-    if (!r.ok) throw Object.assign(new Error(explain(r.status, new TextDecoder().decode(buf))),{status:r.status,retryAfter:r.headers?.get('Retry-After')});
+    if (!r.ok) throw Object.assign(new Error(explain(r.status, new TextDecoder().decode(buf), false, s.naiMode === 'site')),{naiRoute:s.naiMode === 'site' ? '第三方站点' : 'NovelAI 直连',status:r.status,retryAfter:r.headers?.get('Retry-After')});
     return imageFromResponse(buf);
 }
 

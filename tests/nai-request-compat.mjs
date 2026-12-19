@@ -31,6 +31,8 @@ const failures=logs.filter(l=>l[0]==='生图失败');assert.equal(failures.lengt
 assert(failures[0][2].includes('"strength": 0'));assert(failures[0][2].includes('"x": 0.7'));assert(failures[0][2].includes('coat '.repeat(80)),'long readable prompts are retained');
 for(const secret of ['secret-api-key','cache-secret','image-fixture','binary-fixture'])assert(!JSON.stringify(logs).includes(secret));assert(!source.includes('__zkLastNai'));
 let before=calls.length;responses=Array.from({length:6},()=>({status:500}));await assert.rejects(()=>N.generate(opts),/HTTP|500/);assert.equal(calls.length-before,6,'at most three original and three flattened attempts');
+assert(notices.some(x=>x.includes('第三方站点返回 HTTP 500，10 秒后自动重试（2/2）')));
+assert(!notices.some(x=>x.includes('secret-api-key')));
 for(const status of [400,401,402]){before=calls.length;responses=[{status}];await assert.rejects(()=>N.generate(opts));assert.equal(calls.length-before,1);}
 for(const status of [404,405]){before=calls.length;responses=[{status},{status}];await assert.rejects(()=>N.generate(opts));assert.equal(calls.length-before,2);}
 before=calls.length;responses=[new TypeError('network failed'),new TypeError('network failed')];await assert.rejects(()=>N.generate(opts));assert.equal(calls.length-before,2);
@@ -38,6 +40,10 @@ config.naiMode='key';config.naiKey='fixture-key';before=calls.length;responses=[
 before=calls.length;responses=[{status:504},{status:504},{status:504}];await assert.rejects(()=>N.generate({...opts,chars:[]}));assert.equal(calls.length-before,3);
 // Tavern transport logs its own body, which does not contain divided-character parameters.
 config.naiMode='tavern';before=calls.length;responses=[{status:500},{status:500},{status:500}];await assert.rejects(()=>N.generate({positive:'tavern input',chars:opts.chars}),/酒馆转发 NovelAI 时出错（500）/);assert.equal(calls.length-before,2,'0.8.99：酒馆转发的 500 只重试一次（酒馆把所有 NovelAI 报错都变成 500）');assert.equal(calls.at(-1).body.parameters,undefined);assert(logs.filter(l=>l[0]==='生图失败').at(-1)[2].includes('"prompt": "tavern input"'));
+assert(notices.some(x=>x.includes('酒馆转发返回 HTTP 500，5 秒后自动重试（1/1）')));
+config.naiMode='key';config.naiKey='fixture-only';responses=[{status:500},{status:500},{status:500}];
+await assert.rejects(()=>N.generate({positive:'direct',chars:[]}),/NovelAI 直连返回错误（500）/);
+assert(notices.some(x=>x.includes('NovelAI 直连返回 HTTP 500，10 秒后自动重试（2/2）')));
 N.stopQueue();
 // Gate source and generated gate share status handling, backoff and cancellation behavior.
 const gate=createNaiGate({now:()=>time,sleep:async ms=>{time+=ms;waits.push(ms);}});let attempts=0;
