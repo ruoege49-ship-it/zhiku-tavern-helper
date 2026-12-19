@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const rt=fs.readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
 const src=rt.slice(rt.indexOf('const __mod_translate ='),rt.indexOf('const __mod_chars ='));
 const data={options:{apiActive:'test',apis:[{id:'test',url:'https://example.invalid',model:'fixture'}],toolPluginCompat:true}};
-const output={choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls:[{function:{name:'submit_story_output',arguments:'{"content":"forest"}'}}]}}]};
+const output={choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls:[{function:{name:'submit_story_output',arguments:'{"response":"forest"}'}}]}}]};
 const listeners=new Map();
 const ctx={
     mainApi:'openai',
@@ -39,14 +39,14 @@ const env={
     })
 };
 const api=vm.runInNewContext(src.replaceAll('import(','loadModule(')+'\n__mod_translate',env);
-assert.equal(await api.askLLM('task','input'),'forest');
+assert.equal(await api.askLLM('task','input',{fn:'comic'}),'forest');
 data.options.toolPluginCompat=true;
 assert.equal(await api.askVision('task','input','data:image/png;base64,AA'),'forest');
 assert.equal(custom,2);
 data.options.apiActive='st';
 assert.equal(await api.askLLM('task','input'),'normal');
 data.options.toolPluginCompat=true;
-assert.equal(await api.askLLM('task','input'),'forest');
+assert.equal(await api.askLLM('task','input',{fn:'comic'}),'forest');
 fail=true;
 await assert.rejects(api.askLLM('task','input'),/network/);
 assert.equal(listeners.size,0);
