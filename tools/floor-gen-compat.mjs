@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 // 0.9.29：整楼生图（大兔：断流 / 网络不稳，图没生成，只能一段一段双击）
 // - 点这一楼的 🖼：这楼有好几个生图标记、其中没出图的，一次全生成（以前会说「请点具体提示词旁的按钮」）
 // - 这楼的图都有了：弹一个小框，问要不要让 AI 在这楼再选几张新画面（避开已有的）
-// - 酒馆左下魔棒菜单多一个「智库 · 最后一楼整楼生图」（手机上 🖼 藏在「…」里）
 // 另：Alien 报的人设认错——两个人设同名时，以前按名字找第一个，现在先看酒馆当前选中的人设，再看锁定到这张卡的人设
 export function applyFloorGenCompatibility(s) {
     const patch = (a, b) => { assert.equal(s.split(a).length, 2, 'anchor: ' + a.slice(0, 90)); s = s.replace(a, () => b); };
@@ -69,28 +68,9 @@ export function applyFloorGenCompatibility(s) {
         + "        toastr.info(`AI 在这楼再选 ${n} 张画面…`, '智库 · 正文插图', { timeOut: 3000 });\n"
         + "        try { await globalThis.__zkIllustMore(mesId, n); } catch (e) { toastr.error(String(e?.message || e), '智库 · 正文插图'); } finally { genning.delete(mesId); }\n"
         + "    });\n"
-        + "}\n"
-        + "/** 0.9.29：最后一条 AI 回复（魔棒菜单「整楼生图」用） */\n"
-        + "function pcLastAiFloor() {\n"
-        + "    const chat = SillyTavern.getContext().chat || [];\n"
-        + "    for (let i = chat.length - 1; i >= 0; i--) { const m = chat[i]; if (m && !m.is_user && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) return i; }\n"
-        + "    return -1;\n"
         + "}");
     patch("        b.title = '智库：生成这一楼的图（还没有图时让 AI 重新选画面）';",
         "        b.title = '智库：整楼生图（没出的图一起生成；还没有图时让 AI 选画面；都有了可以再加几张）';");
-
-    // ── 4. 魔棒菜单 ──
-    patch("    item.after(look);\n    cleanups.push(() => look.remove());",
-        "    item.after(look);\n    cleanups.push(() => look.remove());\n"
-        + "    DOC.getElementById('pc-menu-floor')?.remove();\n"
-        + "    const floor = DOC.createElement('div');\n"
-        + "    floor.id = 'pc-menu-floor';\n"
-        + "    floor.className = 'list-group-item flex-container flexGap5 interactable';\n"
-        + "    floor.tabIndex = 0;\n"
-        + "    floor.innerHTML = '<i class=\"fa-solid fa-images fa-fw\" aria-hidden=\"true\"></i><span>智库 · 最后一楼整楼生图</span>';\n"
-        + "    floor.addEventListener('click', () => { const id = pcLastAiFloor(); if (id < 0) { toastr.info('还没有 AI 的回复', '智库 · 正文插图'); return; } void genFor(id); });\n"
-        + "    item.after(floor);\n"
-        + "    cleanups.push(() => floor.remove());");
 
     // 选张数的一排按钮（和纸页框一个样子）
     const CSS = '.pc-sel-c .pc-more-n{display:flex;margin-top:8px}'

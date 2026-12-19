@@ -9,7 +9,7 @@ function setTimeout(fn, delay, ...args) {
 }
 function clearTimeout(id) { window.clearTimeout(id); timers.delete(id); }
 // 漫画模式：认出聊天回复里的 <image>@page …</image> 漫画页（「酒馆看漫画」预设的分段协议），
-// 按页调用 NovelAI V5 Full 出整页漫画，存在这一楼的消息里；楼层下面按页显示，魔棒菜单「漫画」像漫画书一样翻。
+// 按页调用 NovelAI V5 Full 出整页漫画，存在这一楼的消息里；楼层下面按页显示，智库漫画页像漫画书一样翻。
 // 协议与思路来自「漫画台」预设（作者允许署名后使用，见 README「来源与署名」）；代码为智库自写。
 
 const COMIC_BLOCK = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.38（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.39-rc.1（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4567,7 +4567,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.38';
+globalThis.__PC_VERSION = '0.9.39-rc.1';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -14725,7 +14725,7 @@ function viewSettings(d) {
       ${sw('showFloorButtons', '小铅笔旁的智库按钮', '整楼生图、服装设计、漫画')}
       ${sw('showStub', '界面上显示小票根', '点按换串，长按打开画师库，可拖动')}
       ${sw('showChip', '输入框上方显示画师串')}
-      <div class="pc-hint">魔棒菜单里一直有「画师库」。</div>`);
+`);
 
     const share = setFold('share', '共享', L.serverBase() ? `${esc(d.lobby.nickname || '没起昵称')} · 屏蔽 ${(d.blockedTags || []).length} 个标签` : '没填服务器', `
       <label class="pc-field"><span>服务器地址</span><input data-lobby="server" value="${esc(d.lobby.server)}" placeholder="https://你的域名"></label>
@@ -18368,12 +18368,6 @@ function pcAskMore(mesId) {
         try { await globalThis.__zkIllustMore(mesId, n); } catch (e) { toastr.error(String(e?.message || e), '智库 · 正文插图'); } finally { genning.delete(mesId); }
     });
 }
-/** 0.9.29：最后一条 AI 回复（魔棒菜单「整楼生图」用） */
-function pcLastAiFloor() {
-    const chat = SillyTavern.getContext().chat || [];
-    for (let i = chat.length - 1; i >= 0; i--) { const m = chat[i]; if (m && !m.is_user && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) return i; }
-    return -1;
-}
 
 function onChatClick(ev) {
     const o = ev.target.closest?.('.pc-mes-outfit');
@@ -18400,7 +18394,7 @@ function onChatClick(ev) {
 }
 
 function addMenuButton() {
-    DOC.getElementById('pc-menu-btn')?.remove();
+    for (const id of ['pc-menu-btn', 'pc-menu-floor', 'pc-menu-look', 'pc-comic-menu']) DOC.getElementById(id)?.remove();
     const menu = DOC.getElementById('extensionsMenu');
     if (!menu) return;
     const item = DOC.createElement('div');
@@ -18411,28 +18405,6 @@ function addMenuButton() {
     item.addEventListener('click', () => UI.openWindow());
     menu.appendChild(item);
     cleanups.push(() => item.remove());
-    DOC.getElementById('pc-menu-look')?.remove();
-    const look = DOC.createElement('div');
-    look.id = 'pc-menu-look';
-    look.className = 'list-group-item flex-container flexGap5 interactable';
-    look.tabIndex = 0;
-    look.innerHTML = '<i class="fa-solid fa-user-pen fa-fw" aria-hidden="true"></i><span>智库 · 按剧情更新角色样子</span>';
-    look.addEventListener('click', async () => {
-        toastr.info('AI 在读最近 12 楼…', '角色现在的样子', { timeOut: 2500 });
-        try { const n = await __mod_chars.updateStoryLook(); toastr.success(`记好了（${n} 个角色），智库 → 角色里能看到`, '角色现在的样子', { timeOut: 3500 }); }
-        catch (e) { toastr.error(String(e?.message || e), '角色现在的样子', { timeOut: 7000 }); }
-    });
-    item.after(look);
-    cleanups.push(() => look.remove());
-    DOC.getElementById('pc-menu-floor')?.remove();
-    const floor = DOC.createElement('div');
-    floor.id = 'pc-menu-floor';
-    floor.className = 'list-group-item flex-container flexGap5 interactable';
-    floor.tabIndex = 0;
-    floor.innerHTML = '<i class="fa-solid fa-images fa-fw" aria-hidden="true"></i><span>智库 · 最后一楼整楼生图</span>';
-    floor.addEventListener('click', () => { const id = pcLastAiFloor(); if (id < 0) { toastr.info('还没有 AI 的回复', '智库 · 正文插图'); return; } void genFor(id); });
-    item.after(floor);
-    cleanups.push(() => floor.remove());
 }
 
 /** 0.9.30：版本号比大小（0.9.10 > 0.9.9） */
@@ -18824,20 +18796,6 @@ async function start() {
     cleanups.push(() => { excerpt.stop(); if (globalThis.__zhikuExcerpt === excerpt) globalThis.__zhikuExcerpt = null; });
     cleanups.push(() => { video.stop(); if (globalThis.__zhikuVideo === video) globalThis.__zhikuVideo = null; });
     cleanups.push(onChange(() => comic.renderAll()));
-    {
-        const menu = DOC.getElementById('extensionsMenu');
-        DOC.getElementById('pc-comic-menu')?.remove();
-        if (menu) {
-            const item = DOC.createElement('div');
-            item.id = 'pc-comic-menu';
-            item.className = 'list-group-item flex-container flexGap5 interactable';
-            item.tabIndex = 0;
-            item.innerHTML = '<i class="fa-solid fa-book-open fa-fw" aria-hidden="true"></i><span>漫画</span>';
-            item.addEventListener('click', () => comic.openBook());
-            menu.appendChild(item);
-            cleanups.push(() => item.remove());
-        }
-    }
     for (const [ev, fn] of [[event_types.MESSAGE_SWIPED, id => setTimeout(() => comic.render(Number(id)), 60)], [event_types.MESSAGE_UPDATED, id => setTimeout(() => comic.render(Number(id)), 60)], [event_types.MORE_MESSAGES_LOADED, () => setTimeout(() => comic.renderAll(), 60)]]) {
         if (!ev) continue;
         eventSource.on(ev, fn);

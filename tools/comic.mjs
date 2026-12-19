@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
-// 漫画模式：认出 <image>@page…</image> 漫画页，按页出图存进这一楼；魔棒菜单「漫画」翻看整个聊天的漫画。
+// 漫画模式：认出 <image>@page…</image> 漫画页，按页出图存进这一楼；智库漫画页翻看整个聊天的漫画。
 export function applyComic(source) {
     let s = source;
     const patch = (from, to) => { assert.equal(s.split(from).length, 2, from.slice(0, 80)); s = s.replace(from, () => to); };
@@ -27,7 +27,7 @@ export function applyComic(source) {
     patch('${ban} ${data} ${about}'.replace(/ /g, ''), '${ban}${data}${comic}${about}');
     patch("            case 'imgstore':", "            case 'comicsize': getData().options.comicSize = el.dataset.size; commit(); render(); break;\n            case 'comictext': getData().options.comicText = el.dataset.v; commit(); render(); break;\n            case 'comicbook': globalThis.__zhikuComic?.openBook(); break;\n            case 'comicsettings': globalThis.__zhikuComic?.openSettings(); break;\n            case 'imgstore':");
 
-    // 接上楼层事件和魔棒菜单
+    // 接上楼层事件
     patch('    const onCharMsg = id => {\n', `    const comic = createComicController({
         document: DOC, getContext: () => SillyTavern.getContext(), getData, commit: () => __mod_store.commit({ silent: true }), model: __mod_model,
         generatePage: req => N.generate({ ...req, comic: true }), storeImage: pcStoreImage, resolveUrl: u => pcLocal.url(u), dropImage: pcDropImage,
@@ -37,20 +37,6 @@ export function applyComic(source) {
     globalThis.__zhikuComic = comic;
     cleanups.push(() => { comic.stop(); if (globalThis.__zhikuComic === comic) globalThis.__zhikuComic = null; });
     cleanups.push(onChange(() => comic.renderAll()));
-    {
-        const menu = DOC.getElementById('extensionsMenu');
-        DOC.getElementById('pc-comic-menu')?.remove();
-        if (menu) {
-            const item = DOC.createElement('div');
-            item.id = 'pc-comic-menu';
-            item.className = 'list-group-item flex-container flexGap5 interactable';
-            item.tabIndex = 0;
-            item.innerHTML = '<i class="fa-solid fa-book-open fa-fw" aria-hidden="true"></i><span>漫画</span>';
-            item.addEventListener('click', () => comic.openBook());
-            menu.appendChild(item);
-            cleanups.push(() => item.remove());
-        }
-    }
     for (const [ev, fn] of [[event_types.MESSAGE_SWIPED, id => setTimeout(() => comic.render(Number(id)), 60)], [event_types.MESSAGE_UPDATED, id => setTimeout(() => comic.render(Number(id)), 60)], [event_types.MORE_MESSAGES_LOADED, () => setTimeout(() => comic.renderAll(), 60)]]) {
         if (!ev) continue;
         eventSource.on(ev, fn);

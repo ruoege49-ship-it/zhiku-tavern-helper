@@ -42,6 +42,10 @@ return {
     replace("'将会发送的内容', '正面 + 固定提示词 + 质量词，负面预设 + 负面'","'发送预览', ''");
     replace("'自动加的词',","'模型预设',");
     replace("' · 只用一次'","'（单次）'");
+    // On hot reload also remove the separate shortcuts left by older versions.
+    replace("    DOC.getElementById('pc-menu-btn')?.remove();",
+        "    for (const id of ['pc-menu-btn', 'pc-menu-floor', 'pc-menu-look', 'pc-comic-menu']) DOC.getElementById(id)?.remove();");
+    replace('      <div class="pc-hint">魔棒菜单里一直有「画师库」。</div>', '');
     // 楼层工具和正文图片共用渲染事件，开关只控制工具按钮。
     replace('            showStub: true,', '            showFloorButtons: true,\n            showStub: true,');
     replace("['魔棒', d.options.showStub ? '小票根' : '', d.options.showChip ? '输入框上方' : ''].filter(Boolean).join(' · ')",

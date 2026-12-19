@@ -38,7 +38,8 @@ const before=msg.mes;await planner.after(0,null,{force:true});assert.equal(msg.m
 // ── 2. 标记生成：整楼只挑没出图的，都有图返回 -1 ──
 assert.ok(src.includes('if(floor&&manual&&tokenIndex===null&&!Array.isArray(tokenIndices)&&all.length){'));
 assert.ok(src.includes('const done = await __mod_marker.process(mesId, { manual: true, floor: true });\n    if (done === -1) pcAskMore(mesId);'));
-assert.ok(src.includes("智库 · 最后一楼整楼生图"));
+assert.ok(src.includes("if (Number.isFinite(id)) genFor(id);"));
+assert.ok(!src.includes("智库 · 最后一楼整楼生图"));
 
 // ── 3. 同名人设：按酒馆选中的 / 锁到这张卡的 ──
 const i=src.indexOf('function currentPersonaKey() {'),j=src.indexOf('\n}\n',i)+2;
