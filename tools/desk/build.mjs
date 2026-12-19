@@ -77,7 +77,7 @@ export function buildDesk(source) {
     const picker = source.match(/function openSwitcher\([^]*?\n\}/)[0];
     replace(picker,read('switcher.js'));
     const ui = 'const __mod_ui = (() => {';
-    const files = ['layout.js','library.js','plans.js','editor.js'];
+    const files = ['layout.js','library.js','plans.js','editor.js','studio.js'];
     replace(ui,ui+'\nconst desk = (() => {\n'+files.map(read).join('\n')+`
 return {
     maker(box) {
@@ -98,6 +98,7 @@ return {
     },
     mount(root,ui,d,M,E,save) {
         refine(root,ui,d);
+        if(ui.view==='studio')studio44(root.querySelector('.pc-page'),ui);
         toolbar11(root,d,M,E,save);
         if(ui.view==='settings') simpleSetup(root.querySelector('.pc-page'),d,save);
     },

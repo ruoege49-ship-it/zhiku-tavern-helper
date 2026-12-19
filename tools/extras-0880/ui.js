@@ -7,7 +7,7 @@ function pcAnlasHtml() {
     if (!a || (a.anlas == null && !a.error)) return '<span class="pc-dim">查点数中…</span>';
     if (a.anlas == null) return `<span class="pc-dim">查不到点数：${esc(a.error)}</span>`;
     const used = a.prev != null && a.prev > a.anlas ? ` <span class="pc-dim">（刚才 −${(a.prev - a.anlas).toLocaleString()}）</span>` : '';
-    const q = (a.quota || []).slice(0, 3).map(([k, v]) => `${esc(k.split('.').slice(-2).join('.'))} ${Number(v).toLocaleString()}`).join(' · ');
+    const q = ''; // Raw quota fields are available in account diagnostics.
     return `剩 <b>${a.anlas.toLocaleString()}</b> 点 Anlas${used}${q ? ` · <span class="pc-dim">${q}</span>` : ''}`;
 }
 let pcAnlasHooked = false;
