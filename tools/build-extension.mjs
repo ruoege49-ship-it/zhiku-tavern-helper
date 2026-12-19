@@ -5601,6 +5601,28 @@ s=applyComicRefCompatibility(s); // 0.9.30：漫画带角色参考
 s=applySelAnchorCompatibility(s); // 0.9.30：双击生图定位句对不上也插在段尾
 s=applyBackupCompatibility(s); // 0.9.31：导出改成完整备份 zip（画师库 + 例图），导入认 zip
 s=applyLobbyUidCompatibility(s); // 0.9.31：共享身份存进画师库，换设备还是同一个人
+// NovelAI seeds must be whole numbers. Keep fractional guidance and rescale independent.
+patch('const randomSeed = () => Math.floor(Math.random() * 1e10);',`function validSeed(value) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+const randomSeed = () => 1 + Math.floor(Math.random() * 0xffffffff);`);
+patch('return { toBraces, countWeightBlocks, negWeighted, withModel,', 'return { validSeed, toBraces, countWeightBlocks, negWeighted, withModel,');
+patch('    swapModelParams(s);',`    if (Number(s.novelai_seed) !== validSeed(s.novelai_seed)) {
+        s.novelai_seed = '0';
+        saveSettingsDebounced();
+    }
+    swapModelParams(s);`);
+patch('const sd = Number(seed ?? s.novelai_seed);','const sd = validSeed(seed ?? s.novelai_seed);');
+patch('const seed = Number(s.novelai_seed) > 0 ? Number(s.novelai_seed) : randomSeed();','const seed = validSeed(s.novelai_seed) || randomSeed();');
+patch('n.novelai_seed = Number(x.seed) || 0;', 'n.novelai_seed = N.validSeed(x.seed);');
+patch('toastr.info(x.seed ? `种子已设为 ${x.seed}', 'toastr.info(N.validSeed(x.seed) ? `种子已设为 ${N.validSeed(x.seed)}');
+patch('type="number" data-st="novelai_seed"', 'type="number" min="0" step="1" data-st="novelai_seed"');
+patch('        else s[el.dataset.st] = el.value.trim();',`        else if (el.dataset.st === 'novelai_seed') {
+            const seed = N.validSeed(el.value);
+            if (Number(el.value) !== seed) toastr.info('种子只接受整数，已改回随机。小数引导值请填在 CFG。','生图');
+            s.novelai_seed = String(seed);
+        } else s[el.dataset.st] = el.value.trim();`);
 s=buildDesk(s);
 // Follow TwinTail when present. Otherwise preserve explicit user overrides.
 patch('            showFloorButtons: true,', '            toolPluginCompat: true,\n            showFloorButtons: true,');

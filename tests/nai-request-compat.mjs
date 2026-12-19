@@ -11,6 +11,22 @@ const N=vm.runInNewContext(part('const __mod_nai =','const __mod_engine =')+'\n_
  setTimeout:fn=>{queueMicrotask(fn);return 1;},clearTimeout(){},TextDecoder,TextEncoder,Uint8Array,btoa:s=>Buffer.from(s,'binary').toString('base64'),toastr:{info:x=>notices.push(x)},__zkLog:(...x)=>logs.push(x),
  fetch:async(url,o)=>{const body=JSON.parse(o.body);calls.push({url,body});const r=responses.shift()||{status:200};if(r instanceof Error)throw r;return {ok:r.status===200,status:r.status,headers:{get:()=>r.retryAfter},text:async()=>r.status===200?'AA==':JSON.stringify({message:r.message||'upstream fixture failure'}),arrayBuffer:async()=>r.status===200?new Uint8Array([0x89,0x50,0x4e,0x47]).buffer:new TextEncoder().encode(JSON.stringify({error:{message:r.message||'upstream fixture failure'}})).buffer};}
 });
+// Replay the numeric settings of the reported V5 failure without any private prompt data.
+const oldConfig={...config};
+Object.assign(config,{naiMode:'key',naiKey:'fixture',novelaimode:'nai-diffusion-5-full',novelai_seed:'6.5',nai3Scale:'6.5',cfg_rescale:'0.1',novelai_steps:'23',novelai_sampler:'k_euler_ancestral',samplingDefaultsV2:true});
+await N.generate({positive:'sky',negative:'blur',width:832,height:1216});
+const sent=calls.at(-1).body.parameters;
+assert.equal(config.novelai_seed,'0');
+assert(Number.isSafeInteger(sent.seed)&&sent.seed>0);
+assert.equal(sent.scale,6.5);assert.equal(sent.cfg_rescale,0.1);
+assert.equal(sent.steps,23);
+for(const seed of [6.5,-2,0,Infinity,'bad']){
+ const p=N.buildParameters({positive:'sky',seed});
+ assert(Number.isSafeInteger(p.seed)&&p.seed>0);
+}
+assert.equal(N.buildParameters({positive:'sky',seed:'123456'}).seed,123456);
+for(const k of Object.keys(config))delete config[k];
+Object.assign(config,oldConfig);calls.length=0;logs.length=0;
 const chars=[null,{prompt:'  '},...Array.from({length:8},(_,i)=>({prompt:(i%2?'1boy':'1girl')+', '+('coat '.repeat(80))+i,uc:'bad '+i,center:{x:.68,y:.46}}))];
 const original=JSON.stringify(chars);
 let p=N.buildParameters({positive:'3girls, 3boys, library',negative:'blur',chars});

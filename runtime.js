@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.42（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.43（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4569,7 +4569,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.42';
+globalThis.__PC_VERSION = '0.9.43';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -6002,6 +6002,10 @@ function settings() {
         saveSettingsDebounced();
     }
     for (const [k, v] of Object.entries(DEFAULTS)) if (s[k] === undefined || s[k] === null) s[k] = v;
+    if (Number(s.novelai_seed) !== validSeed(s.novelai_seed)) {
+        s.novelai_seed = '0';
+        saveSettingsDebounced();
+    }
     swapModelParams(s);
     if (pcModelOverride && pcModelOverride !== s.novelaimode) {
         const p = (s.modelParams && typeof s.modelParams === 'object' && s.modelParams[pcModelOverride]) || {};
@@ -6058,7 +6062,11 @@ function ucpValue(s) {
 
 // ───────────── 请求体 ─────────────
 
-const randomSeed = () => Math.floor(Math.random() * 1e10);
+function validSeed(value) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+const randomSeed = () => 1 + Math.floor(Math.random() * 0xffffffff);
 
 function skipSigma(w, h, model) {
     const magic = model.includes('nai-diffusion-4-5') ? 58 : 19;
@@ -6158,7 +6166,7 @@ function buildParameters({ positive, negative, width, height, seed, chars = [], 
     }
     const w = Number(width || s.novelai_width) || 832;
     const h = Number(height || s.novelai_height) || 1216;
-    const sd = Number(seed ?? s.novelai_seed);
+    const sd = validSeed(seed ?? s.novelai_seed);
     const p = {
         params_version: isV5 ? 4 : 3,
         width: w, height: h,
@@ -7188,7 +7196,7 @@ async function inpaintRequest({ image, mask, prompt, negative, width, height, st
     if (s.naiMode === 'tavern') throw new Error('「用酒馆里的 key」不能局部重绘，到设置里改成「填我的 key」');
     const key = authKey();
     const model = inpaintModel();
-    const seed = Number(s.novelai_seed) > 0 ? Number(s.novelai_seed) : randomSeed();
+    const seed = validSeed(s.novelai_seed) || randomSeed();
     const isV5 = model.includes('nai-diffusion-5');
     const parameters = {
         width, height, scale: Number(s.nai3Scale) || 5, sampler: s.novelai_sampler || 'k_dpmpp_2m_sde', steps: Number(s.novelai_steps) || 28,
@@ -7212,7 +7220,7 @@ async function inpaintRequest({ image, mask, prompt, negative, width, height, st
     return imageFromResponse(buf);
 }
 
-return { toBraces, countWeightBlocks, negWeighted, withModel, anlasRefresh, anlasNow: () => pcAnlas, onAnlas: f => { pcAnlasSubs.add(f); return () => pcAnlasSubs.delete(f); }, adoptModelParams, comfyReady, chatBackend, comfyAutoConfig, comfyConnect, comfyUseWorkflow, uiToApi, comfyObjectInfo, naiToSd, uiToApi, fillWorkflow, COMFY_Q, COMFY_UC, stopQueue:()=>{siteStopped=true;__naiGate.stop();stopGpt();}, MODELS, SAMPLERS, SCHEDULES, settings, save, isReady, ucpValue, buildParameters, generate, unzipFirstImage, testConnection, importFromZhihuiji, encKey, vibeSupported, encodeVibe, parseVibeFile, charRefSupported, inpaintModel, inpaint };
+return { validSeed, toBraces, countWeightBlocks, negWeighted, withModel, anlasRefresh, anlasNow: () => pcAnlas, onAnlas: f => { pcAnlasSubs.add(f); return () => pcAnlasSubs.delete(f); }, adoptModelParams, comfyReady, chatBackend, comfyAutoConfig, comfyConnect, comfyUseWorkflow, uiToApi, comfyObjectInfo, naiToSd, uiToApi, fillWorkflow, COMFY_Q, COMFY_UC, stopQueue:()=>{siteStopped=true;__naiGate.stop();stopGpt();}, MODELS, SAMPLERS, SCHEDULES, settings, save, isReady, ucpValue, buildParameters, generate, unzipFirstImage, testConnection, importFromZhihuiji, encKey, vibeSupported, encodeVibe, parseVibeFile, charRefSupported, inpaintModel, inpaint };
 })();
 
 // ───── engine.js ─────
@@ -12019,7 +12027,7 @@ function paramFields(s, { withSize = false } = {}) {
           <select data-st="size">${SIZE_PRESETS.map(([pw, ph, t]) => `<option value="${pw}x${ph}" ${pw === w && ph === h ? 'selected' : ''}>${t}</option>`).join('')}
           ${SIZE_PRESETS.some(([pw, ph]) => pw === w && ph === h) ? '' : `<option selected value="${w}x${h}">自定义 ${w}×${h}</option>`}</select></label>` : ''}
         <label class="pc-field span2"><span>步数</span><input type="number" data-st="novelai_steps" value="${esc(s.novelai_steps)}"></label>
-        <label class="pc-field span2"><span>种子（0 = 随机）</span><input type="number" data-st="novelai_seed" value="${esc(s.novelai_seed)}"></label>
+        <label class="pc-field span2"><span>种子（0 = 随机）</span><input type="number" min="0" step="1" data-st="novelai_seed" value="${esc(s.novelai_seed)}"></label>
         <label class="pc-field span4"><span>采样器</span><select data-st="novelai_sampler">${N.SAMPLERS.map(([v, t]) => `<option value="${v}" ${v === s.novelai_sampler ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="pc-field span2"><span>噪声表</span><select data-st="Schedule">${N.SCHEDULES.map(([v, t]) => `<option value="${v}" ${v === s.Schedule ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="pc-field span2"><span>CFG 修正</span><input type="number" step="0.01" data-st="cfg_rescale" value="${esc(s.cfg_rescale)}"></label>
@@ -12134,10 +12142,10 @@ function histDetail(x) {
             st.pos = x.raw || x.prompt || st.pos;
             const m = /^(\d+)\D+(\d+)$/.exec(String(x.size || ''));
             if (m) { n.novelai_width = Number(m[1]); n.novelai_height = Number(m[2]); }
-            if (x.seed !== '' && x.seed !== undefined) n.novelai_seed = Number(x.seed) || 0;
+            if (x.seed !== '' && x.seed !== undefined) n.novelai_seed = N.validSeed(x.seed);
             N.save(); saveStudio();
             box.closeModal(); ui.view = 'studio'; render();
-            toastr.info(x.seed ? `种子已设为 ${x.seed}，想随机就把种子改回 0` : '提示词已填好', '历史生图', { timeOut: 5000 });
+            toastr.info(N.validSeed(x.seed) ? `种子已设为 ${N.validSeed(x.seed)}，想随机就把种子改回 0` : '提示词已填好', '历史生图', { timeOut: 5000 });
         }
     });
 }
@@ -16509,7 +16517,11 @@ async function onChangeEv(ev) {
     if (el.dataset.st) {
         const s = N.settings();
         if (el.dataset.st === 'size') { const [w, h] = el.value.split('x'); s.novelai_width = w; s.novelai_height = h; }
-        else s[el.dataset.st] = el.value.trim();
+        else if (el.dataset.st === 'novelai_seed') {
+            const seed = N.validSeed(el.value);
+            if (Number(el.value) !== seed) toastr.info('种子只接受整数，已改回随机。小数引导值请填在 CFG。','生图');
+            s.novelai_seed = String(seed);
+        } else s[el.dataset.st] = el.value.trim();
         N.save();
         if (el.dataset.st === 'naiKey' || el.dataset.st === 'naiSite' || el.dataset.st === 'naiMode') { ui.naiTest = null; void N.anlasRefresh(true); }
         if (el.dataset.st === 'size' || el.dataset.st === 'novelai_seed') render();
