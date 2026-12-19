@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.36（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.37-rc.1（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4567,7 +4567,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.36';
+globalThis.__PC_VERSION = '0.9.37-rc.1';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -7849,6 +7849,33 @@ function stopFetch() {
     zkFetchFrame?.remove();
     zkFetchFrame = null;
 }
+/** Only unwrap final output. Never dispatch a model-requested tool or replay a request. */
+function zkToolCompat() {
+    return typeof getData === 'function' && getData()?.options?.toolPluginCompat === true;
+}
+function zkToolText(json) {
+    const choice = json.choices?.[0];
+    const msg = choice?.message;
+    const blocks = Array.isArray(json.content) ? json.content : [];
+    const content = msg?.content ?? choice?.text ?? blocks;
+    const plain = Array.isArray(content) ? content.map(x => x?.text || '').join('') : String(content);
+    if (plain.trim()) return plain;
+    const calls = msg?.tool_calls ?? (msg?.function_call ? [{function:msg.function_call}] : blocks.filter(x=>x?.type === 'tool_use'));
+    if (!calls.length && !['tool_calls','function_call'].includes(choice?.finish_reason)) return '';
+    const call = calls[0]?.function || calls[0];
+    if (calls.length !== 1 || call?.name !== 'submit_story_output') {
+        throw new Error('模型请求调用工具，未返回正文。请让工具插件先完成调用并返回文本。');
+    }
+    let args = call.arguments ?? call.input;
+    if (typeof args === 'string') {
+        try { args = JSON.parse(args); }
+        catch { throw new Error('工具输出不是完整的 JSON，请检查插件返回格式。'); }
+    }
+    for (const key of ['content','text','story','output']) {
+        if (typeof args?.[key] === 'string' && args[key].trim()) return args[key];
+    }
+    throw new Error('工具输出缺少正文，请检查插件返回格式。');
+}
 function zkPageWindow() {
     try { if (typeof DOC !== 'undefined' && DOC.defaultView) return DOC.defaultView; } catch {}
     return typeof window !== 'undefined' ? window : globalThis;
@@ -7870,7 +7897,7 @@ function zkFetch(...args) {
     const w = zkPageWindow(), local = zkLocalApi(args[0], w);
     const pageFetch = (...request) => typeof w.fetch === 'function' ? w.fetch(...request) : fetch(...request);
     // Client API bridges must be selected before creating an isolated iframe.
-    if (local && zkClientBridge(w)) return pageFetch(...args);
+    if (zkToolCompat() || (local && zkClientBridge(w))) return pageFetch(...args);
     if (zkFetchFrame && !zkFetchFrame.isConnected) {
         zkFetchFrame = null;
         zkCleanFetch = null;
@@ -8043,7 +8070,7 @@ async function askLLMOnce(system, user, { maxTokens = 800, fn = '' } = {}) {
     if (blockedResponse(json)) throw blockedError();
     if (json.error) throw new Error('AI 报错：' + (json.error.message || JSON.stringify(json.error)).slice(0, 160));
     const ch = json.choices?.[0] || {};
-    const content = String(ch.message?.content ?? ch.text ?? '');
+    const content = zkToolCompat() ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');
     if (content.trim()) return content;
     const think = String(ch.message?.reasoning_content ?? ch.message?.reasoning ?? '');
     if (think.includes('{') && ch.finish_reason !== 'length') return think;
@@ -8386,6 +8413,7 @@ async function readChat(r) {
     try { json = JSON.parse(raw); } catch { throw new Error(/^\s*<(?:!doctype|html)/i.test(raw) ? 'AI 请求拿回来的是一张网页，不是 AI 的回复：多半是请求没到后端（客户端或别的插件拦了），或者 AI 地址填成了网页地址（OpenAI 兼容的地址一般以 /v1 结尾）' : 'AI 返回的不是正常格式：' + raw.slice(0, 120)); }
     if (blockedResponse(json)) throw blockedError();
     if (json.error) throw new Error('AI 报错：' + (json.error.message || JSON.stringify(json.error)).slice(0, 160) + '。可能这个模型不能看图');
+    if (zkToolCompat()) return zkToolText(json);
     const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';
     return String(Array.isArray(c) ? c.map(x => x.text || '').join('') : c);
 }
@@ -14516,6 +14544,7 @@ function viewSettings(d) {
     const ai0 = setFold('ai', '翻译和 AI', esc(T.currentApi().from) + (T.currentApi().model ? ' · ' + esc(T.currentApi().model) : ''), `
       <div class="pc-dim small">翻译、补全细节、读角色外貌、聊天生图都用这个。点一下就切换，可以存好几个。</div>
       ${apiChips()}
+      ${sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。')}
       <label class="pc-field"><span>回复长度上限（token，所有 AI 功能共用）</span><input type="number" min="256" step="1000" inputmode="numeric" data-optstr="aiMaxTokens" value="${esc(String(d.options.aiMaxTokens || ''))}" placeholder="不填 = 16000"></label>
       <div class="pc-hint">只是上限，用多少算多少，填大不会多花。带思考的模型（deepseek 思考、gemini 思考这类）思考也算在里面，回复空了、读卡读不全（人多时名字和外貌缺一截）就调大。模型不收这么大时会报错，再改小。</div>
       ${prof ? `

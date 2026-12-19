@@ -5592,6 +5592,16 @@ s=applySelAnchorCompatibility(s); // 0.9.30：双击生图定位句对不上也�
 s=applyBackupCompatibility(s); // 0.9.31：导出改成完整备份 zip（画师库 + 例图），导入认 zip
 s=applyLobbyUidCompatibility(s); // 0.9.31：共享身份存进画师库，换设备还是同一个人
 s=buildDesk(s);
+// Retain the default isolated transport unless users opt into page extensions.
+const toolHelper=fs.readFileSync('tools/tool-output.js','utf8').trim();
+patch('function zkPageWindow() {',toolHelper+'\nfunction zkPageWindow() {');
+patch('if (local && zkClientBridge(w)) return pageFetch(...args);',
+    'if (zkToolCompat() || (local && zkClientBridge(w))) return pageFetch(...args);');
+patch("const content = String(ch.message?.content ?? ch.text ?? '');",
+    "const content = zkToolCompat() ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');");
+patch("    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';",
+    "    if (zkToolCompat()) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
+patch('      ${apiChips()}', "      ${apiChips()}\n      ${sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。')}");
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
