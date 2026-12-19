@@ -515,3 +515,12 @@ html.pc-night :is(.pc-selection-image,.pc-excerpt-btn){background:var(--pc-paper
  .editor11[open] .terms15>button{gap:6px}
  .editor11 .weight11 span:has(img){flex-direction:column;align-items:start}
 }
+
+/* claude.com [data-theme=dark]: primary canvas, inset tab track, ivory actions. */
+html.pc-night.pc-nt-claude :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11){
+ --zk-muted:var(--pc-ink-soft);
+}
+html.pc-night.pc-nt-claude .editor11{background:var(--pc-mist)}
+html.pc-night.pc-nt-claude .editor11 nav{background:var(--pc-paper-user)}
+html.pc-night.pc-nt-claude .editor11 nav [aria-pressed=true]{background:var(--pc-mist)}
+html.pc-night.pc-nt-claude .editor11 .terms15 svg:first-child{color:var(--pc-gold)}
