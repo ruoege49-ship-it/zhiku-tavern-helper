@@ -294,10 +294,11 @@ async function importPacks(files) {
             const text = String(it.text || '').trim();
             if (!text) continue;
             const p = M.parseArtistString(text);
-            const single = p.members.length === 1 && !p.extra && Math.abs(p.members[0].weight - 1) < 0.001;
-            const unit = single ? { tag: p.members[0].tag } : { text, members: p.members };
+            const neg = String(it.neg ?? it.negative ?? '').trim();
+            const single = it.group !== true && !neg && p.members.length === 1 && !p.extra && Math.abs(p.members[0].weight - 1) < 0.001;
+            const unit = single ? { tag: p.members[0].tag } : { text, members: p.members, neg };
             let ref = findUnit(d, unit);
-            if (!ref) { ref = M.createFromString(d, { name: String(it.name || '').slice(0, 40), text, note: it.note || '' }); if (ref) strings++; }
+            if (!ref) { ref = M.createFromString(d, { name: String(it.name || '').slice(0, 40), text, neg, forceGroup: it.group === true, note: it.note || '' }); if (ref) strings++; }
             if (!ref) continue;
             const item = M.resolveTicket(d, ref).item;
             if (it.collection) {
@@ -5386,7 +5387,7 @@ async function batchExport(d) {
         files.push({ name, data: await dataUrlBytes(j.image) });
         fileOf.set(i, name);
         const rk = batchRowKey(j), text = j.ref && M.resolveTicket(d, j.ref) ? M.ticketString(d, j.ref) : j.text;
-        if (!items.has(rk)) items.set(rk, { key: 'batch:' + text, name: batchRowName(d, j), text, note: '批量生成导出', images: [] });
+        if (!items.has(rk)) items.set(rk, { key: 'batch:' + text, name: batchRowName(d, j), text, neg: j.ref ? M.ticketNeg(d, j.ref) : '', group: j.ref?.type === 'group', note: '批量生成导出', images: [] });
         const tpl = d.templates[j.templateId];
         items.get(rk).images.push({ template: j.char ? '' : (tpl?.id || ''), nsfw: !!tpl?.nsfw, seed: \`\${j.char || 'tpl'}-\${j.templateId}\`, data: j.image });
     }
@@ -5397,7 +5398,7 @@ async function batchExport(d) {
     const listHtml = rows.map((r, ri) => \`<figure><figcaption><b>\${h(r.name)}</b><code title="点一下复制">\${h(r.text)}</code></figcaption><div>\${cols.map((c, ci) => { const i = cell.get(ri + ':' + ci); const f = i !== undefined && fileOf.get(i); return f ? \`<a href="\${h(f)}" target="_blank"><img loading="lazy" src="\${h(f)}" title="\${h(c.name)}"><span>\${h(c.name)}</span></a>\` : ''; }).join('')}</div></figure>\`).join('');
     const html = \`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>智库批量生图</title>
 <style>body{margin:0;padding:14px;background:#7ea29c;font:14px/1.55 "Noto Serif SC",serif;color:#3a2a22}h1{font-size:18px;margin:0 0 4px;color:#fff}p.s{margin:0 0 10px;color:#eef;font-size:12px}.seg{display:inline-flex;background:#f4efe4;border:1.5px solid #3a2a22;border-radius:99px;padding:3px;margin-bottom:12px}.seg button{border:0;background:none;padding:5px 14px;border-radius:99px;font:inherit;cursor:pointer}.seg .on{background:#3a2a22;color:#fff}.wrap{overflow-x:auto;scrollbar-width:none}.wrap::-webkit-scrollbar{display:none}table{border-collapse:separate;border-spacing:6px;background:#f4efe4;border:1.5px solid #3a2a22;border-radius:16px;padding:6px}th{font-size:12px;font-weight:600}td{vertical-align:top}td img{width:150px;max-width:28vw;border-radius:10px;display:block}td.rn{width:150px;font-size:12px}code{display:block;font-size:11px;color:#6e5a4d;word-break:break-all;cursor:pointer;margin-top:3px}main{display:grid;gap:12px}figure{margin:0;background:#f4efe4;border:1.5px solid #3a2a22;border-radius:16px;padding:10px 12px}figure div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}figure a{width:150px;max-width:44vw;text-decoration:none;color:inherit;font-size:11px;text-align:center}figure img{width:100%;border-radius:10px;display:block}.hide{display:none}</style>
-<h1>智库批量生图</h1><p class="s">\${new Date().toLocaleString()} · \${rows.length} 串 × \${cols.length} 列 · 点图看大图，点提示词复制。智库「设置 → 数据 → 导入画师串包」选 智库画师串包.json 能把画师串和图导回画师库。</p>
+<h1>智库批量生图</h1><p class="s">\${new Date().toLocaleString()} · \${rows.length} 串 × \${cols.length} 列 · 点图看大图，点提示词复制。智库「设置 → 管理 → 存储与备份 → 导入画师串包」选 智库画师串包.json 能把画师串和图导回画师库。</p>
 <div class="seg"><button class="on" data-v="t">对照表</button><button data-v="l">不对照</button></div>
 <div id="t" class="wrap">\${tableHtml}</div><main id="l" class="hide">\${listHtml}</main>
 <script>document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));document.getElementById('t').classList.toggle('hide',b.dataset.v!=='t');document.getElementById('l').classList.toggle('hide',b.dataset.v!=='l');});document.querySelectorAll('code').forEach(c=>c.onclick=()=>{navigator.clipboard?.writeText(c.textContent);c.style.background='#e8dcc8';setTimeout(()=>c.style.background='',600);});</script>\`;

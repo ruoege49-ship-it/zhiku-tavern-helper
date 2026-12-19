@@ -8,6 +8,23 @@ export function buildDesk(source) {
         assert(source.includes(anchor), 'Missing desk anchor: ' + anchor);
         source = source.replace(anchor, () => value);
     };
+    // Register both prompts together. A negative belongs to the string, never the artist.
+    replace('添加画师 / 画师组</h3>', '添加画师串</h3>');
+    replace('画师串（一位画师就存成单个画师，两位以上存成画师组）', '正面词');
+    replace('从生图页的正面提示词里取', '从生图页提取画师');
+    replace('<label class="pc-label" for="pc-reg-name">名字（画师组用）</label>', `<label class="pc-label" for="pc-reg-neg">负面词</label>
+      <textarea id="pc-reg-neg" class="pc-textarea mono" rows="2" placeholder="可选，如 watermark, lowres"></textarea>
+      <details class="pc-reg-more"><summary>名称与备注<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+      <label class="pc-label" for="pc-reg-name">名称</label>`);
+    const note = '<input id="pc-reg-note" class="pc-input" placeholder="适合什么题材…">';
+    const footer = source.match(/<input id="pc-reg-note"[^>]*>\s*<div class="pc-actions"><button class="pc-btn" data-m="cancel">算了/);
+    assert(footer, 'Missing register footer');
+    replace(footer[0], footer[0].replace(note,note+'</details>').replace('算了','取消'));
+    replace("const ref = M.createFromString(d, { name: box.querySelector('#pc-reg-name').value.trim(), text, note:", `const name = box.querySelector('#pc-reg-name').value.trim();
+            const neg = box.querySelector('#pc-reg-neg').value.trim();
+            if (!text.trim()) { box.querySelector('#pc-reg-text').focus(); toastr.warning('请先填写正面词', '添加'); return; }
+            const ref = M.createFromString(d, { name, text, neg, forceGroup: !!name, note:`);
+    replace('const g = Object.values(d.groups).find(g => norm(M.ticketString(d,', "const g = Object.values(d.groups).find(g => (u.neg === undefined || String(g.neg || '').trim() === u.neg) && norm(M.ticketString(d,");
     const nav = source.match(/const PC_NAV_ALL = .*?;/)[0];
     replace(nav, "const PC_NAV_ALL = [['studio', '生图'], ['book', '画师库'], ['comic', '漫画'], ['cast', '角色'], ['vibe', '氛围'], ['lobby', '共享'], ['excerpt', '摘要'], ['comfy', 'ComfyUI'], ['video', '视频']];");
     const picker = source.match(/function openSwitcher\([^]*?\n\}/)[0];
