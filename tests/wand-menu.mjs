@@ -5,7 +5,7 @@ const src=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
 assert.equal(src.match(/getElementById\('extensionsMenu'\)/g)?.length,1);
 const code=src.match(/function addMenuButton\(\) \{[\s\S]*?\n\}/)[0];
 const entries=new Map(),cleanups=[];
-let opened=0;
+let opened=0,books=0;
 const menu={appendChild(el){entries.set(el.id,el)}};
 const DOC={
  getElementById(id){return id==='extensionsMenu'?menu:entries.get(id)},
@@ -14,12 +14,14 @@ const DOC={
 for(const id of ['other','pc-menu-btn','pc-menu-look','pc-menu-floor','pc-comic-menu']){
  menu.appendChild(Object.assign(DOC.createElement(),{id}));
 }
-const mount=vm.runInNewContext(code+';addMenuButton',{DOC,cleanups,UI:{openWindow(){opened++}}});
+const mount=vm.runInNewContext(code+';addMenuButton',{DOC,cleanups,__zhikuComic:{openBook(){books++}},UI:{openWindow(){opened++}}});
 for(let pass=0;pass<2;pass++){
  mount();
- assert.deepEqual([...entries.keys()],['other','pc-menu-btn']);
+ assert.deepEqual([...entries.keys()],['other','pc-menu-btn','pc-comic-menu']);
 }
 entries.get('pc-menu-btn').click();
+entries.get('pc-comic-menu').click();
+assert.equal(books,1);
 assert.equal(opened,1);
 cleanups.forEach(fn=>fn());
 assert.deepEqual([...entries.keys()],['other']);

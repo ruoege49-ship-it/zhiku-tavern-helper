@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.39-rc.1（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.39-rc.2（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4567,7 +4567,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.39-rc.1';
+globalThis.__PC_VERSION = '0.9.39-rc.2';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -18404,7 +18404,14 @@ function addMenuButton() {
     item.innerHTML = '<i class="fa-solid fa-image fa-fw" aria-hidden="true"></i><span>智库</span>';
     item.addEventListener('click', () => UI.openWindow());
     menu.appendChild(item);
-    cleanups.push(() => item.remove());
+    const book = DOC.createElement('div');
+    book.id = 'pc-comic-menu';
+    book.className = item.className;
+    book.tabIndex = 0;
+    book.innerHTML = '<i class="fa-solid fa-book-open fa-fw" aria-hidden="true"></i><span>漫画</span>';
+    book.addEventListener('click', () => globalThis.__zhikuComic?.openBook());
+    menu.appendChild(book);
+    cleanups.push(() => { item.remove(); book.remove(); });
 }
 
 /** 0.9.30：版本号比大小（0.9.10 > 0.9.9） */

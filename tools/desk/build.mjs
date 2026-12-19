@@ -42,6 +42,17 @@ return {
     replace("'将会发送的内容', '正面 + 固定提示词 + 质量词，负面预设 + 负面'","'发送预览', ''");
     replace("'自动加的词',","'模型预设',");
     replace("' · 只用一次'","'（单次）'");
+    const launcher = "    menu.appendChild(item);\n    cleanups.push(() => item.remove());\n}";
+    replace(launcher, `    menu.appendChild(item);
+    const book = DOC.createElement('div');
+    book.id = 'pc-comic-menu';
+    book.className = item.className;
+    book.tabIndex = 0;
+    book.innerHTML = '<i class="fa-solid fa-book-open fa-fw" aria-hidden="true"></i><span>漫画</span>';
+    book.addEventListener('click', () => globalThis.__zhikuComic?.openBook());
+    menu.appendChild(book);
+    cleanups.push(() => { item.remove(); book.remove(); });
+}`);
     // On hot reload also remove the separate shortcuts left by older versions.
     replace("    DOC.getElementById('pc-menu-btn')?.remove();",
         "    for (const id of ['pc-menu-btn', 'pc-menu-floor', 'pc-menu-look', 'pc-comic-menu']) DOC.getElementById(id)?.remove();");
