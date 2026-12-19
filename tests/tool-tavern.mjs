@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const rt=fs.readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
+const src=rt.slice(rt.indexOf('const __mod_translate ='),rt.indexOf('const __mod_chars ='));
+const data={options:{apiActive:'test',apis:[{id:'test',url:'https://example.invalid',model:'fixture'}],toolPluginCompat:true}};
+const output={choices:[{finish_reason:'tool_calls',message:{content:null,tool_calls:[{function:{name:'submit_story_output',arguments:'{"content":"forest"}'}}]}}]};
+const listeners=new Map();
+const ctx={
+    mainApi:'openai',
+    eventTypes:{GENERATION_STOPPED:'stop',CHAT_COMPLETION_PROMPT_READY:'prompt',CHAT_COMPLETION_SETTINGS_READY:'settings'},
+    eventSource:{
+        on:(key,fn)=>listeners.set(key,fn),
+        removeListener:(key,fn)=>{if(listeners.get(key)===fn)listeners.delete(key)},
+        emit:async(key,payload)=>listeners.get(key)?.(payload)
+    },
+    generateRaw:async()=>{fallback++;return 'normal'}
+};
+let custom=0,host=0,fallback=0,fail=false;
+const env={
+    __mod_store:{getData:()=>data},__shim:{getRequestHeaders:()=>({})},SillyTavern:{getContext:()=>ctx},console,URL,AbortController,
+    DOC:{location:{origin:'https://example.invalid'},querySelector:()=>({src:'https://example.invalid/script.js'})},
+    fetch:async()=>{custom++;data.options.toolPluginCompat=false;return new Response(JSON.stringify(output))},
+    loadModule:async()=>({
+        createRawPrompt:m=>m,cleanUpMessage:o=>o.getMessage,extractMessageFromData:()=> '',
+        async sendOpenAIRequest(type,messages){
+            host++;
+            assert.equal(type,'quiet');
+            const other={messages:[{role:'user'}],max_tokens:256};
+            await ctx.eventSource.emit('settings',other);
+            assert.equal(other.max_tokens,256);
+            const payload={messages:[...messages],max_tokens:256};
+            await ctx.eventSource.emit('settings',payload);
+            assert.equal(payload.max_tokens,16000);
+            if(fail)throw new TypeError('network');
+            return output;
+        }
+    })
+};
+const api=vm.runInNewContext(src.replaceAll('import(','loadModule(')+'\n__mod_translate',env);
+assert.equal(await api.askLLM('task','input'),'forest');
+data.options.toolPluginCompat=true;
+assert.equal(await api.askVision('task','input','data:image/png;base64,AA'),'forest');
+assert.equal(custom,2);
+data.options.apiActive='st';
+assert.equal(await api.askLLM('task','input'),'normal');
+data.options.toolPluginCompat=true;
+assert.equal(await api.askLLM('task','input'),'forest');
+fail=true;
+await assert.rejects(api.askLLM('task','input'),/network/);
+assert.equal(listeners.size,0);
+assert.equal(host,2);
+assert.equal(fallback,1);
+console.log('PASS host tool-only output, request isolation and no resend on failure');

@@ -5594,13 +5594,22 @@ s=applyLobbyUidCompatibility(s); // 0.9.31：共享身份存进画师库，换�
 s=buildDesk(s);
 // Retain the default isolated transport unless users opt into page extensions.
 const toolHelper=fs.readFileSync('tools/tool-output.js','utf8').trim();
-patch('function zkPageWindow() {',toolHelper+'\nfunction zkPageWindow() {');
+patch('function zkPageWindow() {',toolHelper+'\n'+fs.readFileSync('tools/tool-tavern.js','utf8').trim()+'\nfunction zkPageWindow() {');
+const hostRaw = "const out = String(await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');";
+patch(hostRaw, "const rawToolText = compat ? await zkTavernToolText(ctx, messages, maxTokens) : null;\n        const out = String(rawToolText ?? await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');");
+for (const suffix of ['user);',"[{ type: 'text', text }, { type: 'image_url', image_url: { url: imageDataUrl } }]);"]) {
+    const prompt = 'const messages = await aiMessages(fn, system, ' + suffix;
+    patch(prompt, prompt+'\n    const compat = zkToolCompat();');
+}
+patch('async function readChat(r) {','async function readChat(r, compat) {');
+assert.equal(s.split('return readChat(r);').length,3);
+s=s.replaceAll('return readChat(r);','return readChat(r, compat);');
 patch('if (local && zkClientBridge(w)) return pageFetch(...args);',
     'if (zkToolCompat() || (local && zkClientBridge(w))) return pageFetch(...args);');
 patch("const content = String(ch.message?.content ?? ch.text ?? '');",
-    "const content = zkToolCompat() ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');");
+    "const content = compat ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');");
 patch("    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';",
-    "    if (zkToolCompat()) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
+    "    if (compat) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
 patch('      ${apiChips()}', "      ${apiChips()}\n      ${sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。')}");
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {

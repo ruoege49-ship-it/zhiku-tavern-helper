@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.37（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.38-rc.1（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4567,7 +4567,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.37';
+globalThis.__PC_VERSION = '0.9.38-rc.1';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -7876,6 +7876,48 @@ function zkToolText(json) {
     }
     throw new Error('工具输出缺少正文，请检查插件返回格式。');
 }
+/** Read the raw quiet response before generateRaw discards tool-only turns.
+ * Only reuse modules already loaded by a standard Tavern page. Never replay a sent request.
+ */
+async function zkTavernToolText(ctx, messages, maxTokens) {
+    const bus = ctx.eventSource, events = ctx.eventTypes;
+    if (ctx.mainApi !== 'openai' || !bus?.emit || !bus.on || !bus.removeListener ||
+        !events?.CHAT_COMPLETION_PROMPT_READY || !events.CHAT_COMPLETION_SETTINGS_READY ||
+        !events.GENERATION_STOPPED || typeof DOC === 'undefined') return null;
+    const entry = DOC.querySelector?.('script[type="module"][src="script.js"],script[type="module"][src="/script.js"]');
+    if (!entry?.src || new URL(entry.src).origin !== DOC.location.origin) return null;
+    let host, chat;
+    try {
+        [host, chat] = await Promise.all([import(entry.src), import(new URL('./scripts/openai.js', entry.src).href)]);
+    } catch { return null; }
+    if (typeof chat.sendOpenAIRequest !== 'function' || typeof host.createRawPrompt !== 'function' ||
+        typeof host.cleanUpMessage !== 'function' || typeof host.extractMessageFromData !== 'function') return null;
+    const abort = new AbortController();
+    const stop = () => abort.abort();
+    const event = { chat: host.createRawPrompt(messages, 'openai', false, false, '', ''), dryRun: false };
+    // The host filters the array but retains message identities. Leave parallel generations untouched.
+    const applyLength = body => {
+        if (!body?.messages?.some(m => event.chat.includes(m))) return;
+        if ('max_completion_tokens' in body) body.max_completion_tokens = maxTokens;
+        else if ('max_tokens' in body) body.max_tokens = maxTokens;
+    };
+    bus.on(events.GENERATION_STOPPED, stop);
+    try {
+        await bus.emit(events.CHAT_COMPLETION_PROMPT_READY, event);
+        abort.signal.throwIfAborted();
+        bus.on(events.CHAT_COMPLETION_SETTINGS_READY, applyLength);
+        const data = await chat.sendOpenAIRequest('quiet', event.chat, abort.signal);
+        abort.signal.throwIfAborted();
+        if (blockedResponse(data)) throw blockedError();
+        const text = host.extractMessageFromData(data, 'openai');
+        if (!text?.trim()) return zkToolText(data);
+        return host.cleanUpMessage({getMessage:text, isImpersonate:false, isContinue:false,
+            displayIncompleteSentences:true, includeUserPromptBias:false, trimNames:false, trimWrongNames:false});
+    } finally {
+        bus.removeListener(events.CHAT_COMPLETION_SETTINGS_READY, applyLength);
+        bus.removeListener(events.GENERATION_STOPPED, stop);
+    }
+}
 function zkPageWindow() {
     try { if (typeof DOC !== 'undefined' && DOC.defaultView) return DOC.defaultView; } catch {}
     return typeof window !== 'undefined' ? window : globalThis;
@@ -8032,13 +8074,15 @@ function logAiSend(fn, api, messages, maxTokens) {
 async function askLLMOnce(system, user, { maxTokens = 800, fn = '' } = {}) {
     const api = apiFor(fn);
     const messages = await aiMessages(fn, system, user);
+    const compat = zkToolCompat();
     logAiSend(fn, api, messages, maxTokens);
     let res;
     if (api.st) {
         const ctx = SillyTavern.getContext();
         if (typeof ctx.generateRaw !== 'function') throw new Error('这个版本的酒馆不支持，请到设置里改用「单独填」');
         // ST 1.14.0 generateRaw accepts ordered text messages and keeps backend settings.
-        const out = String(await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');
+        const rawToolText = compat ? await zkTavernToolText(ctx, messages, maxTokens) : null;
+        const out = String(rawToolText ?? await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');
         if (!out.trim()) throw Object.assign(new Error('AI 回复是空的'), { emptyLength: true, diag: `通过酒馆现在连接的 API 转发，这次限长 ${maxTokens}；酒馆没把详细原因传回来，想看原因可以在智库设置「AI」里改成「单独填」再读一次` });
         return out;
     }
@@ -8070,7 +8114,7 @@ async function askLLMOnce(system, user, { maxTokens = 800, fn = '' } = {}) {
     if (blockedResponse(json)) throw blockedError();
     if (json.error) throw new Error('AI 报错：' + (json.error.message || JSON.stringify(json.error)).slice(0, 160));
     const ch = json.choices?.[0] || {};
-    const content = zkToolCompat() ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');
+    const content = compat ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');
     if (content.trim()) return content;
     const think = String(ch.message?.reasoning_content ?? ch.message?.reasoning ?? '');
     if (think.includes('{') && ch.finish_reason !== 'length') return think;
@@ -8375,6 +8419,7 @@ async function askVision(system, text, imageDataUrl, opts = {}) {
 async function askVisionOnce(system, text, imageDataUrl, { maxTokens = 800, fn = '' } = {}) {
     const api = apiFor(fn);
     const messages = await aiMessages(fn, system, [{ type: 'text', text }, { type: 'image_url', image_url: { url: imageDataUrl } }]);
+    const compat = zkToolCompat();
     logAiSend(fn, api, messages, maxTokens);
     let body;
     if (api.st) {
@@ -8395,7 +8440,7 @@ async function askVisionOnce(system, text, imageDataUrl, { maxTokens = 800, fn =
                 headers: { 'Content-Type': 'application/json', ...(api.key ? { Authorization: `Bearer ${api.key}` } : {}) },
                 body: JSON.stringify({ model: api.model, messages, temperature: 0.3, stream: false, max_tokens: maxTokens }),
             });
-            return readChat(r);
+            return readChat(r, compat);
         }
         body = {
             chat_completion_source: 'custom', custom_url: api.url,
@@ -8404,16 +8449,16 @@ async function askVisionOnce(system, text, imageDataUrl, { maxTokens = 800, fn =
         };
     }
     const r = await zkFetch('/api/backends/chat-completions/generate', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
-    return readChat(r);
+    return readChat(r, compat);
 }
-async function readChat(r) {
+async function readChat(r, compat) {
     const raw = await readBody(r);
     if (!r.ok) throw aiRequestError(`AI 请求失败（${r.status}）：${raw.slice(0, 160)}。如果这个模型不能看图，到设置 → 翻译和 AI 换一个`, r.status, raw);
     let json;
     try { json = JSON.parse(raw); } catch { throw new Error(/^\s*<(?:!doctype|html)/i.test(raw) ? 'AI 请求拿回来的是一张网页，不是 AI 的回复：多半是请求没到后端（客户端或别的插件拦了），或者 AI 地址填成了网页地址（OpenAI 兼容的地址一般以 /v1 结尾）' : 'AI 返回的不是正常格式：' + raw.slice(0, 120)); }
     if (blockedResponse(json)) throw blockedError();
     if (json.error) throw new Error('AI 报错：' + (json.error.message || JSON.stringify(json.error)).slice(0, 160) + '。可能这个模型不能看图');
-    if (zkToolCompat()) return zkToolText(json);
+    if (compat) return zkToolText(json);
     const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';
     return String(Array.isArray(c) ? c.map(x => x.text || '').join('') : c);
 }

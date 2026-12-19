@@ -43,6 +43,6 @@ await assert.rejects(x.readBody(locked), /已被读取或锁定/); reader.releas
 for (const error of [networkError, new DOMException('cancelled', 'AbortError')]) {
     await assert.rejects(x.readBody({ bodyUsed: false, text: async () => { throw error; } }), e => e === error);
 }
-assert(source.includes('async function readChat(r) {\n    const raw = await readBody(r);'));
+assert(source.includes('async function readChat(r, compat) {\n    const raw = await readBody(r);'));
 assert(source.includes('stopped = true; __mod_translate.stopFetch();'));
 console.log('PASS: isolated fetch lifecycle, fallback cleanup, no duplicate requests, text/vision body handling and original network/abort errors.');
