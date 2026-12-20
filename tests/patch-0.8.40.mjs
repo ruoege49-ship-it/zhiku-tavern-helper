@@ -28,7 +28,7 @@ for(const [mode,limit,expected] of [['inline',2,2],['inline',1,1],['inline',5,3]
  let count=0;const jobs=[];
  const controller=createMarkerController({context:()=>ctx,getData:()=>data,generate:async()=>{count++;return 'data:image/png;base64,test'},upload:async()=>({url:'/image-'+count+'.png'}),notify(){}});
  const handler=vm.runInNewContext(part('    const onCharMsg = id => {','    for (const [ev, fn]')+'\nonCharMsg',{
-  setTimeout:fn=>fn(),comic:{render(){},process(){}},addMesButtons(){},getData:()=>data,
+  replyGuard:{claim:()=>()=>true},setTimeout:fn=>fn(),comic:{render(){},process(){}},addMesButtons(){},getData:()=>data,
   __mod_marker:{process:(...args)=>{const p=controller.process(...args);jobs.push(p);return p}},illustAfter:async()=>{},console
  });
  handler(0);await Promise.all(jobs);assert.equal(count,expected,mode+limit);

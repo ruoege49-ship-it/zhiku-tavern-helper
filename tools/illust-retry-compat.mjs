@@ -8,10 +8,10 @@ export function applyIllustRetryCompatibility(s) {
         "    async function after(id, selection = null, pcOpt = {}) {\n        const c = getContext(), cfg = settings(), msg = c.chat?.[id];\n        const manual=!!selection, force=!!pcOpt?.force;\n        if (stopped || !cfg.start || !cfg.end || !msg || msg.is_system || (!manual && (msg.is_user || (!force && (getData().options.illustMode !== 'after' || id !== c.chat.length - 1))))) return;");
     patch("        if (!manual && seen.get(msg) === signature) return;",
         "        if (!manual && !force && seen.get(msg) === signature) return;");
-    patch("        catch(e) { if (current()) warn('自动插图没写出来：'+e.message);forget();return; }",
-        "        catch(e) { if (current()) warn('自动插图没写出来：'+e.message+'\\n重试：点这一楼的 🖼 按钮');forget();return; }");
-    patch("        if (!selected.length) { warn('没有可用的画面方案；请检查提示词输出格式或重新生成正文');forget();return; }",
-        "        if (!selected.length) { warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）\\n重试：点这一楼的 🖼 按钮');forget();return; }");
+    patch("        catch(e) { if (current()) warn('自动插图没写出来：'+e.message);return; }",
+        "        catch(e) { if (current()) warn('自动插图没写出来：'+e.message+'\\n重试：点这一楼的 🖼 按钮');return; }");
+    patch("        if (!selected.length) { warn('没有可用的画面方案；请检查提示词输出格式或重新生成正文');return; }",
+        "        if (!selected.length) { warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）\\n重试：点这一楼的 🖼 按钮');return; }");
     patch("    const illustAfter = id => illustrationPlanner.after(id);",
         "    const illustAfter = id => illustrationPlanner.after(id);\n    globalThis.__zkIllustRetry = id => illustrationPlanner.after(id, null, { force: true });\n    cleanups.push(() => { delete globalThis.__zkIllustRetry; });");
     patch("async function genFor(mesId) { await __mod_marker.process(mesId, { manual: true }); }",

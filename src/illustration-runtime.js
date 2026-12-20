@@ -46,14 +46,14 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
         const req = request('after', story,selection?.text,world), signature = String(msg.swipe_id) + source + req.system + req.user;
         if (!manual && seen.get(msg) === signature) return;
         if(!manual)seen.set(msg,signature);
-        const forget=()=>{if(seen.get(msg)===signature)seen.delete(msg);};
+        // A failed automatic plan stays claimed. Only an explicit retry may repeat it.
         const chatId = chatKey(c), swipe = msg.swipe_id;
         const current = () => { const now=getContext();return !stopped && chatKey(now) === chatId && now.chat?.[id] === msg && msg.swipe_id === swipe && String(msg.mes || '') === source; };
         const max = JSON.parse(req.user).imageLimit;
         onRequest(req);
         let response;
         try { response = pickJson(await askLLM(req.system, req.user, {maxTokens:Math.min(16384,1200+1600*max)})); }
-        catch(e) { if (current()) warn('自动插图没写出来：'+e.message);forget();return; }
+        catch(e) { if (current()) warn('自动插图没写出来：'+e.message);return; }
         if (!current()) { if(manual)warn('原文或聊天已变化，选段结果没有写入');return; }
         const items = Array.isArray(response?.images) ? response.images : [];
         const selected = [];
@@ -79,7 +79,7 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
                 selected.push({raw,anchor,plan});
             } catch(e) { warn('跳过一张无效画面：'+e.message); }
         }
-        if (!selected.length) { warn('没有可用的画面方案；请检查提示词输出格式或重新生成正文');forget();return; }
+        if (!selected.length) { warn('没有可用的画面方案；请检查提示词输出格式或重新生成正文');return; }
         // Locate against the original story once. Preserve order for images sharing an anchor.
         const insertions = new Map();
         for(const shot of selected){const at=manual?safeImageInsertionPoint(source,selection.insertAt):imageInsertionPoint(source,shot.anchor);if(!Number.isInteger(at)||at<0||at>source.length)throw new Error('选段插入位置无效');insertions.set(at,[...(insertions.get(at)||[]),shot]);}
@@ -93,7 +93,7 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
         msg.extra.zhikuIllustrations=[...(manual&&Array.isArray(oldPlans)?oldPlans:[]),...selected.filter(s=>s.plan).map(s=>({raw:s.raw,plan:s.plan}))];
         msg.mes=next;if(swipes)swipes[swipe]=next;
         try{await getContext().saveChat();}
-        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;forget();warn('自动插图存不进聊天：'+e.message);return;}
+        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;warn('自动插图存不进聊天：'+e.message);return;}
         const now=getContext();
         if(stopped || chatKey(now)!==chatId || now.chat?.[id]!==msg || msg.swipe_id!==swipe)return;
         const tokenIndices=parseImageMarkers(next,cfg.start,cfg.end).map((t,i)=>positions.has(t.index)?i:-1).filter(i=>i>=0);

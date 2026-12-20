@@ -3833,14 +3833,14 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         const signature = String(msg.swipe_id) + source + req.system + req.user;
         if (!manual && !force && !more && seen.get(msg) === signature) return;
         if(!manual)seen.set(msg,signature);
-        const forget=()=>{if(seen.get(msg)===signature)seen.delete(msg);};
+        // A failed automatic plan stays claimed. Only an explicit retry may repeat it.
         const chatId = chatKey(c), swipe = msg.swipe_id;
         const current = () => { const now=getContext();return !stopped && chatKey(now) === chatId && now.chat?.[id] === msg && msg.swipe_id === swipe && String(msg.mes || '') === source; };
         const max = JSON.parse(req.user).imageLimit;
         onRequest(req);
         let response;
         try { response = pickJson(await askLLM(req.system, req.user, {maxTokens:Math.min(16384,1200+1600*max)})); }
-        catch(e) { if (current()) { if (manual) warn('自动插图没写出来：'+e.message); else pcIllustFail(id, '自动插图没写出来：'+e.message, warn); } forget();return; }
+        catch(e) { if (current()) { if (manual) warn('自动插图没写出来：'+e.message); else pcIllustFail(id, '自动插图没写出来：'+e.message, warn); } return; }
         if (!current()) { if(manual)warn('原文或聊天已变化，选段结果没有写入');return; }
         const items = Array.isArray(response?.images) ? response.images : [];
         const selected = [];
@@ -3867,7 +3867,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
                 selected.push({raw,anchor,plan});
             } catch(e) { warn('跳过一张无效画面：'+e.message); }
         }
-        if (!selected.length) { if (manual) warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）'); else pcIllustFail(id, '没有可用的画面方案（AI 可能拒绝了或没按格式写）', warn); forget();return; }
+        if (!selected.length) { if (manual) warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）'); else pcIllustFail(id, '没有可用的画面方案（AI 可能拒绝了或没按格式写）', warn); return; }
         // Locate against the original story once. Preserve order for images sharing an anchor.
         const insertions = new Map();
         const framed=(()=>{try{return [...(globalThis.document?.querySelectorAll(`.mes[mesid="${Number(id)}"] .mes_text iframe`)||[])].some(f=>f.contentDocument?.body);}catch{return false;}})();
@@ -3889,7 +3889,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         msg.extra.zhikuIllustrations=[...((manual||more)&&Array.isArray(oldPlans)?oldPlans.filter(p=>!selection?.replace||p.raw!==selection.replace.raw):[]),...selected.filter(s=>s.plan).map(s=>({raw:s.raw,plan:s.plan}))];
         msg.mes=next;if(swipes)swipes[swipe]=next;
         try{await getContext().saveChat();}
-        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;forget();warn('自动插图存不进聊天：'+e.message);return;}
+        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;warn('自动插图存不进聊天：'+e.message);return;}
         const now=getContext();
         if(stopped || chatKey(now)!==chatId || now.chat?.[id]!==msg || msg.swipe_id!==swipe)return;
         const tokenIndices=parseImageMarkers(next,cfg.start,cfg.end).map((t,i)=>positions.has(t.index)?i:-1).filter(i=>i>=0);
@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.44（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.45（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4569,7 +4569,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.44';
+globalThis.__PC_VERSION = '0.9.45';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -15725,7 +15725,7 @@ async function onClick(ev, outside = false) {
                 const n = importArtistsFromPresets();
                 const k = N.importFromZhihuiji();
                 const cn = C.importZhihuijiCharacters(zSettings());
-                toastr.success(`画师：加了 ${n} 个画师组 / 画师。角色：搬了 ${cn} 个（在「角色」页 → 存下的）。生图设置：搬了 ${k} 项（包括 NovelAI key）。`, '从智绘姬搬过来', { timeOut: 7000 });
+                toastr.success(`画师串新增 ${n.added}，补全 ${n.restored}，已有 ${n.kept}，无正面词 ${n.empty}。角色：搬了 ${cn} 个（在「角色」页 → 存下的）。生图设置：搬了 ${k} 项（包括 NovelAI key）。`, '从智绘姬搬过来', { timeOut: 7000 });
                 render();
                 break;
             }
@@ -18160,17 +18160,41 @@ function renderChip() {
 
 // ═════════════════════ 数据 ═════════════════════
 
+// Copyright if love. SPDX-License-Identifier: LicenseRef-NoClaude-Noncommercial-1.0
 function importArtistsFromPresets() {
-    const s = zSettings() || {};
-    const d = getData();
-    let n = 0;
-    for (const [name, p] of Object.entries(s.yushe || {})) {
-        const text = M.tokenize(p.fixedPrompt || '').filter(t => t.isArtist).map(t => Math.abs(t.weight - 1) < 0.001 ? t.text : `${t.weight}::${(/[\d.]$/.test(String(t.text ?? '')) ? t.text + ' ' : t.text)}::`).join(', ');
-        if (!text || Object.values(d.groups).some(g => g.name === name)) continue;
-        if (M.createFromString(d, { name, text, note: '从固定提示词预设导入' })) n++;
+    const d = getData(), presets = zSettings()?.yushe || {};
+    const stats = { added:0, restored:0, kept:0, empty:0 };
+    const note = '从固定提示词预设导入';
+    const groups = Object.values(d.groups);
+    const trim = value => typeof value === 'string' ? value.trim() : '';
+    for (const [name,p] of Object.entries(presets)) {
+        const front = trim(typeof p === 'string' ? p : p?.fixedPrompt);
+        const end = trim(p?.fixedPrompt_end);
+        const text = [front,end].filter(Boolean).join(front.endsWith(',') || end.startsWith(',') ? ' ' : ', ');
+        const neg = trim(p?.negativePrompt);
+        if (!text) { stats.empty++; continue; }
+        const matches = groups.filter(g => g.name === name || g.zhikuPresetName === name);
+        const content = g => g.raw || M.ticketString(d,{type:'group',id:g.id});
+        if (matches.some(g => content(g) === text && trim(g.neg) === neg)) { stats.kept++; continue; }
+        // Only upgrade a legacy record if it still matches the old importer's exact output.
+        const legacy = M.tokenize(front).filter(t=>t.isArtist).map(t=>Math.abs(t.weight-1)<0.001?t.text:
+            t.weight+'::'+(/[\d.]$/.test(t.text)?t.text+' ':t.text)+'::').join(', ');
+        const old = matches.find(g=>!g.zhikuPresetName && g.note===note && !g.neg && legacy && content(g)===legacy && M.ticketString(d,{type:'group',id:g.id})===legacy);
+        if (old) {
+            M.overwriteGroup(d,{type:'group',id:old.id},text,neg);
+            old.zhikuPresetName=name;
+            stats.restored++;
+            continue;
+        }
+        let title=name, i=1;
+        while(groups.some(g=>g.name===title)) { title=name+'（智绘姬'+(i===1?'':i)+'）'; i++; }
+        const ref=M.createFromString(d,{name:title,text,neg,note,forceGroup:true});
+        if (!ref) {stats.empty++; continue;}
+        const g=d.groups[ref.id];
+        g.zhikuPresetName=name;groups.push(g);stats.added++;
     }
-    commit();
-    return n;
+    if(stats.added||stats.restored)commit({immediate:true});
+    return stats;
 }
 
 /** 打包给 AI 看：清单 + 每串、每位画师的例图（缩小成 640 的 jpg，免得包太大） */
@@ -19159,13 +19183,55 @@ async function start() {
         cleanups.push(() => eventSource.removeListener?.(ev, fn));
     }
     setTimeout(() => comic.renderAll({ chatChanged: true }), 300);
+// Copyright if love. SPDX-License-Identifier: LicenseRef-NoClaude-Noncommercial-1.0
+// SillyTavern also emits CHARACTER_MESSAGE_RENDERED on a failed stream.
+function createReplyGuard(context, stream) {
+    const handled = new Map();
+    let active=true;
+    const key=c=>JSON.stringify([c.getCurrentChatId?.()??c.chatId,c.characterId,c.groupId]);
+    function claim(id) {
+        const c=context(), msg=c.chat?.[id];
+        if(!active || !msg || msg.is_user || (msg.is_system&&!msg.xb_summary_hidden&&!msg.extra?.xb_summary_hidden))return;
+        const text=String(msg.mes??'').trim(), swipe=msg.swipe_id;
+        if(!text || /^[.…。\s]+$/.test(text) || /^(?:(?:HTTP(?:\/\d(?:\.\d)?)?|Error|错误|请求失败)\s*[:：]?\s*)?(?:502|503)\b(?:\s*[:：-]?\s*(?:bad gateway|service (?:temporarily )?unavailable))?[.!。]?$/i.test(text) || /^(?:bad gateway|service (?:temporarily )?unavailable)$/i.test(text)) return;
+        if (/^(?:<(!doctype html|html|head|body|h1)[^>]*>\s*)+[^\n]{0,180}\b50[23]\b/i.test(text))return;
+        if (text.startsWith('{')) {
+            try {
+                const err=JSON.parse(text);
+                if(err?.error && [502,503].includes(Number(err.status??err.error.status??err.error.code)))return;
+            } catch {}
+        }
+        const proc=stream();
+        if(proc?.messageId===id && (proc.isStopped||proc.abortController?.signal?.aborted))return;
+        const chat=key(c), slot=JSON.stringify([chat,id,swipe]), previous=handled.get(slot);
+        if(previous===text)return;
+        handled.set(slot,text);
+        if(handled.size>64)handled.delete(handled.keys().next().value);
+        return (strict=true)=>{
+            const now=context();
+            return active && key(now)===chat && now.chat?.[id]===msg && msg.swipe_id===swipe &&
+                (!strict||String(msg.mes??'').trim()===text) &&
+                !(proc?.messageId===id && (proc.isStopped||proc.abortController?.signal?.aborted));
+        };
+    }
+    return {claim,stop(){active=false;handled.clear()}};
+}
+    let pcHost;
+    const pcEntry=DOC.querySelector('script[type="module"][src="script.js"],script[type="module"][src="/script.js"]');
+    if(pcEntry?.src && new URL(pcEntry.src).origin===DOC.location.origin){
+        void import(pcEntry.src).then(host=>{pcHost=host;}).catch(()=>{});
+    }
+    const replyGuard=createReplyGuard(()=>SillyTavern.getContext(),()=>pcHost?.streamingProcessor);
+    cleanups.push(replyGuard.stop);
     const onCharMsg = id => {
-        setTimeout(() => { comic.render(Number(id)); void comic.process(Number(id)); }, 0);
+        const valid=replyGuard.claim(Number(id));
+        if(!valid){onRendered(id);comic.render(Number(id));return;}
+        setTimeout(() => { if(!valid())return; comic.render(Number(id)); void comic.process(Number(id)); }, 0);
         setTimeout(addMesButtons, 50);
         // 正文模型自己写标记（inline）时可能多写：只自动画前「每条回复最多几张」个，多的留着手动点
-        setTimeout(() => { const o = getData().options, n = o.illustMode === 'inline' ? Math.max(1, Number(o.illustMax) || 1) : 0; void __mod_marker.process(Number(id), n ? { tokenIndices: [...Array(n).keys()] } : {}); }, 0);
-        setTimeout(() => { void illustAfter(Number(id)).catch(e => console.warn('[智库] 自动插图', e)); }, 0);
-        setTimeout(() => { try { if (typeof __mod_chars !== 'undefined') void __mod_chars.autoStoryLook?.()?.catch?.(e => console.warn('[智库] 按剧情记样子', e)); } catch { /* 记不了就算了 */ } }, 1500);
+        setTimeout(() => { if(!valid())return; const o = getData().options, n = o.illustMode === 'inline' ? Math.max(1, Number(o.illustMax) || 1) : 0; void __mod_marker.process(Number(id), n ? { tokenIndices: [...Array(n).keys()] } : {}); }, 0);
+        setTimeout(() => { if(!valid())return; void illustAfter(Number(id)).catch(e => console.warn('[智库] 自动插图', e)); }, 0);
+        setTimeout(() => { if(!valid(false))return; try { if (typeof __mod_chars !== 'undefined') void __mod_chars.autoStoryLook?.()?.catch?.(e => console.warn('[智库] 按剧情记样子', e)); } catch { /* 记不了就算了 */ } }, 1500);
     };
     for (const [ev, fn] of [[event_types.USER_MESSAGE_RENDERED, onUserRendered], [event_types.CHARACTER_MESSAGE_RENDERED, onCharMsg], [event_types.MORE_MESSAGES_LOADED, onRendered], [event_types.MESSAGE_UPDATED, onEdited]]) {
         if (!ev) continue;

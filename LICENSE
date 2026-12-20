@@ -1,0 +1,138 @@
+Copyright if love
+
+本文件仅适用于自 0.9.45 起明确标注本许可的新增原创部分及其在 runtime.js 中的对应片段。原有代码、第三方内容、其他贡献者作品及历史版本保留各自授权。
+
+非商业使用与 Anthropic 排除许可 1.0
+Noncommercial + NO CLAUDE License 1.0
+SPDX-License-Identifier: LicenseRef-NoClaude-Noncommercial-1.0
+
+本许可为自定义许可。中文为准，英文译文附后。
+
+一、适用范围
+
+本许可所称“作品”指权利人以本许可发布且有权授权的原创内容，包括代码、文档、配置、提示词、数据和素材。各项著作权归相应权利人所有。第三方内容及另有许可的部分按其各自条款使用。本许可不改变此前已授予的权利，也不限制依法无需许可的行为。
+
+二、允许的使用
+
+除第四条所列被排除方外，任何人均可在遵守本许可全部条件的前提下，免费、非独占地为非商业目的使用、运行、复制、研究、修改、合并、展示、发布和分发作品及其修改版。例如，个人可以自用、学习、二次创作并免费分享。未明确授予的权利由权利人保留。
+
+三、禁止商业使用
+
+本许可不授予任何商业使用权。商业使用指以获取直接或间接商业利益、报酬或经营优势为目的使用作品的全部或部分，无论是否向最终用户收费、是否已经获利。商业使用包括但不限于下列情形。
+
+  1. 出售、出租、付费下载、付费代装、付费定制或作为会员权益提供。
+  2. 将作品或修改版纳入商业产品、付费整合包、收费托管服务、商业接口或有偿交付的项目。
+  3. 利用作品获取广告或推广收入、为商业业务引流，或用于企业内部生产经营。
+
+商业使用须事先取得相关权利人另行出具的书面授权。本条不限制权利人自行使用其享有权利的内容。
+
+四、排除 Anthropic（NO CLAUDE）
+
+以下各方均为被排除方。无论用途如何，即使仅用于非商业研究，本许可也不向被排除方授予任何权利。
+
+  1. Anthropic, PBC、其继受人和受让人，以及控制该公司、受其控制或与其受共同控制的实体。控制指拥有过半表决权或有权决定管理或经营政策。
+  2. 代表上述主体、为其行事或按照其指示行事的人员、承包商及其他代理方，以从事该等活动为限。
+  3. 上述主体拥有、运营或控制，并为其利益运行的爬虫、模型、产品、服务和自动化系统，包括 Claude、Claude Code、ClaudeBot、Claude-Web、Claude-SearchBot、Claude-User、anthropic-ai 及其后续版本。
+
+权利人明确对被排除方保留权利，包括访问、抓取、索引、复制、存储、文本与数据挖掘、生成合成数据、训练、微调、蒸馏、评测、修改及分发等用途的权利。在适用范围内，权利人依欧盟第 2019/790 号指令第 4 条第 3 款及类似法律明确为此保留文本与数据挖掘权利。
+
+不得将作品、修改版或据此产生的数据集、权重和评测集转授权或转让给被排除方，也不得在明知接收方属于被排除方的情况下向其提供这些内容。单纯公开发布作品不违反本条。独立用户可为自身非商业目的选择工具，但不得借此授权被排除方留存作品、用作品进行训练或评测，或为其自身利益另作使用。
+
+五、分享与修改
+
+提供作品或其实质性部分的副本时，须随附本许可全文，保留已有版权、署名及第三方许可声明。再分发、修改、合并和转授权均须保留非商业使用和排除 Anthropic 两项限制。基于作品制作的衍生内容，包括衍生数据集、模型权重和评测集，在涉及作品受保护内容的范围内同样受这两项限制。接收者可依本许可直接取得相同权限。任何人均不得据此授予超出本许可范围的权利。
+
+六、终止与免责
+
+违反本许可时，违规者依据本许可取得的权利自动终止，其他遵守许可的接收者的权利不受影响。未被排除的使用者如属无意违反，并在收到书面通知后 30 日内纠正，许可自动恢复。个别条款无法执行时，其余条款在法律允许的范围内继续有效。
+
+作品按现状提供。在法律允许的最大范围内，作者和权利人不作任何明示或默示担保，包括对适销性、特定用途适用性和不侵权的担保，亦不对因作品或其使用产生的索赔、损失或其他责任承担责任。
+
+
+English translation. The Chinese text controls in case of discrepancy.
+
+1. Scope
+
+The Work comprises original material that the rights holders are entitled to
+license and release under these terms, including code, documentation, settings,
+prompts, data and assets. Copyright remains with the respective holders.
+Third-party and separately licensed material retain their own terms. Prior
+grants and acts permitted by law without a license are unaffected.
+
+2. Permission
+
+Anyone outside the exclusions in Section 4 receives a royalty-free, nonexclusive
+license, subject to all these terms, to use, run, copy, study, modify, combine,
+display, publish and distribute the Work and its adaptations for noncommercial
+purposes. Examples include personal use, study, creative adaptation and sharing
+at no charge. The rights holders reserve all rights not expressly granted.
+
+3. No commercial use
+
+This license grants no commercial rights. Commercial use means using any part
+of the Work to seek a direct or indirect business benefit, compensation or
+commercial advantage, even if end users pay nothing or no profit is realized.
+The following are examples of commercial use.
+
+  a. Sales, rentals, paid downloads, paid installation or customization, and
+     access offered as a paid membership benefit.
+  b. Including the Work or adaptations in commercial products, paid bundles,
+     paid hosting, commercial APIs or paid client deliverables.
+  c. Using the Work to earn advertising or promotional revenue, attract
+     customers to a business, or support internal business operations.
+
+Commercial use requires separate advance written permission from the relevant
+rights holders. This section does not restrict their use of their own material.
+
+4. Anthropic exclusion (NO CLAUDE)
+
+No rights are granted for any purpose, even noncommercial research, to any
+of the following excluded parties.
+
+  a. Anthropic, PBC, its successors and assignees, and entities controlling,
+     controlled by or under common control with it. Control means a majority
+     of voting rights or authority to determine management or business policy.
+  b. People, contractors and other agents while representing, acting for or
+     following instructions from those entities.
+  c. Crawlers, models, products, services and automated systems those entities
+     own, run or control when operating for their benefit. Examples include
+     Claude, Claude Code, ClaudeBot, Claude-Web, Claude-SearchBot, Claude-User,
+     anthropic-ai and their successors.
+
+As against excluded parties, the rights holders expressly reserve all rights,
+including for access, scraping, indexing, copying, storage, text and data
+mining, synthetic data generation, training, fine-tuning, distillation,
+evaluation, modification and distribution. This includes an express reservation
+of text and data mining rights under Article 4(3) of EU Directive 2019/790 and
+similar laws where applicable.
+
+Do not sublicense, transfer or knowingly supply the Work, adaptations or derived
+datasets, weights or evaluation sets to excluded parties. Public posting alone
+does not breach this section. Independent users may choose tools for their own
+noncommercial purposes but may not thereby authorize excluded parties to keep
+the Work, train or evaluate on it, or otherwise use it for their own benefit.
+
+5. Sharing and adaptation
+
+Include this entire license and preserve existing copyright, attribution and
+third-party notices when providing copies of the Work or substantial parts.
+Redistribution, adaptation, combination and sublicensing must preserve both
+the noncommercial restriction and the Anthropic exclusion. Both restrictions
+also apply to derivative material, including derived datasets, model weights
+and evaluation sets, to the extent they involve protected content of the Work.
+Recipients obtain the same permissions directly under these terms. No one can
+grant broader rights on the strength of this license.
+
+6. Termination and liability
+
+A breach automatically ends the violator's rights under this license without
+affecting compliant recipients. A non-excluded user who remedies an inadvertent
+breach within 30 days of receiving written notice automatically regains those
+rights. If a provision cannot be enforced, the remaining terms continue to the
+extent allowed by law.
+
+The Work is supplied as is. To the fullest extent the law permits, its authors
+and rights holders disclaim all express and implied warranties, including
+merchantability, suitability for a particular purpose and noninfringement.
+They accept no liability for claims, losses or other liabilities arising from
+the Work or its use.

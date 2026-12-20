@@ -5623,6 +5623,24 @@ patch('        else s[el.dataset.st] = el.value.trim();',`        else if (el.da
             if (Number(el.value) !== seed) toastr.info('种子只接受整数，已改回随机。小数引导值请填在 CFG。','生图');
             s.novelai_seed = String(seed);
         } else s[el.dataset.st] = el.value.trim();`);
+const releaseSource=file=>fs.readFileSync('src/'+file,'utf8').replace(/\r\n/g,'\n').trim();
+patch(s.match(/function importArtistsFromPresets\(\) \{[^]*?\n\}/)[0],releaseSource('preset-import.js'));
+patch('画师：加了 ${n} 个画师组 / 画师。','画师串新增 ${n.added}，补全 ${n.restored}，已有 ${n.kept}，无正面词 ${n.empty}。');
+patch('    const onCharMsg = id => {',releaseSource('reply-guard.js')+`
+    let pcHost;
+    const pcEntry=DOC.querySelector('script[type="module"][src="script.js"],script[type="module"][src="/script.js"]');
+    if(pcEntry?.src && new URL(pcEntry.src).origin===DOC.location.origin){
+        void import(pcEntry.src).then(host=>{pcHost=host;}).catch(()=>{});
+    }
+    const replyGuard=createReplyGuard(()=>SillyTavern.getContext(),()=>pcHost?.streamingProcessor);
+    cleanups.push(replyGuard.stop);
+    const onCharMsg = id => {
+        const valid=replyGuard.claim(Number(id));
+        if(!valid){onRendered(id);comic.render(Number(id));return;}`);
+patch('setTimeout(() => { comic.render(Number(id)); void comic.process(Number(id));', 'setTimeout(() => { if(!valid())return; comic.render(Number(id)); void comic.process(Number(id));');
+patch("setTimeout(() => { const o = getData().options, n = o.illustMode", "setTimeout(() => { if(!valid())return; const o = getData().options, n = o.illustMode");
+patch('setTimeout(() => { void illustAfter(Number(id))','setTimeout(() => { if(!valid())return; void illustAfter(Number(id))');
+patch("setTimeout(() => { try { if (typeof __mod_chars !== 'undefined') void __mod_chars.autoStoryLook", "setTimeout(() => { if(!valid(false))return; try { if (typeof __mod_chars !== 'undefined') void __mod_chars.autoStoryLook");
 s=buildDesk(s);
 // Follow TwinTail when present. Otherwise preserve explicit user overrides.
 patch('            showFloorButtons: true,', '            toolPluginCompat: true,\n            showFloorButtons: true,');

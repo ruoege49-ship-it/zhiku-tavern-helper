@@ -32,10 +32,10 @@ export function applyCanonRetryCompatibility(s) {
         + "const PC_CANON_LINE = 'characters 里没登记（candidates 里没有）的人物多写一个字段 canon：如果是现有动画、漫画、游戏、小说里的角色（同人），写 danbooru 上这个角色的标签，英文小写、空格代替下划线，可以带作品标签，比如 \\\"hatsune miku, vocaloid\\\"、\\\"saber (fate), fate/stay night\\\"；原创角色或者拿不准就留空。';\n"
         + "function pcCanonLike(name) { const n = String(name || '').trim(); return n.length >= 3 && /^[a-z0-9][a-z0-9 _()'.:\\-\\/!&]*$/i.test(n) && /[a-z]/i.test(n); }\n"
         + "function compileIllustrationPlan(plan, roster, story) {");
-    patch("        catch(e) { if (current()) warn('自动插图没写出来：'+e.message+'\\n重试：点这一楼的 🖼 按钮');forget();return; }",
-        "        catch(e) { if (current()) { if (manual) warn('自动插图没写出来：'+e.message); else pcIllustFail(id, '自动插图没写出来：'+e.message, warn); } forget();return; }");
-    patch("        if (!selected.length) { warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）\\n重试：点这一楼的 🖼 按钮');forget();return; }",
-        "        if (!selected.length) { if (manual) warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）'); else pcIllustFail(id, '没有可用的画面方案（AI 可能拒绝了或没按格式写）', warn); forget();return; }");
+    patch("        catch(e) { if (current()) warn('自动插图没写出来：'+e.message+'\\n重试：点这一楼的 🖼 按钮');return; }",
+        "        catch(e) { if (current()) { if (manual) warn('自动插图没写出来：'+e.message); else pcIllustFail(id, '自动插图没写出来：'+e.message, warn); } return; }");
+    patch("        if (!selected.length) { warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）\\n重试：点这一楼的 🖼 按钮');return; }",
+        "        if (!selected.length) { if (manual) warn('没有可用的画面方案（AI 可能拒绝了或没按格式写）'); else pcIllustFail(id, '没有可用的画面方案（AI 可能拒绝了或没按格式写）', warn); return; }");
 
     // ───── ② 同人角色标签 ─────
     patch("        const tags = [person.registered && !roster.some(r=>r.char===char && r.persona) ? '' : person.appearance, person.pose,",
