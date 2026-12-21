@@ -5654,7 +5654,7 @@ patch('return { AI_FNS, ideaPose, stopFetch,', 'return { AI_FNS, ideaPose, zkTwi
 const toolHelper=fs.readFileSync('tools/tool-output.js','utf8').trim();
 patch('function zkPageWindow() {',toolHelper+'\n'+fs.readFileSync('tools/tool-tavern.js','utf8').trim()+'\nfunction zkPageWindow() {');
 const hostRaw = "const out = String(await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');";
-patch(hostRaw, "const rawToolText = compat ? await zkTavernToolText(ctx, messages, maxTokens) : null;\n        const out = String(rawToolText ?? await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');");
+patch(hostRaw, "const rawToolText = compat ? await zkTavernToolText(ctx, messages, maxTokens, fn) : null;\n        const out = String(rawToolText ?? await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');");
 for (const suffix of ['user);',"[{ type: 'text', text }, { type: 'image_url', image_url: { url: imageDataUrl } }]);"]) {
     const prompt = 'const messages = await aiMessages(fn, system, ' + suffix;
     patch(prompt, prompt+'\n    const compat = zkToolCompat();');

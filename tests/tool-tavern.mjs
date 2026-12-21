@@ -23,7 +23,7 @@ const env={
     DOC:{location:{origin:'https://example.invalid'},querySelector:()=>({src:'https://example.invalid/script.js'})},
     fetch:async()=>{custom++;data.options.toolPluginCompat=false;return new Response(JSON.stringify(output))},
     loadModule:async()=>({
-        createRawPrompt:m=>m,cleanUpMessage:o=>o.getMessage,extractMessageFromData:()=> '',
+        createRawPrompt:m=>m,cleanUpMessage:o=>o.getMessage.replace(/<image>[\s\S]*?<\/image>/gi,''),extractMessageFromData:d=>d.choices[0].message.content || '',
         async sendOpenAIRequest(type,messages){
             host++;
             assert.equal(type,'quiet');
@@ -52,4 +52,12 @@ await assert.rejects(api.askLLM('task','input'),/network/);
 assert.equal(listeners.size,0);
 assert.equal(host,2);
 assert.equal(fallback,1);
+fail=false;
+const page='<image>\n@page\nstreet\n@panel P1\nrain\n</image>';
+const wrapper='<recorder_body>'+page.repeat(25)+'</recorder_body>';
+output.choices=[{finish_reason:'stop',message:{content:'<think>'+page+'</think>'+wrapper}}];
+assert.equal(await api.askLLM('task','input',{fn:'comic'}),wrapper);
+assert.equal(await api.askLLM('task','input',{fn:'ill'}),'<think></think><recorder_body></recorder_body>');
+assert.equal(host,4);
+assert.equal(listeners.size,0);
 console.log('PASS host tool-only output, request isolation and no resend on failure');

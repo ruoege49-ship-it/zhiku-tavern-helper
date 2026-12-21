@@ -1,7 +1,7 @@
 /** Read the raw quiet response before generateRaw discards tool-only turns.
  * Only reuse modules already loaded by a standard Tavern page. Never replay a sent request.
  */
-async function zkTavernToolText(ctx, messages, maxTokens) {
+async function zkTavernToolText(ctx, messages, maxTokens, fn) {
     const bus = ctx.eventSource, events = ctx.eventTypes;
     if (ctx.mainApi !== 'openai' || !bus?.emit || !bus.on || !bus.removeListener ||
         !events?.CHAT_COMPLETION_PROMPT_READY || !events.CHAT_COMPLETION_SETTINGS_READY ||
@@ -31,6 +31,11 @@ async function zkTavernToolText(ctx, messages, maxTokens) {
         const data = await chat.sendOpenAIRequest('quiet', event.chat, abort.signal);
         abort.signal.throwIfAborted();
         if (blockedResponse(data)) throw blockedError();
+        // Comic tags are structured input. Host display regexes can remove them.
+        if (fn === 'comic') {
+            const raw = zkToolText(data).replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+            if (/<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i.test(raw)) return raw;
+        }
         const text = host.extractMessageFromData(data, 'openai');
         if (!text?.trim()) return zkToolText(data);
         return host.cleanUpMessage({getMessage:text, isImpersonate:false, isContinue:false,

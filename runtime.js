@@ -4423,7 +4423,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.47（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.48（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4589,7 +4589,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.47';
+globalThis.__PC_VERSION = '0.9.48';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -7998,7 +7998,7 @@ function zkToolText(json) {
 /** Read the raw quiet response before generateRaw discards tool-only turns.
  * Only reuse modules already loaded by a standard Tavern page. Never replay a sent request.
  */
-async function zkTavernToolText(ctx, messages, maxTokens) {
+async function zkTavernToolText(ctx, messages, maxTokens, fn) {
     const bus = ctx.eventSource, events = ctx.eventTypes;
     if (ctx.mainApi !== 'openai' || !bus?.emit || !bus.on || !bus.removeListener ||
         !events?.CHAT_COMPLETION_PROMPT_READY || !events.CHAT_COMPLETION_SETTINGS_READY ||
@@ -8028,6 +8028,11 @@ async function zkTavernToolText(ctx, messages, maxTokens) {
         const data = await chat.sendOpenAIRequest('quiet', event.chat, abort.signal);
         abort.signal.throwIfAborted();
         if (blockedResponse(data)) throw blockedError();
+        // Comic tags are structured input. Host display regexes can remove them.
+        if (fn === 'comic') {
+            const raw = zkToolText(data).replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+            if (/<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i.test(raw)) return raw;
+        }
         const text = host.extractMessageFromData(data, 'openai');
         if (!text?.trim()) return zkToolText(data);
         return host.cleanUpMessage({getMessage:text, isImpersonate:false, isContinue:false,
@@ -8226,7 +8231,7 @@ async function askLLMOnce(system, user, { maxTokens = 800, fn = '' } = {}) {
         const ctx = SillyTavern.getContext();
         if (typeof ctx.generateRaw !== 'function') throw new Error('这个版本的酒馆不支持，请到设置里改用「单独填」');
         // ST 1.14.0 generateRaw accepts ordered text messages and keeps backend settings.
-        const rawToolText = compat ? await zkTavernToolText(ctx, messages, maxTokens) : null;
+        const rawToolText = compat ? await zkTavernToolText(ctx, messages, maxTokens, fn) : null;
         const out = String(rawToolText ?? await ctx.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false }) ?? '');
         if (!out.trim()) throw Object.assign(new Error('AI 回复是空的'), { emptyLength: true, diag: `通过酒馆现在连接的 API 转发，这次限长 ${maxTokens}；酒馆没把详细原因传回来，想看原因可以在智库设置「AI」里改成「单独填」再读一次` });
         return out;

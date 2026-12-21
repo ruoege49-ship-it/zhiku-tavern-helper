@@ -50,7 +50,7 @@ async function startExtension() {
     if (pending) return pending;
     pending = (async () => {
         checkHost();
-        const { createRuntime } = await import('./runtime.js?v=0.9.47');
+        const { createRuntime } = await import('./runtime.js?v=0.9.48');
         if (!enabled) return;
         const candidate = createRuntime();
         try {
