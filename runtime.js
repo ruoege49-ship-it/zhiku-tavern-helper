@@ -4403,7 +4403,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.45（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.46（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4569,7 +4569,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.45';
+globalThis.__PC_VERSION = '0.9.46';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -5667,7 +5667,7 @@ function fileToDataUrl(file) {
 
 /** 远程图片（大堂）→ dataURL */
 async function urlToDataUrl(url) {
-    const res = await fetch(url);
+    const res = await fetch(url, {signal:globalThis.AbortSignal?.timeout?.(60000)});
     if (!res.ok) throw new Error(`下载图片失败 HTTP ${res.status}`);
     return fileToDataUrl(await res.blob());
 }
@@ -5960,7 +5960,48 @@ const saveSettingsDebounced = __shim.saveSettingsDebounced;
 const extension_settings = new Proxy({}, { get: (_, k) => { const v = __shim.extension_settings[k]; return typeof v === 'function' ? v.bind(__shim.extension_settings) : v; }, set: (_, k, v) => { __shim.extension_settings[k] = v; return true; } });
 const KEY = 'piaoce_nai';
 /** 脚本版跑在 iframe 里，用酒馆页面的 fetch */
-const http = (...a) => (globalThis.__pcFetch || fetch)(...a);
+// Copyright if love. SPDX-License-Identifier: LicenseRef-NoClaude-Noncommercial-1.0
+// Cover both fetch and body reads, including hosts whose fetch wrapper ignores abort.
+function imageTransport(send, timeoutMs = 180000) {
+    const pending = new Set();
+    async function request(url, init = {}) {
+        if (typeof AbortController === 'undefined') return send(url, init);
+        const ctrl = new AbortController();
+        const until = Date.now() + timeoutMs;
+        const fail = message => Object.assign(new Error(message), {name:'AbortError'});
+        async function bounded(work) {
+            let timer, cancel;
+            const stopped = new Promise((_, reject) => {
+                cancel = (reason) => {
+                    reject(fail(reason));
+                    ctrl.abort();
+                };
+            });
+            const stop = () => cancel('生图已停止');
+            pending.add(stop);
+            init.signal?.addEventListener('abort',stop,{once:true});
+            try {
+                if(init.signal?.aborted || ctrl.signal.aborted)throw fail('生图已停止');
+                timer = setTimeout(()=>cancel('生图请求超时，已停止等待。请先检查出图记录，再决定是否重试。'), Math.max(0,until-Date.now()));
+                return await Promise.race([work(),stopped]);
+            } finally {
+                clearTimeout(timer);
+                pending.delete(stop);
+                init.signal?.removeEventListener('abort',stop);
+            }
+        }
+        const response=await bounded(()=>send(url,{...init,signal:ctrl.signal}));
+        return new Proxy(response,{get(target,prop){
+            const value=Reflect.get(target,prop,target);
+            if(typeof value!=='function')return value;
+            if(['arrayBuffer','text','blob','json'].includes(prop))return (...args)=>bounded(()=>value.apply(target,args));
+            return value.bind(target);
+        }});
+    }
+    request.stop=()=>{for(const stop of pending)stop()};
+    return request;
+}
+const http = imageTransport((...a) => (globalThis.__pcFetch || fetch)(...a));
 
 const MODELS = [
     ['nai-diffusion-4-5-full', 'NAI Diffusion 4.5 Full'],
@@ -7220,7 +7261,7 @@ async function inpaintRequest({ image, mask, prompt, negative, width, height, st
     return imageFromResponse(buf);
 }
 
-return { validSeed, toBraces, countWeightBlocks, negWeighted, withModel, anlasRefresh, anlasNow: () => pcAnlas, onAnlas: f => { pcAnlasSubs.add(f); return () => pcAnlasSubs.delete(f); }, adoptModelParams, comfyReady, chatBackend, comfyAutoConfig, comfyConnect, comfyUseWorkflow, uiToApi, comfyObjectInfo, naiToSd, uiToApi, fillWorkflow, COMFY_Q, COMFY_UC, stopQueue:()=>{siteStopped=true;__naiGate.stop();stopGpt();}, MODELS, SAMPLERS, SCHEDULES, settings, save, isReady, ucpValue, buildParameters, generate, unzipFirstImage, testConnection, importFromZhihuiji, encKey, vibeSupported, encodeVibe, parseVibeFile, charRefSupported, inpaintModel, inpaint };
+return { validSeed, toBraces, countWeightBlocks, negWeighted, withModel, anlasRefresh, anlasNow: () => pcAnlas, onAnlas: f => { pcAnlasSubs.add(f); return () => pcAnlasSubs.delete(f); }, adoptModelParams, comfyReady, chatBackend, comfyAutoConfig, comfyConnect, comfyUseWorkflow, uiToApi, comfyObjectInfo, naiToSd, uiToApi, fillWorkflow, COMFY_Q, COMFY_UC, stopQueue:()=>{siteStopped=true;http.stop();__naiGate.stop();stopGpt();}, MODELS, SAMPLERS, SCHEDULES, settings, save, isReady, ucpValue, buildParameters, generate, unzipFirstImage, testConnection, importFromZhihuiji, encKey, vibeSupported, encodeVibe, parseVibeFile, charRefSupported, inpaintModel, inpaint };
 })();
 
 // ───── engine.js ─────

@@ -5641,6 +5641,9 @@ patch('setTimeout(() => { comic.render(Number(id)); void comic.process(Number(id
 patch("setTimeout(() => { const o = getData().options, n = o.illustMode", "setTimeout(() => { if(!valid())return; const o = getData().options, n = o.illustMode");
 patch('setTimeout(() => { void illustAfter(Number(id))','setTimeout(() => { if(!valid())return; void illustAfter(Number(id))');
 patch("setTimeout(() => { try { if (typeof __mod_chars !== 'undefined') void __mod_chars.autoStoryLook", "setTimeout(() => { if(!valid(false))return; try { if (typeof __mod_chars !== 'undefined') void __mod_chars.autoStoryLook");
+patch('const http = (...a) => (globalThis.__pcFetch || fetch)(...a);',releaseSource('image-transport.js')+'\nconst http = imageTransport((...a) => (globalThis.__pcFetch || fetch)(...a));');
+patch('stopQueue:()=>{siteStopped=true;__naiGate.stop();stopGpt();}', 'stopQueue:()=>{siteStopped=true;http.stop();__naiGate.stop();stopGpt();}');
+patch('async function urlToDataUrl(url) {\n    const res = await fetch(url);', 'async function urlToDataUrl(url) {\n    const res = await fetch(url, {signal:globalThis.AbortSignal?.timeout?.(60000)});');
 s=buildDesk(s);
 // Follow TwinTail when present. Otherwise preserve explicit user overrides.
 patch('            showFloorButtons: true,', '            toolPluginCompat: true,\n            showFloorButtons: true,');

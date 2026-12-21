@@ -38,6 +38,14 @@ for(const model of ['nai-diffusion-4-full','nai-diffusion-4-5-full','nai-diffusi
  if(model==='nai-diffusion-3'){assert(!p.characterPrompts);assert.equal(p.sm,false);}else{assert.equal(p.characterPrompts[0].center.x,.5);assert.equal(p.characterPrompts[0].center.y,.1);}
  if(model.includes('5-full')&&!model.includes('4-5')){assert.equal(p.autoSmea,false);assert.equal(p.reference_image_multiple,undefined);}
 }
+for(const model of ['nai-diffusion-4-5-full','nai-diffusion-5-full']){
+ config.novelaimode=model;
+ const director=['a','b'].map((data,i)=>({key:'key'+i,data,type:'character',strength:.6}));
+ const multi=N.buildParameters({positive:'two people',chars:[{prompt:'one'},{prompt:'two'}],director});
+ assert.deepEqual(Array.from(multi.director_reference_images_cached,r=>r.data),['a','b']);
+ assert.equal(multi.director_reference_descriptions.length,2);
+ assert.equal(multi.director_reference_strength_values.length,2);
+}
 config.novelaimode='nai-diffusion-4-5-full';
 await N.generate({positive:'many people',chars});assert.equal(calls.at(-1).body.parameters.characterPrompts.length,6);calls.length=0;logs.length=0;
 const opts={positive:'2girls, library',negative:'blur',chars:chars.slice(2,4),i2i:{image:'binary-fixture',strength:0,noise:0},director:[{data:'image-fixture',key:'cache-secret',strength:.6}],src:'paragraph fixture'};
