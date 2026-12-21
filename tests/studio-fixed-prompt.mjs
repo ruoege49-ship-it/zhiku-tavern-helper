@@ -21,6 +21,29 @@ const scene=vm.runInNewContext(between('function pcV5Zh()','function ucpOptions(
 });
 async function generate(){const preview=scene.previewHtml(config);await E.generate(scene.studioParts());const request=requests.at(-1).body;assert.equal(request.input??request.prompt,preview.pos);assert.equal(E.runtime.lastSent.prompt,preview.pos);return request;}
 try {
+    const roles=vm.runInNewContext(between('const __mod_chars =','// Marker-triggered generation')+'\n__mod_chars',{
+        __mod_model:M,__mod_nai:N,__mod_store:{getData:()=>data},__mod_engine:E,__mod_translate:{},structuredClone,console});
+    const picks=['blue eyes','green eyes'].map(en=>({char:{appearance:[{en:'1boy'},{en},{en:'1.2::silver hair::'}],negative:'red hair'},tags:'standing'}));
+    const chat=()=>roles.buildChatPrompt('daylight',picks);
+    const original=chat();
+    data.options.chatRoleWeight=1.2;
+    await E.generateFull(chat());
+    const params=requests.at(-1).body.parameters;
+    assert.equal(params.characterPrompts.length,2);
+    for(const [i,c] of params.characterPrompts.entries()){
+        assert.equal(c.prompt,'boy, 1.2::'+(i?'green':'blue')+' eyes::, 1.44::silver hair::, standing');
+        assert.equal(c.prompt,params.v4_prompt.caption.char_captions[i].char_caption);
+        assert.equal(c.uc,'red hair');
+    }
+    assert.equal(chat().positive,original.positive);
+    data.options.chatNoSplit=true;
+    assert.match(chat().positive,/1.2::blue eyes::/);
+    data.options.chatNoSplit=false;
+    config.novelaimode='nai-diffusion-4-full';
+    assert.deepEqual(chat(),original);
+    config.novelaimode='nai-diffusion-4-5-full';
+    data.options.chatRoleWeight=1;
+    assert.deepEqual(chat(),original);
     let req=await generate();assert.equal(req.input,'artist:alpha, window, rain, sitting');assert.equal(req.parameters.v4_prompt.caption.base_caption,req.input);assert.equal(req.parameters.negative_prompt,'blurry');
     ui.studio.sceneOn=false;req=await generate();assert.equal(req.input,'artist:alpha, window');
     ui.studio.sceneOn=true;ui.studio.scene='坐在窗边';ui.studio.sceneSrc='坐在窗边';ui.studio.sceneEn='sitting, window';req=await generate();assert.equal(req.input,'artist:alpha, window, sitting');

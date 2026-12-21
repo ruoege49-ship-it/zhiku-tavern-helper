@@ -107,7 +107,26 @@ function refine(root,ui,d){
   label(q('small',nodes[0]),'关闭后，点标记手动生成。')
   label(q('small',nodes[1]),'立即应用到已有图片。')
   fold('markers','自定义标记',nodes.slice(2,6))
-  fold('roles','多人画面与角色词',nodes.slice(6,8))
+  const roles=fold('roles','多人画面与角色词',nodes.slice(6,8))
+  if(roles){
+   const field=box('label','pc-field'),line=box('span','pc-row-between'),value=box('b','')
+   const slider=box('input','')
+   Object.assign(slider,{type:'range',min:'0.5',max:'2',step:'0.1',value:String(__mod_chars.chatRoleScale(d.options))})
+   slider.setAttribute('aria-label','正文角色权重')
+   slider.className='pc-role-weight'
+   label(q('small',nodes[6]),'关闭时按景别精简外貌和服装词。')
+   label(q('small',nodes[7]),'多人图建议关闭，避免发色、衣服混用。')
+   const paint=()=>{slider.style.setProperty('--fill',((Number(slider.value)-0.5)/1.5*100)+'%');value.textContent=Number(slider.value).toFixed(1)+' ×';slider.setAttribute('aria-valuetext',value.textContent)}
+   slider.oninput=paint
+   slider.onchange=()=>{
+    d.options.chatRoleWeight=Number(slider.value)
+    __mod_store.commit({immediate:true,silent:true})
+   }
+   paint()
+   line.append('正文角色权重',value)
+   field.append(line,slider,box('small','pc-dim','NAI 4.5 角色档案词，1.0 × 保持原值'))
+   roles.querySelector('summary').after(field)
+  }
   fold('terms','聊天专用正负面词',nodes.slice(8,11))
   body.prepend(...nodes.slice(11))
   label(q('[data-storylookauto]',body)?.parentElement.querySelector('small'),'每 '+(d.options.storyLookEvery||5)+' 楼调用一次 AI，记录发型、服装等变化。')

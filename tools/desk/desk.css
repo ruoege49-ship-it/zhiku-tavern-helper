@@ -616,3 +616,7 @@ html.pc-night.pc-nt-claude .editor11 .terms15 svg:first-child{color:var(--pc-gol
  #pc-root .studio44 .work44 .field44 #pc-pos{height:200px!important}
  #pc-root .studio44 .pc-result>img{max-height:62dvh}
 }
+
+#pc-root .pc-field input.pc-role-weight[type=range]{appearance:none!important;width:100%!important;height:36px!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:linear-gradient(to right,currentColor var(--fill),color-mix(in srgb,currentColor 30%,transparent) var(--fill)) center/100% 4px no-repeat!important;cursor:pointer}
+#pc-root .pc-field input.pc-role-weight[type=range]::-webkit-slider-thumb{appearance:none!important;width:18px!important;height:18px!important;border-radius:50%!important;background:currentColor!important;border:none!important}
+#pc-root .pc-field input.pc-role-weight[type=range]:focus-visible{outline:2px solid currentColor!important;outline-offset:2px}

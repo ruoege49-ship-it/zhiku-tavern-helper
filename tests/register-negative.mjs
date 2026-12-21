@@ -16,7 +16,7 @@ const ctx={M, TextEncoder, getData:()=>target, commit(){},render(){}, toastr:{in
  saveBlob:files=>{pack=JSON.parse(new TextDecoder().decode(files.find(f=>f.name.endsWith('.json')).data))},
  E:{saveImageTo:async ref=>{const item=M.resolveTicket(target,ref).item;item.images.push({id:'img'});return 'img'},
  composeStudio:({pos,neg})=>({positive:pos,negative:neg})}};
-const api=vm.runInNewContext(cut('async function batchExport(d)', 'function batchBanWarn(')+cut('function buildChatPrompt(', 'function namesOf(')+';({batchExport,importPacks,buildChatPrompt})',ctx);
+const api=vm.runInNewContext(cut('async function batchExport(d)', 'function batchBanWarn(')+cut('function chatRoleScale(', 'function namesOf(')+';({batchExport,importPacks,buildChatPrompt})',ctx);
 await api.batchExport(data);
 assert.deepEqual(pack.items.map(i=>i.neg),['blur','watermark']);
 const file={text:async()=>JSON.stringify(pack)};

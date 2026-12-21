@@ -5669,6 +5669,23 @@ patch("const content = String(ch.message?.content ?? ch.text ?? '');",
 patch("    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';",
     "    if (compat) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
 patch('      ${apiChips()}', "      ${apiChips()}\n      ${T.zkTwinTailMode() === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。') : ''}");
+patch('const fixedTags = (c, o) => frameTrim(fixedTagsAll(c, o), frame).text;', `const scale = chatRoleScale(d.options);
+    const fixedTags = (c, o) => {
+        const tags = frameTrim(fixedTagsAll(c, o), frame).text;
+        if (scale === 1 || !tags) return tags;
+        const cfg = N.settings();
+        if (!/^nai-diffusion-4-5/.test(cfg.novelaimode) || ['tavern','gpt'].includes(cfg.naiMode) || (N.chatBackend?.() || 'nai') !== 'nai') return tags;
+        return M.tokenize(tags).map(t => {
+            const w = M.fmtWeight(t.weight * (GENDER_WORD.test(t.text) ? 1 : scale));
+            return w === '1' ? t.text : w + '::' + t.text + (/[0-9.]$/.test(t.text) ? ' ' : '') + '::';
+        }).join(', ');
+    };`);
+patch('function buildChatPrompt(scene, picks,', `function chatRoleScale(options) {
+    const n = Number(options.chatRoleWeight);
+    return Number.isFinite(n) && n >= 0.5 && n <= 2 ? Math.round(n * 10) / 10 : 1;
+}
+function buildChatPrompt(scene, picks,`);
+patch('fixedTags, canSplit, buildChatPrompt,','fixedTags, canSplit, chatRoleScale, buildChatPrompt,');
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;
