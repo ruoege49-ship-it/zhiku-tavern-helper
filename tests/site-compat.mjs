@@ -105,3 +105,15 @@ assert(!source.includes('__zkLastResp'));
 assert(!A.records.at(-1)[2].返回.includes('先试过'),'the next request has no previous fallback details');
 assert(!J.records.at(-1)[2].返回.includes('包里'),'JSON response has no preceding ZIP metadata');
 console.log('PASS: endpoint status/cancel/official boundaries, complete PNG chunks, malformed preview recovery, JPEG/WebP/base64 ZIP and request-local response details');
+
+for(const [base,path,expected] of [
+ ['/api/ai/','/ai/generate-image','/api/ai/generate-image'],
+ ['/ai?foo=1','/ai/generate-image','/ai/generate-image?foo=1'],
+ ['/ai/generate-image','/ai/encode-vibe','/ai/encode-vibe'],
+ ['/ai/generate-image?x=1','/ai/generate-image','/ai/generate-image?x=1'],
+ ['/ai/generate-image-stream','/ai/generate-image','/ai/generate-image-stream'],
+]){
+ const host='https://relay.test';
+ const candidates=vm.runInNewContext(fs.readFileSync(new URL('../src/site-post.js',import.meta.url),'utf8')+'\nsiteCandidates',{settings:()=>({naiMode:'site',naiSite:host+base})});
+ assert.equal(candidates(path).list[0],host+expected);
+}

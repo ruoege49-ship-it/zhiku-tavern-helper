@@ -44,7 +44,14 @@
                 if (stopped) return;
                 slog(`画第 ${i + 1}/${sd.pages.length} 页…`); sdraw();
                 try { Object.assign(sd.pages[i], await drawInner(sd.pages[i].inner), { err: '' }); }
-                catch (e) { sd.pages[i].err = e?.message || String(e); }
+                catch (e) {
+                    sd.pages[i].err = e?.message || String(e);
+                    if (parseComicPage(sd.pages[i].inner).ok) {
+                        commit();
+                        slog(`第 ${i + 1} 页生成失败` + (i + 1 < sd.pages.length ? '，后续页已暂停' : ''));
+                        return;
+                    }
+                }
                 commit(); sdraw();
             }
             slog(`画好了 ${sd.pages.filter(p => p.url).length}/${sd.pages.length} 页`);

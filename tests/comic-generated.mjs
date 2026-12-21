@@ -50,3 +50,23 @@ for (const backend of ['nai','comfy']) {
  await h.ctrl.generateOne(0,block);assert.equal(route.backend,backend);assert.equal(request.width,768);assert.equal(request.height,1344);assert.equal(h.msg.extra.zhikuComic[block.key].versions.at(-1).textMode,backend==='comfy'?'overlay':'draw');h.ctrl.stop();
 }
 console.log('PASS: generated comic backend and follow-size requests');
+
+// Six pages from a single reply: no automatic fan-out after a bad relay response.
+{
+ let calls=0;
+ const h=harness({generatePage:async()=>{if(++calls===1)throw Object.assign(Error('Not Found'),{status:404});return {image:'data:image/png;base64,AA==',sent:{}}}});
+ h.msg.mes=Array.from({length:6},(_,i)=>body.replace('rainy street','street '+i)).join('\n');
+ const pages=comicBlocks(h.msg.mes);
+ assert.equal(pages.length,6);
+ await Promise.all([h.ctrl.process(0),h.ctrl.process(0)]);
+ assert.equal(calls,1);
+ await h.ctrl.process(0);
+ assert.equal(calls,1);
+ await h.ctrl.generateOne(0,pages[0]);
+ assert.equal(calls,2);
+ assert.equal(h.saves,1);
+ await h.ctrl.process(0,{manual:true});
+ assert.equal(calls,7);
+ assert.equal(h.saves,6);
+ h.ctrl.stop();
+}

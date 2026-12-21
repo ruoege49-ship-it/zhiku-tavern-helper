@@ -5,7 +5,13 @@ function siteCandidates(path) {
     if(s.naiMode!=='site')return {list:['https://image.novelai.net'+path],raw:''};
     const raw=s.naiSite.trim().replace(/\/+$/,'');
     if(!raw)throw new Error('选了第三方站点，但没填地址');
-    const list=raw.endsWith(path)||raw.includes(path.replace(/^\/+/,''))?[raw]:[raw+path,raw];
+    const split=raw.search(/[?#]/),suffix=split<0?'':raw.slice(split);
+    const base=(split<0?raw:raw.slice(0,split)).replace(/\/+$/,'');
+    // Accept a relay root, an /ai prefix or the full generation endpoint.
+    const route=base.replace(/^[a-z]+:\/\/[^/]+/i,'');
+    const endpoint=base.replace(/\/ai\/(generate-image|encode-vibe)$/,'');
+    const next=endpoint===base&&/\/ai$/.test(route)&&path.startsWith('/ai/')?endpoint+path.slice(3):endpoint+path;
+    const list=endpoint!==base?[next+suffix]:route.includes(path)?[raw]:[...new Set([next+suffix,raw])];
     const hit=__siteOk.get(raw+'|'+path);
     return {list:hit&&list.includes(hit)?[hit,...list.filter(u=>u!==hit)]:list,raw};
 }

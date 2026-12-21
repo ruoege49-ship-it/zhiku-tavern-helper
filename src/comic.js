@@ -476,8 +476,11 @@ export function createComicController(deps) {
             if (removed) discard(removed.url);
             Promise.resolve(recordImage?.({ dataUrl: r.image, url: saved.url, raw: inner ?? block.inner, sent: r.sent, from: 'comic' })).catch(e => console.warn('[智库] 漫画历史保存失败', e));
         } catch (e) {
+            if (!snap.current()) return;
             errors.set(job, e?.message || String(e));
             console.warn('[智库] 漫画页没出来', e);
+            // Page syntax is local. A failed request or save must not spend the remaining pages.
+            if (running.get(job) === 'run') return 'pause';
         } finally {
             running.delete(job);
             render(id);
@@ -493,9 +496,19 @@ export function createComicController(deps) {
         if (!blocks.length) return;
         render(id);
         const snap = pageSnapshot(id, blocks[0]);
-        for (const b of blocks) {
-            if (!snap?.current()) break;
-            if (!rec(msg, b.key)?.versions?.length && !running.has(`${id}:${b.key}`)) await generateOne(id, b);
+        if (!snap || blocks.some(b => running.has(`${id}:${b.key}`))) return;
+        for (const [i,b] of blocks.entries()) {
+            if (!snap.current()) break;
+            if (rec(msg,b.key)?.versions?.length) continue;
+            if (!manual && errors.has(`${id}:${b.key}`)) continue;
+            if (await generateOne(id,b) !== 'pause' || !snap.current()) continue;
+            for (const rest of blocks.slice(i+1)) {
+                const key = `${id}:${rest.key}`;
+                if (!rec(msg,rest.key)?.versions?.length && !running.has(key) && !errors.has(key))
+                    errors.set(key, null); // Paused before any request.
+            }
+            render(id);
+            break;
         }
     }
 
@@ -512,7 +525,7 @@ export function createComicController(deps) {
         }
         const st = running.get(job);
         const err = errors.get(job);
-        const text = st === 'run' ? '生成中…' : st === 'wait' ? '排队中' : err ? '没出来' : enabled() ? (opts().comicAuto === false ? '还没生成' : '等待生成') : '漫画模式没开';
+        const text = st === 'run' ? '生成中…' : st === 'wait' ? '排队中' : err === null ? '已暂停' : err ? '生成失败' : enabled() ? (opts().comicAuto === false ? '还没生成' : '等待生成') : '漫画模式没开';
         return `<div class="pc-comic-wait" data-ckey="${b.key}" data-page="${b.page}"><div>第 ${b.page} / ${b.total} 页 · ${text}${err ? `<small>${esc(err)}</small>` : ''}${!st ? `<br><button data-cgen>${err ? '重试' : '生成这一页'}</button> <button data-cwork>编辑本页</button>` : ''}</div></div>`;
     }
     function render(id) {
