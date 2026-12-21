@@ -36,6 +36,12 @@ try {
         assert.equal(c.uc,'red hair');
     }
     assert.equal(chat().positive,original.positive);
+    data.options.chatRoleWeight=1.25;
+    await E.generateFull(chat());
+    const precise=requests.at(-1).body.parameters;
+    assert.match(precise.characterPrompts[0].prompt,/1.25::blue eyes::, 1.5::silver hair::/);
+    assert.equal(precise.v4_prompt.caption.char_captions[0].char_caption,precise.characterPrompts[0].prompt);
+    data.options.chatRoleWeight=1.2;
     data.options.chatNoSplit=true;
     assert.match(chat().positive,/1.2::blue eyes::/);
     data.options.chatNoSplit=false;

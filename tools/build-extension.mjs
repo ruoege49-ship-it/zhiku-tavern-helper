@@ -5682,7 +5682,7 @@ patch('const fixedTags = (c, o) => frameTrim(fixedTagsAll(c, o), frame).text;', 
     };`);
 patch('function buildChatPrompt(scene, picks,', `function chatRoleScale(options) {
     const n = Number(options.chatRoleWeight);
-    return Number.isFinite(n) && n >= 0.5 && n <= 2 ? Math.round(n * 10) / 10 : 1;
+    return Number.isFinite(n) && n >= 0.5 && n <= 2 ? Math.round(n * 100) / 100 : 1;
 }
 function buildChatPrompt(scene, picks,`);
 patch('fixedTags, canSplit, buildChatPrompt,','fixedTags, canSplit, chatRoleScale, buildChatPrompt,');

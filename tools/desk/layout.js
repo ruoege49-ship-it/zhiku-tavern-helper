@@ -107,25 +107,69 @@ function refine(root,ui,d){
   label(q('small',nodes[0]),'关闭后，点标记手动生成。')
   label(q('small',nodes[1]),'立即应用到已有图片。')
   fold('markers','自定义标记',nodes.slice(2,6))
-  const roles=fold('roles','多人画面与角色词',nodes.slice(6,8))
+  const roles=fold('roles','角色提示词',nodes.slice(6,8))
   if(roles){
-   const field=box('label','pc-field'),line=box('span','pc-row-between'),value=box('b','')
-   const slider=box('input','')
-   Object.assign(slider,{type:'range',min:'0.5',max:'2',step:'0.1',value:String(__mod_chars.chatRoleScale(d.options))})
-   slider.setAttribute('aria-label','正文角色权重')
-   slider.className='pc-role-weight'
-   label(q('small',nodes[6]),'关闭时按景别精简外貌和服装词。')
-   label(q('small',nodes[7]),'多人图建议关闭，避免发色、衣服混用。')
-   const paint=()=>{slider.style.setProperty('--fill',((Number(slider.value)-0.5)/1.5*100)+'%');value.textContent=Number(slider.value).toFixed(1)+' ×';slider.setAttribute('aria-valuetext',value.textContent)}
-   slider.oninput=paint
-   slider.onchange=()=>{
-    d.options.chatRoleWeight=Number(slider.value)
-    __mod_store.commit({immediate:true,silent:true})
+   roles.classList.add('pc-roles')
+   const row=box('div','pc-role-row'),step=box('div','pc-role-step')
+   const input=box('input',''),unit=box('label','','×')
+   Object.assign(input,{type:'text',inputMode:'decimal',enterKeyHint:'done',autocomplete:'off'})
+   input.setAttribute('aria-label','正文角色权重')
+   input.title='0.5 至 2.0，最多两位小数'
+   unit.prepend(input)
+   const saved=()=>__mod_chars.chatRoleScale(d.options)
+   const paint=()=>{
+    const n=saved()
+    input.value=n.toFixed(2).replace(/0$/,'')
+    minus.disabled=n<=0.5
+    plus.disabled=n>=2
+   }
+   function save(n){
+    if(n!==saved()){
+     d.options.chatRoleWeight=n
+     __mod_store.commit({immediate:true,silent:true})
+    }
+    paint()
+   }
+   function button(delta,name){
+    const btn=box('button','',delta<0?'−':'+')
+    btn.type='button'
+    btn.setAttribute('aria-label',name)
+    btn.onclick=()=>save(Math.min(2,Math.max(0.5,Math.round(saved()*100+delta)/100)))
+    return btn
+   }
+   const minus=button(-10,'减小角色权重'),plus=button(10,'增大角色权重')
+   input.onfocus=()=>input.select()
+   input.onblur=()=>{
+    const text=input.value.normalize('NFKC').trim().replace(/[,，]/,'.').replace(/\s*×$/,'')
+    if(!/^(?:\d+\.?\d{0,2}|\.\d{1,2})$/.test(text)||Number(text)<0.5||Number(text)>2){
+     paint()
+     toastr.warning('请输入 0.5 至 2.0，最多两位小数。已恢复原值。')
+     return
+    }
+    save(Number(text))
+   }
+   input.onkeydown=e=>{
+    if(e.isComposing||!['Enter','Escape'].includes(e.key))return
+    e.preventDefault()
+    e.stopPropagation()
+    if(e.key==='Escape')paint()
+    input.blur()
    }
    paint()
-   line.append('正文角色权重',value)
-   field.append(line,slider,box('small','pc-dim','NAI 4.5 角色档案词，1.0 × 保持原值'))
-   roles.querySelector('summary').after(field)
+   step.append(minus,unit,plus)
+   row.append('外貌权重',step)
+   roles.querySelector('summary').after(row)
+   function choice(key,title,off,on){
+    const check=q('[data-opt="'+key+'"]',roles),item=check.closest('label')
+    const value=box('span','pc-role-value')
+    const sync=()=>{value.textContent=check.checked?on:off}
+    check.addEventListener('change',sync)
+    sync()
+    item.className='pc-role-row'
+    item.replaceChildren(check,title,value)
+   }
+   choice('frameKeep','外貌范围','跟随景别','完整外貌')
+   choice('chatNoSplit','多人提示词','分开','合并')
   }
   fold('terms','聊天专用正负面词',nodes.slice(8,11))
   body.prepend(...nodes.slice(11))

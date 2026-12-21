@@ -617,6 +617,15 @@ html.pc-night.pc-nt-claude .editor11 .terms15 svg:first-child{color:var(--pc-gol
  #pc-root .studio44 .pc-result>img{max-height:62dvh}
 }
 
-#pc-root .pc-field input.pc-role-weight[type=range]{appearance:none!important;width:100%!important;height:36px!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:linear-gradient(to right,currentColor var(--fill),color-mix(in srgb,currentColor 30%,transparent) var(--fill)) center/100% 4px no-repeat!important;cursor:pointer}
-#pc-root .pc-field input.pc-role-weight[type=range]::-webkit-slider-thumb{appearance:none!important;width:18px!important;height:18px!important;border-radius:50%!important;background:currentColor!important;border:none!important}
-#pc-root .pc-field input.pc-role-weight[type=range]:focus-visible{outline:2px solid currentColor!important;outline-offset:2px}
+#pc-root .pc-roles .pc-role-row{display:flex;position:relative;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;min-height:48px;margin:0;color:var(--pc-ink);font-size:15px}
+#pc-root .pc-roles label.pc-role-row{cursor:pointer}
+#pc-root .pc-role-row input[type=checkbox]{position:absolute;opacity:0;width:1px;height:1px}
+#pc-root .pc-role-value{color:var(--zk-muted);display:flex;align-items:center;gap:10px}
+#pc-root .pc-role-value:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-right:4px}
+#pc-root .pc-role-row:focus-within .pc-role-value{outline:1px solid currentColor;outline-offset:4px}
+#pc-root .pc-role-step,#pc-root .pc-role-step label{display:flex;align-items:center;justify-content:center;gap:0;margin:0;cursor:text;font:500 16px Arial;color:var(--pc-ink)}
+#pc-root .pc-role-step label{width:72px}
+#pc-root .pc-role-step button{display:grid;place-items:center;width:40px;height:40px;border:0!important;border-radius:50%!important;background:color-mix(in srgb,var(--pc-ink) 11%,transparent)!important;color:var(--pc-ink)!important;font:20px Arial;padding:0;cursor:pointer}
+#pc-root .pc-role-step button:disabled{opacity:.4;cursor:default}
+#pc-root .pc-role-step input[type=text]{width:4ch!important;min-width:0!important;height:40px!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;margin:0!important;font:inherit!important;text-align:center!important;color:inherit!important}
+#pc-root .pc-role-step input[type=text]:focus{outline:0!important;box-shadow:inset 0 -1px currentColor!important}
