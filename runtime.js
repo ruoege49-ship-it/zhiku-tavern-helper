@@ -4486,7 +4486,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.52（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.53（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4652,7 +4652,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.52';
+globalThis.__PC_VERSION = '0.9.53';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -9898,6 +9898,80 @@ function createMarkerController({context,getData,generate,upload,notify,document
     let queue=Promise.resolve(), stopped=false, replanner=null;
     const pending=new WeakMap(), failed=new WeakMap();
     const imageBindings=new WeakSet(), overlays=new Set(), holds=new Set(), inflight=new Set(), keepOpen=new Set();
+    const slotSelector='.pc-marker-slot,.custom-pc-marker-slot';
+    // Match only complete tokens from the current swipe. DOM text can span Markdown nodes.
+    function restoreSlots(root,tokens) {
+        if(!root?.ownerDocument || !tokens.length || root.querySelectorAll(slotSelector).length>=tokens.length)return;
+        const owner=root.ownerDocument, parts=[], compact=s=>s.replace(/[\s\u200b\ufeff]/g,'');
+        let text='';
+        function walk(node){
+            if(node.nodeType===3){
+                const value=compact(node.data);
+                if(value)parts.push({node,start:text.length,end:text.length+value.length});
+                text+=value;
+            }else if(node.nodeType===1){
+                if(node.matches(slotSelector+',code,pre,script,style,textarea,button,iframe,img,video,svg,[contenteditable=true],.mes_reasoning,think,details:not([open])')){text+='\0';return;}
+                for(const child of node.childNodes)walk(child);
+            }
+        }
+        walk(root);
+        const ranges=[];
+        let cursor=0;
+        function point(pos){
+            const part=parts.find(p=>p.end>pos);
+            let n=part.start;
+            for(let k=0;k<part.node.length;k++)if(compact(part.node.data[k]) && n++===pos)return [part.node,k];
+        }
+        for(const token of tokens){
+            const raw=compact(token.raw);
+            if(!raw || raw.includes('\0'))continue;
+            const at=text.indexOf(raw,cursor);
+            if(at<0)continue;
+            cursor=at+raw.length;
+            const [a,x]=point(at),[b,y]=point(cursor-1);
+            const range=owner.createRange();
+            range.setStart(a,x);range.setEnd(b,y+1);
+            ranges.push(range);
+        }
+        for(const range of ranges.reverse()){
+            const slot=owner.createElement('div');
+            slot.className='pc-marker-slot';
+            range.deleteContents();
+            range.insertNode(slot);
+        }
+    }
+    // Late display changes should never enqueue a new generation.
+    let displayObserver,displayTimer;
+    const dirty=new Set();
+    function watchDisplay(){
+        const chat=doc?.getElementById?.('chat'), Observer=doc?.defaultView?.MutationObserver;
+        if(!chat||!Observer||displayObserver)return;
+        displayObserver=new Observer(changes=>{
+            for(const change of changes){
+                const el=change.target.nodeType===1?change.target:change.target.parentElement;
+                if(!el||el.closest(slotSelector+',.pc-image-actions'))continue;
+                const id=el.closest('.mes_text')?.closest('.mes[mesid]')?.getAttribute('mesid');
+                if(id!=null)dirty.add(Number(id));
+                for(const node of change.addedNodes){
+                    if(node.nodeType!==1)continue;
+                    if(node.matches('.mes[mesid]'))dirty.add(Number(node.getAttribute('mesid')));
+                    if(node.matches('.mes_text')&&node.closest('.mes[mesid]'))dirty.add(Number(node.closest('.mes').getAttribute('mesid')));
+                }
+            }
+            if(!dirty.size||displayTimer)return;
+            displayTimer=setTimeout(()=>{
+                displayTimer=null;
+                const ids=[...dirty];dirty.clear();
+                if(stopped)return;
+                const cfg=settings(),chat=context().chat;
+                for(const id of ids){
+                    const msg=chat?.[id];
+                    if(msg&&!(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)&&String(msg.mes||'').includes(cfg.start))decorate(id);
+                }
+            },120);
+        });
+        displayObserver.observe(chat,{subtree:true,childList:true,characterData:true});
+    }
     function settings() {
         const opts=getData().options;
         const old=context().extensionSettings['st-chatu8'] || {};
@@ -9966,6 +10040,7 @@ function createMarkerController({context,getData,generate,upload,notify,document
             folded.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();open=true;sync();});
             menu.append(redo,edit,fold,drop);
             wrapper.replaceWith(frame);frame.after(folded,menu);
+            slot._pcSetOpen=value=>{open=value;sync();};
             slot._pcSync=()=>{const busy=!!button.disabled;status.hidden=!busy;status.textContent=button.textContent;redo.disabled=busy;edit.disabled=busy;drop.disabled=busy;};
             slot._pcMissing=()=>{const line=make('div','pc-c-row');line.append(make('span','pc-c-title','这张图只存在当初生图的那台设备上。在那台设备的智库设置 → 数据 点「全部打包」，到这里点「导入备份」就能看到'),more);frame.replaceWith(line);more.style.position='static';};
             sync();
@@ -9977,6 +10052,7 @@ function createMarkerController({context,getData,generate,upload,notify,document
             slot.append(row,menu);
             slot._pcSync=()=>{edit.disabled=drop.disabled=!!button.disabled;};
         }
+        if(!record?.url)delete slot._pcSetOpen;
         slot._pcSync();
     }
     /** 修改提示词：上面自己改，下面告诉 AI 怎么改（留空就让 AI 换一个画面） */
@@ -10041,6 +10117,15 @@ function createMarkerController({context,getData,generate,upload,notify,document
         if(!msg)return;
         decorateImages(id,msg);
         const tokens=parseImageMarkers(msg.mes,cfg.start,cfg.end);
+        if(tokens.length&&!(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)){
+            const root=doc.querySelector?.(`.mes[mesid="${Number(id)}"] .mes_text`);
+            if(root){
+                restoreSlots(root,tokens);
+                for(const frame of root.querySelectorAll('iframe')){
+                    try{restoreSlots(frame.contentDocument?.body,tokens);}catch{}
+                }
+            }
+        }
         const slots=[...doc.querySelectorAll(`.mes[mesid="${Number(id)}"] .mes_text :is(.pc-marker-slot,.custom-pc-marker-slot,iframe)`)].flatMap(el=>{
             if(el.tagName!=='IFRAME')return [el];
             let fd=null;try{fd=el.contentDocument;}catch{}
@@ -10257,11 +10342,21 @@ function createMarkerController({context,getData,generate,upload,notify,document
             img.after(bar);
         }
     }
-    function decorateAll() { if(doc)for(const el of doc.querySelectorAll('.mes[mesid]'))decorate(Number(el.getAttribute('mesid'))); }
+    function decorateAll() { if(stopped)return;watchDisplay();if(doc)for(const el of doc.querySelectorAll('.mes[mesid]'))decorate(Number(el.getAttribute('mesid'))); }
     function applyImageDefault() {
         if(!doc || stopped)return;
         const open=settings().imageExpanded;
-        for(const el of doc.querySelectorAll('.mes_text .pc-marker-slot .pc-result-collapse'))el.open=open;
+        const apply=root=>{
+            for(const el of root.querySelectorAll(slotSelector)){
+                el._pcSetOpen?.(open);
+                const legacy=el.querySelector('.pc-result-collapse');
+                if(legacy)legacy.open=open;
+            }
+        };
+        apply(doc);
+        for(const frame of doc.querySelectorAll('.mes_text iframe')){
+            try{if(frame.contentDocument)apply(frame.contentDocument);}catch{}
+        }
     }
     function refresh() {
         if(!doc || stopped)return;
@@ -10318,7 +10413,7 @@ function createMarkerController({context,getData,generate,upload,notify,document
         });
         decorate(id);return (await Promise.all(jobs)).reduce((a,b)=>a+b,0);
     }
-    return {settings,syncRegex,process,decorate,decorateAll,refresh,applyImageDefault,setReplanner(fn){replanner=typeof fn==='function'?fn:null;try{decorateAll?.();}catch{}},stop(){stopped=true;for(const timer of holds)clearTimeout(timer);holds.clear();for(const el of overlays)el.remove();overlays.clear();if(doc)doc.querySelectorAll('.pc-image-actions').forEach(el=>el.remove());},idle(){return queue;}};
+    return {settings,syncRegex,process,decorate,decorateAll,refresh,applyImageDefault,setReplanner(fn){replanner=typeof fn==='function'?fn:null;try{decorateAll?.();}catch{}},stop(){stopped=true;displayObserver?.disconnect();clearTimeout(displayTimer);dirty.clear();for(const timer of holds)clearTimeout(timer);holds.clear();for(const el of overlays)el.remove();overlays.clear();if(doc)doc.querySelectorAll('.pc-image-actions').forEach(el=>el.remove());},idle(){return queue;}};
 }
 
 /** 本地图片库：存在用户自己的浏览器（IndexedDB）里，不占酒馆服务器。地址写成 idb:xxx */

@@ -81,6 +81,7 @@ export function applySlotCCompatibility(s) {
             folded.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();open=true;sync();});
             menu.append(redo,edit,fold,drop);
             wrapper.replaceWith(frame);frame.after(folded,menu);
+            slot._pcSetOpen=value=>{open=value;sync();};
             slot._pcSync=()=>{const busy=!!button.disabled;status.hidden=!busy;status.textContent=button.textContent;redo.disabled=busy;edit.disabled=busy;drop.disabled=busy;};
             slot._pcMissing=()=>{const line=make('div','pc-c-row');line.append(make('span','pc-c-title','这张图存在别的设备 / 浏览器里，这里看不到'),more);frame.replaceWith(line);more.style.position='static';};
             sync();
@@ -92,6 +93,7 @@ export function applySlotCCompatibility(s) {
             slot.append(row,menu);
             slot._pcSync=()=>{edit.disabled=drop.disabled=!!button.disabled;};
         }
+        if(!record?.url)delete slot._pcSetOpen;
         slot._pcSync();
     }
     /** 修改提示词：上面自己改，下面告诉 AI 怎么改（留空就让 AI 换一个画面） */

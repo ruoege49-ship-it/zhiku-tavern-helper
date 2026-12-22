@@ -37,6 +37,80 @@ export function createMarkerController({context,getData,generate,upload,notify,d
     let queue=Promise.resolve(), stopped=false;
     const pending=new WeakMap(), failed=new WeakMap();
     const imageBindings=new WeakSet(), overlays=new Set(), holds=new Set(), inflight=new Set(), keepOpen=new Set();
+    const slotSelector='.pc-marker-slot,.custom-pc-marker-slot';
+    // Match only complete tokens from the current swipe. DOM text can span Markdown nodes.
+    function restoreSlots(root,tokens) {
+        if(!root?.ownerDocument || !tokens.length || root.querySelectorAll(slotSelector).length>=tokens.length)return;
+        const owner=root.ownerDocument, parts=[], compact=s=>s.replace(/[\s\u200b\ufeff]/g,'');
+        let text='';
+        function walk(node){
+            if(node.nodeType===3){
+                const value=compact(node.data);
+                if(value)parts.push({node,start:text.length,end:text.length+value.length});
+                text+=value;
+            }else if(node.nodeType===1){
+                if(node.matches(slotSelector+',code,pre,script,style,textarea,button,iframe,img,video,svg,[contenteditable=true],.mes_reasoning,think,details:not([open])')){text+='\0';return;}
+                for(const child of node.childNodes)walk(child);
+            }
+        }
+        walk(root);
+        const ranges=[];
+        let cursor=0;
+        function point(pos){
+            const part=parts.find(p=>p.end>pos);
+            let n=part.start;
+            for(let k=0;k<part.node.length;k++)if(compact(part.node.data[k]) && n++===pos)return [part.node,k];
+        }
+        for(const token of tokens){
+            const raw=compact(token.raw);
+            if(!raw || raw.includes('\0'))continue;
+            const at=text.indexOf(raw,cursor);
+            if(at<0)continue;
+            cursor=at+raw.length;
+            const [a,x]=point(at),[b,y]=point(cursor-1);
+            const range=owner.createRange();
+            range.setStart(a,x);range.setEnd(b,y+1);
+            ranges.push(range);
+        }
+        for(const range of ranges.reverse()){
+            const slot=owner.createElement('div');
+            slot.className='pc-marker-slot';
+            range.deleteContents();
+            range.insertNode(slot);
+        }
+    }
+    // Late display changes should never enqueue a new generation.
+    let displayObserver,displayTimer;
+    const dirty=new Set();
+    function watchDisplay(){
+        const chat=doc?.getElementById?.('chat'), Observer=doc?.defaultView?.MutationObserver;
+        if(!chat||!Observer||displayObserver)return;
+        displayObserver=new Observer(changes=>{
+            for(const change of changes){
+                const el=change.target.nodeType===1?change.target:change.target.parentElement;
+                if(!el||el.closest(slotSelector+',.pc-image-actions'))continue;
+                const id=el.closest('.mes_text')?.closest('.mes[mesid]')?.getAttribute('mesid');
+                if(id!=null)dirty.add(Number(id));
+                for(const node of change.addedNodes){
+                    if(node.nodeType!==1)continue;
+                    if(node.matches('.mes[mesid]'))dirty.add(Number(node.getAttribute('mesid')));
+                    if(node.matches('.mes_text')&&node.closest('.mes[mesid]'))dirty.add(Number(node.closest('.mes').getAttribute('mesid')));
+                }
+            }
+            if(!dirty.size||displayTimer)return;
+            displayTimer=setTimeout(()=>{
+                displayTimer=null;
+                const ids=[...dirty];dirty.clear();
+                if(stopped)return;
+                const cfg=settings(),chat=context().chat;
+                for(const id of ids){
+                    const msg=chat?.[id];
+                    if(msg&&!msg.is_system&&String(msg.mes||'').includes(cfg.start))decorate(id);
+                }
+            },120);
+        });
+        displayObserver.observe(chat,{subtree:true,childList:true,characterData:true});
+    }
     function settings() {
         const opts=getData().options;
         const old=context().extensionSettings['st-chatu8'] || {};
@@ -69,6 +143,15 @@ export function createMarkerController({context,getData,generate,upload,notify,d
         if(!msg)return;
         decorateImages(id,msg);
         const tokens=parseImageMarkers(msg.mes,cfg.start,cfg.end);
+        if(tokens.length&&!msg.is_system){
+            const root=doc.querySelector?.(`.mes[mesid="${Number(id)}"] .mes_text`);
+            if(root){
+                restoreSlots(root,tokens);
+                for(const frame of root.querySelectorAll('iframe')){
+                    try{restoreSlots(frame.contentDocument?.body,tokens);}catch{}
+                }
+            }
+        }
         const slots=doc.querySelectorAll(`.mes[mesid="${Number(id)}"] .mes_text :is(.pc-marker-slot,.custom-pc-marker-slot)`);
         slots.forEach((slot,index)=>{
             slot.classList.add('pc-marker-slot');
@@ -220,11 +303,21 @@ export function createMarkerController({context,getData,generate,upload,notify,d
             img.after(bar);
         }
     }
-    function decorateAll() { if(doc)for(const el of doc.querySelectorAll('.mes[mesid]'))decorate(Number(el.getAttribute('mesid'))); }
+    function decorateAll() { if(stopped)return;watchDisplay();if(doc)for(const el of doc.querySelectorAll('.mes[mesid]'))decorate(Number(el.getAttribute('mesid'))); }
     function applyImageDefault() {
         if(!doc || stopped)return;
         const open=settings().imageExpanded;
-        for(const el of doc.querySelectorAll('.mes_text .pc-marker-slot .pc-result-collapse'))el.open=open;
+        const apply=root=>{
+            for(const el of root.querySelectorAll(slotSelector)){
+                el._pcSetOpen?.(open);
+                const legacy=el.querySelector('.pc-result-collapse');
+                if(legacy)legacy.open=open;
+            }
+        };
+        apply(doc);
+        for(const frame of doc.querySelectorAll('.mes_text iframe')){
+            try{if(frame.contentDocument)apply(frame.contentDocument);}catch{}
+        }
     }
     function refresh() {
         if(!doc || stopped)return;
@@ -279,5 +372,5 @@ export function createMarkerController({context,getData,generate,upload,notify,d
         });
         decorate(id);return (await Promise.all(jobs)).reduce((a,b)=>a+b,0);
     }
-    return {settings,syncRegex,process,decorate,decorateAll,refresh,applyImageDefault,stop(){stopped=true;for(const timer of holds)clearTimeout(timer);holds.clear();for(const el of overlays)el.remove();overlays.clear();if(doc)doc.querySelectorAll('.pc-image-actions').forEach(el=>el.remove());},idle(){return queue;}};
+    return {settings,syncRegex,process,decorate,decorateAll,refresh,applyImageDefault,stop(){stopped=true;displayObserver?.disconnect();clearTimeout(displayTimer);dirty.clear();for(const timer of holds)clearTimeout(timer);holds.clear();for(const el of overlays)el.remove();overlays.clear();if(doc)doc.querySelectorAll('.pc-image-actions').forEach(el=>el.remove());},idle(){return queue;}};
 }
