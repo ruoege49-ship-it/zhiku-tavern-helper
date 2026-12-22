@@ -27,3 +27,16 @@ swiped=0;listeners.touchstart(ev([t(200,400)]));listeners.touchmove(ev([t(320,40
 // 入口
 for(const s of ['<button data-cview>放大看</button>','viewPages(t.id, t.block.key)','data-b="zoom">放大</button>','zoomBook()','return pcGallery(DOC, all0.map','pcGallery(doc,all.map(u=>({src:u})),k);return;'])assert(runtime.includes(s),s);
 console.log('PASS: zoom math, pinch, swipe, drag-close, zoomed pan, gallery entry points.');
+
+// A book has a single cover, then pairs. The last unpaired page stays single.
+const zoomSource=runtime.slice(runtime.indexOf('const zoomBook ='),runtime.indexOf('const key = ev =>',runtime.indexOf('const zoomBook =')));
+for(const [mode,count,firsts] of [['book',4,[0,1,3]],['book',5,[0,1,3]],['scroll',4,[0,1,2,3]],['flow',4,[0,1,2,3]]]){
+    const env={mode,pages:Array.from({length:count},()=>({})),turned:1,at:1,doc:{},book:{isConnected:true},build(){},pcGallery(doc,views,index,opt){
+        assert.equal(index,1);
+        assert.deepEqual(Array.from(views,x=>x.first),firsts);
+        assert.equal(views.filter(x=>x.spread).length,mode==='book'?Math.floor((count-1)/2):0);
+        opt.onClose(views.length-1);
+    }};
+    vm.runInNewContext(zoomSource+';zoomBook()',env);
+    assert.equal(env.at,firsts.at(-1));
+}

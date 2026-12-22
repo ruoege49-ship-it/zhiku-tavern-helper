@@ -5669,6 +5669,40 @@ patch("const content = String(ch.message?.content ?? ch.text ?? '');",
 patch("    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';",
     "    if (compat) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
 patch('      ${apiChips()}', "      ${apiChips()}\n      ${T.zkTwinTailMode() === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。') : ''}");
+patch('function pickJson(raw) {', "function pickJson(raw, expected = '') {");
+patch("    if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));", String.raw`    if (expected === 'images') {
+        if (Array.isArray(payload?.images)) return payload;
+        // Ignore unrelated template braces. Parse complete arrays first, even with surrounding prose.
+        const starts = [...t.matchAll(/"images"\s*:\s*\[/g)].slice(-32).reverse();
+        let partial = null, incomplete = false;
+        for (const m of starts) {
+            const start = m.index + m[0].length - 1;
+            let quoted = false, escaped = false, depth = 1, end = -1, last = -1;
+            for (let i = start + 1; i < t.length; i++) {
+                const c = t[i];
+                if (quoted) {
+                    if (escaped) escaped = false;
+                    else if (c === '\\') escaped = true;
+                    else if (c === '"') quoted = false;
+                } else if (c === '"') quoted = true;
+                else if (c === '[' || c === '{') depth++;
+                else if (c === ']' || c === '}') {
+                    if (--depth === 0) { end = i; break; }
+                    if (depth === 1 && c === '}') last = i;
+                }
+            }
+            if (end >= 0) {
+                try { return { images: JSON.parse(t.slice(start, end + 1)) }; } catch { continue; }
+            }
+            incomplete = true;
+            if (!partial && last > start) {
+                try { partial = { images: JSON.parse(t.slice(start, last + 1) + ']') }; } catch {}
+            }
+        }
+        if (partial) return partial;
+        throw new Error(incomplete ? '画面方案没有写完，可能达到输出上限。请减少插图数量或调高回复长度。' : '未找到有效的 images 数组，请检查插图指令或预设的输出格式。');
+    }
+    if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));`);
 patch('const fixedTags = (c, o) => frameTrim(fixedTagsAll(c, o), frame).text;', `const scale = chatRoleScale(d.options);
     const fixedTags = (c, o) => {
         const tags = frameTrim(fixedTagsAll(c, o), frame).text;

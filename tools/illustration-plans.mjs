@@ -14,7 +14,7 @@ export function applyIllustrationPlans(s) {
     patch('const hit=__mod_chars.markerPrompt(prompt);', 'const hit=__mod_chars.markerPrompt(prompt,where);');
     section("    const ILLUST_KEY = 'zhiku_illust';", '    const onCharMsg = id =>', `    const illustrationPlanner = createIllustrationPlanner({
         getContext: () => SillyTavern.getContext(), getData, settings: () => __mod_marker.settings(), roster: () => C.currentCast(),
-        askLLM: (...args) => __mod_translate.askLLM(...args), pickJson: text => __mod_translate.pickJson(text),
+        askLLM: (...args) => __mod_translate.askLLM(...args), pickJson: text => __mod_translate.pickJson(text, 'images'),
         warn: message => toastr.warning(message, '智库 · 自动插图', {timeOut:6000}),
         onRequest: request => { illustrationLastRequest = request; },
         afterSave: async (id, selection = {}) => { addMesButtons(); return __mod_marker.process(id, selection.manual ? {manual:true,tokenIndices:selection.tokenIndices} : {}); },

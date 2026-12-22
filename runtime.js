@@ -875,8 +875,9 @@ function pcGallery(doc, items, start = 0, { onClose, actions = [] } = {}) {
         stage.replaceChildren(box);
         dl.removeAttribute('href'); dl.download = 'zhiku_' + Date.now() + '.png';
         const mine = box;
-        Promise.resolve(typeof it.src === 'function' ? it.src() : it.src).then(u => { if (u && !done && box === mine) { img.src = u; dl.href = u; } }, () => {});
-        num.textContent = (items.length > 1 ? `${i + 1} / ${items.length}` : '') + (it.label ? (items.length > 1 ? ' · ' : '') + it.label : '');
+        if (it.spread) { dl.textContent = '合成中…'; dl.download = it.filename; } else dl.textContent = '下载';
+        Promise.resolve(typeof it.src === 'function' ? it.src() : it.src).then(u => { if (u && !done && box === mine) { img.src = u; dl.href = u; dl.textContent = '下载'; } }, () => { if (it.spread && !done && box === mine) { dl.textContent = '合成失败'; img.alt = '请检查两页原图是否可读取'; } });
+        num.textContent = it.bookPage ? it.label : (items.length > 1 ? `${i + 1} / ${items.length}` : '') + (it.label ? (items.length > 1 ? ' · ' : '') + it.label : '');
         zoom?.reset();
     };
     const go = n => { if (items.length < 2) return false; i = (i + n + items.length) % items.length; show(); return true; };
@@ -3481,8 +3482,70 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
         });
         const zoomBook = () => {
             if (!pages.length || typeof pcGallery !== 'function') return;
-            const idx = mode === 'book' ? Math.min(pages.length - 1, turned ? turned * 2 - 1 : 0) : at;
-            pcGallery(doc, pages.map(p => ({ src: () => url(p), caps: p.caps || '', label: `第 ${p.id} 楼 · ${p.page}/${p.total} 页` })), idx, { onClose: n => { if (!book.isConnected) return; at = n; build(); } });
+            const paired = mode === 'book';
+            const views = [];
+            for (let n = 0; n < pages.length;) {
+                const first = n, p = pages[n++];
+                if (!paired || !first || n === pages.length) {
+                    views.push({ first, bookPage: paired, src: () => url(p), caps: p.caps || '', label: paired ? '第 ' + (first+1) + ' / ' + pages.length + ' 页' : '第 ' + p.id + ' 楼 ' + p.page + '/' + p.total + ' 页' });
+                    continue;
+                }
+                const right = pages[n++];
+                views.push({ first, bookPage: true, spread: true, label: '第 ' + (first+1) + '–' + n + ' / ' + pages.length + ' 页',
+                    filename: 'zhiku_' + (first+1) + '-' + n + '.png', src: () => joinSpread([p,right]) });
+            }
+            async function joinSpread(pair) {
+                const imgs = await Promise.all(pair.map(async page => {
+                    const src = await url(page);
+                    if (!src) throw Error('缺少原图');
+                    const img = doc.createElement('img');
+                    img.crossOrigin = 'anonymous';
+                    img.src = src;
+                    await img.decode();
+                    return img;
+                }));
+                const ratio = imgs.map(im => im.naturalWidth / im.naturalHeight);
+                const aspect = ratio[0]+ratio[1];
+                const h = Math.floor(Math.min(Math.max(...imgs.map(im=>im.naturalHeight)),8192/aspect,8192,Math.sqrt(16000000/aspect)));
+                const widths = ratio.map(r=>Math.round(h*r));
+                const canvas = doc.createElement('canvas');
+                canvas.width = widths[0]+widths[1]; canvas.height = h;
+                const g = canvas.getContext('2d');
+                imgs.forEach((im,i)=>{
+                    const page = pair[i], w = widths[i];
+                    g.save();
+                    if (i) g.translate(widths[0],0);
+                    g.beginPath(); g.rect(0,0,w,h); g.clip();
+                    if (page.mono) g.filter = 'grayscale(1) contrast(1.06)';
+                    g.drawImage(im,0,0,w,h);
+                    g.filter = 'none';
+                    const caps = page.captionSource;
+                    if (page.caps && caps?.ok) {
+                        const px = w * ({xs:.019,s:.024,m:.03,l:.036}[opts().comicCapSize] || .024);
+                        const lines = arr => (arr||[]).map(capLine).filter(Boolean).flatMap(t=>t.split(/\n+/)).map(comicLineKind).filter(Boolean);
+                        const header = lines(caps.pageTexts).map(x=>x.text).join(' ');
+                        if (header) canvasBubble(g,{kind:'narr',text:header},px,px,w*.75,h*.2,px,false);
+                        caps.panelTexts.forEach((panel,j)=>{
+                            const count = caps.panelTexts.length;
+                            const b = caps.boxes?.[j] || {x:0,y:j/count,w:1,h:1/count};
+                            const rows = lines(panel);
+                            rows.forEach((line,k)=>{
+                                const x = line.kind==='narr' ? .05 : k%2 ? .3 : .7;
+                                const y = .08 + .78*k/rows.length;
+                                canvasBubble(g,line,w*(b.x+x*b.w),h*(b.y+y*b.h),w*b.w*.48,h*b.h*.65,px,capOpts().vertical);
+                            });
+                        });
+                    }
+                    g.restore();
+                });
+                const data = canvas.toDataURL('image/png');
+                canvas.width = canvas.height = 0;
+                if (data === 'data:,') throw Error('拼图太大');
+                return data;
+            }
+            pcGallery(doc, views, paired ? Math.min(turned,views.length-1) : at, {
+                onClose: n => { if (!book.isConnected) return; at = views[n].first; build(); }
+            });
         };
         const key = ev => { if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') go(1); else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') go(-1); else if (ev.key === 'Escape') close(); };
         doc.addEventListener('keydown', key);
@@ -4423,7 +4486,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.50（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.51（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4589,7 +4652,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.50';
+globalThis.__PC_VERSION = '0.9.51';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -8288,13 +8351,45 @@ function blockedResponse(j) {
         || (Array.isArray(j?.choices) && j.choices.some(c => c?.finish_reason === 'content_filter'));
 }
 const blockedError = () => new Error('模型拦截了这次内容（PROHIBITED_CONTENT）：请检查模型的内容限制。');
-function pickJson(raw) {
+function pickJson(raw, expected = '') {
     const t = String(raw || '').replace(/<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1>/gi, '').replace(/^[\s\S]*<\/(?:think|thinking|reasoning)>/i, '').replace(/```(?:json)?/g, '');
     const a = t.indexOf('{'), b = t.lastIndexOf('}');
     let payload; try { payload = JSON.parse(t); } catch {}
     if (blockedResponse(payload)) throw blockedError();
     if (a < 0 && BLOCKED.test(t)) throw blockedError();
     if (!t.trim()) throw new Error('AI 回复是空的。带思考的模型可能把长度都用在思考上了：换不带思考的模型，或者在模型设置里关掉思考（推理）再试');
+    if (expected === 'images') {
+        if (Array.isArray(payload?.images)) return payload;
+        // Ignore unrelated template braces. Parse complete arrays first, even with surrounding prose.
+        const starts = [...t.matchAll(/"images"\s*:\s*\[/g)].slice(-32).reverse();
+        let partial = null, incomplete = false;
+        for (const m of starts) {
+            const start = m.index + m[0].length - 1;
+            let quoted = false, escaped = false, depth = 1, end = -1, last = -1;
+            for (let i = start + 1; i < t.length; i++) {
+                const c = t[i];
+                if (quoted) {
+                    if (escaped) escaped = false;
+                    else if (c === '\\') escaped = true;
+                    else if (c === '"') quoted = false;
+                } else if (c === '"') quoted = true;
+                else if (c === '[' || c === '{') depth++;
+                else if (c === ']' || c === '}') {
+                    if (--depth === 0) { end = i; break; }
+                    if (depth === 1 && c === '}') last = i;
+                }
+            }
+            if (end >= 0) {
+                try { return { images: JSON.parse(t.slice(start, end + 1)) }; } catch { continue; }
+            }
+            incomplete = true;
+            if (!partial && last > start) {
+                try { partial = { images: JSON.parse(t.slice(start, last + 1) + ']') }; } catch {}
+            }
+        }
+        if (partial) return partial;
+        throw new Error(incomplete ? '画面方案没有写完，可能达到输出上限。请减少插图数量或调高回复长度。' : '未找到有效的 images 数组，请检查插图指令或预设的输出格式。');
+    }
     if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));
     try { if (b > a) return JSON.parse(t.slice(a, b + 1)); } catch { /* 下面试着修 */ }
     const fixed = repairJson(t.slice(a));
@@ -19253,7 +19348,7 @@ async function start() {
     // 正文自动插图
     const illustrationPlanner = createIllustrationPlanner({
         getContext: () => SillyTavern.getContext(), getData, settings: () => __mod_marker.settings(), roster: () => C.currentCast(),
-        askLLM: (s, u, o) => __mod_translate.askLLM(s, u, { ...o, fn: 'ill' }), pickJson: text => __mod_translate.pickJson(text),
+        askLLM: (s, u, o) => __mod_translate.askLLM(s, u, { ...o, fn: 'ill' }), pickJson: text => __mod_translate.pickJson(text, 'images'),
         warn: message => toastr.warning(message, '智库 · 自动插图', {timeOut:6000}),
         onRequest: request => { illustrationLastRequest = request; },
         afterSave: async (id, selection = {}) => { addMesButtons(); return __mod_marker.process(id, selection.manual ? {manual:true,tokenIndices:selection.tokenIndices} : {}); },

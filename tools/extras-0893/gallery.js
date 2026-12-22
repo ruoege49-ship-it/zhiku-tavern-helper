@@ -132,8 +132,9 @@ function pcGallery(doc, items, start = 0, { onClose } = {}) {
         stage.replaceChildren(box);
         dl.removeAttribute('href'); dl.download = 'zhiku_' + Date.now() + '.png';
         const mine = box;
-        Promise.resolve(typeof it.src === 'function' ? it.src() : it.src).then(u => { if (u && !done && box === mine) { img.src = u; dl.href = u; } }, () => {});
-        num.textContent = (items.length > 1 ? `${i + 1} / ${items.length}` : '') + (it.label ? (items.length > 1 ? ' · ' : '') + it.label : '');
+        if (it.spread) { dl.textContent = '合成中…'; dl.download = it.filename; } else dl.textContent = '下载';
+        Promise.resolve(typeof it.src === 'function' ? it.src() : it.src).then(u => { if (u && !done && box === mine) { img.src = u; dl.href = u; dl.textContent = '下载'; } }, () => { if (it.spread && !done && box === mine) { dl.textContent = '合成失败'; img.alt = '请检查两页原图是否可读取'; } });
+        num.textContent = it.bookPage ? it.label : (items.length > 1 ? `${i + 1} / ${items.length}` : '') + (it.label ? (items.length > 1 ? ' · ' : '') + it.label : '');
         zoom?.reset();
     };
     const go = n => { if (items.length < 2) return false; i = (i + n + items.length) % items.length; show(); return true; };

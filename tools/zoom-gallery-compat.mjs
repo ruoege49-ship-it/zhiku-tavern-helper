@@ -18,9 +18,7 @@ export function applyZoomGalleryCompatibility(s) {
     patch("            if (b === 'x') close(); else if (b === 'toc') toc();", "            if (b === 'zoom') { zoomBook(); return; }\n            if (b === 'x') close(); else if (b === 'toc') toc();");
     patch("        const key = ev => { if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') go(1);", `        const zoomBook = () => {
             if (!pages.length || typeof pcGallery !== 'function') return;
-            const idx = mode === 'book' ? Math.min(pages.length - 1, turned ? turned * 2 - 1 : 0) : at;
-            pcGallery(doc, pages.map(p => ({ src: () => url(p), caps: p.caps || '', label: \`第 \${p.id} 楼 · \${p.page}/\${p.total} 页\` })), idx, { onClose: n => { if (!book.isConnected) return; at = n; build(); } });
-        };
+${read('spread.js')}        };
         const key = ev => { if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') go(1);`);
     // 正文图片预览：点图 / 「放大看」
     patch('box.append(img,download,edit,remove);', `const zoomBtn=doc.createElement('button');zoomBtn.type='button';zoomBtn.textContent='放大看';
