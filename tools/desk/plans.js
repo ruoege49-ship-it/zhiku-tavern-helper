@@ -26,8 +26,9 @@ function currentCalls(o){
 function simpleSetup(page,d,save){
  const nav=page.querySelector('.categories'),panel=document.createElement('section')
  panel.className='quick10';nav.after(panel)
- const o=d.options
+ let o=d.options
  function paint(){
+  o=d.options
   const active=activePlan(o),name=active<0?'自定义':simplePlans[active][0]
   panel.innerHTML='<button class="quick-head" aria-expanded="'+simpleState.open+'">'+svg9('wand')+'<b>一键配置</b><span>'+name+'</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button><div class="quick-body" '+(simpleState.open?'':'hidden')+'><div class="quick-intro">每条新回复的预计额外调用，不含聊天本身和重试。</div><div class="quick-note">启用后关闭其他自动出图和外貌记录，可撤销。</div><div class="plans"></div></div>'
   const head=panel.querySelector('.quick-head')
@@ -64,8 +65,9 @@ function simpleSetup(page,d,save){
  if(story)story.textContent='开启时先调用 1 次文本 AI，之后每 '+(o.storyLookEvery||5)+' 楼再调用 1 次，更新角色外貌。'
  const mode=page.querySelector('[data-sfold=chat] [data-act=illmode]')?.parentElement
  if(mode){
-  const refresh=()=>mode.nextElementSibling.textContent=currentCalls({...o,storyLookAuto:false,comicOn:false})
+  const refresh=()=>mode.nextElementSibling.textContent=currentCalls({...d.options,storyLookAuto:false,comicOn:false})
   refresh()
+  page.addEventListener('zk-local-settings',()=>{refresh();paint()})
   page.addEventListener('change',()=>queueMicrotask(()=>{if(page.isConnected){refresh();paint()}}))
  }
 }

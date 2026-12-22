@@ -90,12 +90,17 @@ function refine(root,ui,d){
   })
   show(layoutState.tab)
   page.append(...all(':scope>div:empty'))
-  rows.forEach(el=>el.addEventListener('toggle',()=>{
-   if(el.open&&el.isConnected){
-    for(const other of rows)if(other!==el&&!other.hidden)other.open=false
-    requestAnimationFrame(()=>{const box=root.querySelector('.pc-body');if(el.getBoundingClientRect().top<box.getBoundingClientRect().top+64||el.getBoundingClientRect().top>box.getBoundingClientRect().bottom-180)el.scrollIntoView({block:'start'})})
+  rows.forEach(el=>{
+   let wasOpen=el.open
+   el.addEventListener('toggle',()=>{
+   if(!el.isConnected||el.open===wasOpen)return
+   wasOpen=el.open
+   if(el.open&&!el.hidden){
+    for(const other of rows)if(other!==el&&!other.hidden){other.open=false;ui.setOpen[other.dataset.sfold]=false}
+    requestAnimationFrame(()=>{if(!el.isConnected||!el.open||el.hidden)return;const box=root.querySelector('.pc-body');if(el.getBoundingClientRect().top<box.getBoundingClientRect().top+64||el.getBoundingClientRect().top>box.getBoundingClientRect().bottom-180)el.scrollIntoView({block:'start'})})
    }
-  }))
+   })
+  })
   const chat=find('chat'),body=q('.pc-fold-in',chat),nodes=[...body.children]
   const modes=q('.pc-seg',body),mode=q('.on',modes)?.dataset.mode
   label(q('summary i',chat),{off:'手动选段',inline:'跟正文一起写',after:'写完再请求'}[mode])

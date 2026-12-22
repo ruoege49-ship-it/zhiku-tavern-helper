@@ -5669,6 +5669,22 @@ patch("const content = String(ch.message?.content ?? ch.text ?? '');",
 patch("    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';",
     "    if (compat) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
 patch('      ${apiChips()}', "      ${apiChips()}\n      ${T.zkTwinTailMode() === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。') : ''}");
+// Keep store subscribers active without replacing the control that emitted the change.
+patch('async function onChangeEv(ev) {', `let localSettingsCommit = false;
+function commitControl(el) {
+    const chat = el.closest?.('[data-sfold="chat"]');
+    if (!chat) return commit();
+    ui.setOpen.chat = chat.open;
+    localSettingsCommit = true;
+    try { commit(); } finally { localSettingsCommit = false; }
+    chat.closest('.pc-page')?.dispatchEvent(new Event('zk-local-settings'));
+}
+async function onChangeEv(ev) {`);
+patch("onChange(() => { if (root?.classList.contains('open')) render(); });", "onChange(() => { if (!localSettingsCommit && root?.classList.contains('open')) render(); });");
+patch('d.options.illustMax = illustrationCount(el.value); commit();', 'd.options.illustMax = illustrationCount(el.value); commitControl(el);');
+patch('__mod_marker.applyImageDefault(); commit(); return;', '__mod_marker.applyImageDefault(); commitControl(el); return;');
+patch('d.options.storyLookAuto = el.checked; commit();', 'd.options.storyLookAuto = el.checked; commitControl(el);');
+patch("case 'illmode': { getData().options.illustMode = el.dataset.mode; commit(); render(); break; }", "case 'illmode': { ui.setOpen.chat = true; getData().options.illustMode = el.dataset.mode; commit(); break; }");
 patch('function pickJson(raw) {', "function pickJson(raw, expected = '') {");
 patch("    if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));", String.raw`    if (expected === 'images') {
         if (Array.isArray(payload?.images)) return payload;

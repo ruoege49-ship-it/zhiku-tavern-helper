@@ -4486,7 +4486,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.51（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.52（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4652,7 +4652,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.51';
+globalThis.__PC_VERSION = '0.9.52';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -10628,12 +10628,17 @@ function refine(root,ui,d){
   })
   show(layoutState.tab)
   page.append(...all(':scope>div:empty'))
-  rows.forEach(el=>el.addEventListener('toggle',()=>{
-   if(el.open&&el.isConnected){
-    for(const other of rows)if(other!==el&&!other.hidden)other.open=false
-    requestAnimationFrame(()=>{const box=root.querySelector('.pc-body');if(el.getBoundingClientRect().top<box.getBoundingClientRect().top+64||el.getBoundingClientRect().top>box.getBoundingClientRect().bottom-180)el.scrollIntoView({block:'start'})})
+  rows.forEach(el=>{
+   let wasOpen=el.open
+   el.addEventListener('toggle',()=>{
+   if(!el.isConnected||el.open===wasOpen)return
+   wasOpen=el.open
+   if(el.open&&!el.hidden){
+    for(const other of rows)if(other!==el&&!other.hidden){other.open=false;ui.setOpen[other.dataset.sfold]=false}
+    requestAnimationFrame(()=>{if(!el.isConnected||!el.open||el.hidden)return;const box=root.querySelector('.pc-body');if(el.getBoundingClientRect().top<box.getBoundingClientRect().top+64||el.getBoundingClientRect().top>box.getBoundingClientRect().bottom-180)el.scrollIntoView({block:'start'})})
    }
-  }))
+   })
+  })
   const chat=find('chat'),body=q('.pc-fold-in',chat),nodes=[...body.children]
   const modes=q('.pc-seg',body),mode=q('.on',modes)?.dataset.mode
   label(q('summary i',chat),{off:'手动选段',inline:'跟正文一起写',after:'写完再请求'}[mode])
@@ -11120,8 +11125,9 @@ function currentCalls(o){
 function simpleSetup(page,d,save){
  const nav=page.querySelector('.categories'),panel=document.createElement('section')
  panel.className='quick10';nav.after(panel)
- const o=d.options
+ let o=d.options
  function paint(){
+  o=d.options
   const active=activePlan(o),name=active<0?'自定义':simplePlans[active][0]
   panel.innerHTML='<button class="quick-head" aria-expanded="'+simpleState.open+'">'+svg9('wand')+'<b>一键配置</b><span>'+name+'</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button><div class="quick-body" '+(simpleState.open?'':'hidden')+'><div class="quick-intro">每条新回复的预计额外调用，不含聊天本身和重试。</div><div class="quick-note">启用后关闭其他自动出图和外貌记录，可撤销。</div><div class="plans"></div></div>'
   const head=panel.querySelector('.quick-head')
@@ -11158,8 +11164,9 @@ function simpleSetup(page,d,save){
  if(story)story.textContent='开启时先调用 1 次文本 AI，之后每 '+(o.storyLookEvery||5)+' 楼再调用 1 次，更新角色外貌。'
  const mode=page.querySelector('[data-sfold=chat] [data-act=illmode]')?.parentElement
  if(mode){
-  const refresh=()=>mode.nextElementSibling.textContent=currentCalls({...o,storyLookAuto:false,comicOn:false})
+  const refresh=()=>mode.nextElementSibling.textContent=currentCalls({...d.options,storyLookAuto:false,comicOn:false})
   refresh()
+  page.addEventListener('zk-local-settings',()=>{refresh();paint()})
   page.addEventListener('change',()=>queueMicrotask(()=>{if(page.isConnected){refresh();paint()}}))
  }
 }
@@ -11667,7 +11674,7 @@ function openWindow(view) {
             const f = ev.target.closest?.('[data-fold]'); if (f) ui.studio.open[f.dataset.fold] = f.open;
             const g = ev.target.closest?.('[data-sfold]'); if (g) ui.setOpen[g.dataset.sfold] = g.open;
         }, true);
-        onChange(() => { if (root?.classList.contains('open')) render(); });
+        onChange(() => { if (!localSettingsCommit && root?.classList.contains('open')) render(); });
     }
     if (view) ui.view = view;
     DOC.dispatchEvent(new P.Event('zhiku:before-open'));
@@ -15372,7 +15379,7 @@ async function onClick(ev, outside = false) {
             case 'naimode': { const n = N.settings(); n.naiMode = el.dataset.mode; N.save(); ui.naiTest = null; render(); break; }
             case 'illprompt-save': case 'illprompt-default': case 'illprompt-preview': case 'illprompt-last':
                 await illustrationEditor(act); break;
-            case 'illmode': { getData().options.illustMode = el.dataset.mode; commit(); render(); break; }
+            case 'illmode': { ui.setOpen.chat = true; getData().options.illustMode = el.dataset.mode; commit(); break; }
             case 'navedit': pcNavEdit = !pcNavEdit; render(); break;
             case 'navhide': case 'navshow': {
                 const o = getData().options, k = el.dataset.k, h = pcNavHidden(getData());
@@ -16637,6 +16644,15 @@ async function importWardrobeImages(files) {
         commit(); toastr[b.fail || b.skipped ? 'warning' : 'success'](msg, '衣柜', { timeOut: 4000 });
     } finally { if (ui.wardBatch === b) ui.wardBatch = null; if (!stopped) render(); }
 }
+let localSettingsCommit = false;
+function commitControl(el) {
+    const chat = el.closest?.('[data-sfold="chat"]');
+    if (!chat) return commit();
+    ui.setOpen.chat = chat.open;
+    localSettingsCommit = true;
+    try { commit(); } finally { localSettingsCommit = false; }
+    chat.closest('.pc-page')?.dispatchEvent(new Event('zk-local-settings'));
+}
 async function onChangeEv(ev) {
     const el = ev.target;
     const d = getData();
@@ -16672,7 +16688,7 @@ async function onChangeEv(ev) {
     if (el.dataset.sceneOn !== undefined) { ui.studio.sceneOn = el.checked; saveStudio(); render(); return; }
     if (el.dataset.bindCheck === 'studio.sceneExpand') { ui.studio.sceneExpand = el.checked; saveStudio(); }
     if (el.dataset.storylookauto !== undefined) {
-        d.options.storyLookAuto = el.checked; commit();
+        d.options.storyLookAuto = el.checked; commitControl(el);
         if (el.checked) {
             toastr.info('开了：先按最近的剧情记一次，之后 AI 每回 ' + Math.max(1, Number(d.options.storyLookEvery) || 5) + ' 楼自动记', '角色现在的样子', { timeOut: 3500 });
             C.updateStoryLook().then(n => { toastr.success(`记好了（${n} 个角色）`, '角色现在的样子', { timeOut: 2500 }); render(); }).catch(e => toastr.warning(String(e?.message || e), '角色现在的样子', { timeOut: 6000 }));
@@ -16888,7 +16904,7 @@ async function onChangeEv(ev) {
     }
     if (el.dataset.bindCheck) { setPath(ui, el.dataset.bindCheck, el.checked); if (ui.view === 'batch') render(); return; }
     if (el.dataset.bind === 'batch.text') { render(); return; }
-    if (el.dataset.opt) { d.options[el.dataset.opt] = el.checked; if (el.dataset.opt === 'imageExpanded') __mod_marker.applyImageDefault(); commit(); return; }
+    if (el.dataset.opt) { d.options[el.dataset.opt] = el.checked; if (el.dataset.opt === 'imageExpanded') __mod_marker.applyImageDefault(); commitControl(el); return; }
     if (el.matches('[data-illworld],[data-illchars],[data-illpersona]')) {
         const flag=!el.hasAttribute('data-illchars'), key=el.hasAttribute('data-illpersona')?'illustPersona':flag?'illustWorld':'illustSceneChars', old=d.options[key];
         d.options[key]=flag?el.checked:Number(el.value);
@@ -16896,7 +16912,7 @@ async function onChangeEv(ev) {
         catch(e) { d.options[key]=old; if(flag)el.checked=!!old;else el.value=String(sceneLimit(d.options)); toastr.error('插图设置保存失败'); }
         return;
     }
-    if (el.hasAttribute('data-illmax')) { try { d.options.illustMax = illustrationCount(el.value); commit(); } catch(e) { el.value = String(d.options.illustMax ?? 1); toastr.warning(e.message, '智库'); } return; }
+    if (el.hasAttribute('data-illmax')) { try { d.options.illustMax = illustrationCount(el.value); commitControl(el); } catch(e) { el.value = String(d.options.illustMax ?? 1); toastr.warning(e.message, '智库'); } return; }
     if (el.dataset.optstr) { d.options[el.dataset.optstr] = el.value.trim(); if (el.dataset.optstr === 'batchModel') { commit({ silent: true }); render(); return; } if (['imageStartTag','imageEndTag'].includes(el.dataset.optstr)) __mod_marker.syncRegex(); commit({ silent: true }); return; }
     if (el.dataset.api) {
         const p = T.apiProfiles().find(x => x.id === T.activeApiId());
