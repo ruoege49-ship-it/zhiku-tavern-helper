@@ -34,6 +34,25 @@ for(const name of ['玩家','user','<user>','{{user}}','阿青']){
  const shot=compile({...plan,rating:'sfw',characters:[{name,registered:false}]},C.currentCast(),story);
  assert.match(C.markerPrompt(marker(shot)).chars[0].prompt,/silver hair/);
 }
+for(const count of [2,6]){
+ const characters=Array.from({length:count},(_,i)=>({name:'guest'+i,pose:'standing',gender:'boy'}));
+ characters.push({role:'user',pose:'reading',gender:'girl'});
+ const shot=compile({...plan,rating:'sfw',characters},C.currentCast(),story);
+ const request=C.markerPrompt(marker(shot));
+ assert.equal(request.chars.length,count+1);
+ assert.equal(request.chars.slice(0,6).filter(c=>c.prompt.includes('silver hair')).length,1);
+}
+data.options.illustPlayer=false;
+assert(C.currentCast().find(r=>r.group==='user').on);
+assert(!C.currentCast(true).find(r=>r.group==='user').on);
+for(const name of ['玩家','user','<user>','{{user}}','阿青']){
+ const old=C.markerPrompt('Scene Composition: market, 2girls; Character 1 Prompt: $'+name+'-sfw-upperbody$, reading; Character 2 Prompt: $林川-sfw-upperbody$, standing');
+ assert.equal(old.chars.length,1);assert.doesNotMatch(old.positive,/2girls|silver hair/);
+}
+assert.equal(compile(plan,C.currentCast(true),story).picks.length,1);
+data.options.illustMode='inline';await p.sync();assert.match(ctx.injection,/玩家禁止入镜/);assert.doesNotMatch(ctx.injection,/silver hair/);
+data.options.illustPlayer=true;
+assert.equal(compile({...plan,characters:[{name:'林川'}]},C.currentCast(true),story).picks.length,1);
 C.setCastOn('user:p',false);
 assert.equal(compile(plan,C.currentCast(),story).picks.length,1);
 data.options.illustMode='inline';await p.sync();assert.match(ctx.injection,/宋制衣冠/);
@@ -41,3 +60,18 @@ data.options.illustWorld=false;await p.sync();assert(!ctx.injection.includes('�
 data.options.illustWorld=true;let resume;ctx.loadWorldInfo=()=>new Promise(r=>resume=r);
 const pending=p.sync();ctx.chatId='other';resume({entries:{}});await pending;assert.equal(ctx.injection,'');
 console.log('PASS illustration context, persona, rating, scene budget and chat changes');
+
+ctx.chatId='private-test';
+let calls=0,saves=0;
+ctx.saveChat=async()=>{saves++};
+Object.assign(data.options,{illustMode:'after',illustWorld:false});
+const guarded=planner({getContext:()=>ctx,getData:()=>data,settings:()=>({start:'image###',end:'###'}),roster:C.currentCast,pickJson:JSON.parse,warn(){},askLLM:async()=>{calls++;ctx.chat[0].extra={xiaobai_private_messages:[]};return JSON.stringify({images:[plan]})}});
+for(const flags of [{name:'私人信息'},{extra:{model:'私人信息'}},{extra:{xiaobai_private_messages:false,xb_summary_hidden:true}},{is_system:true}]){
+ ctx.chat=[{mes:story,...flags}];const prior=JSON.stringify(ctx.chat);
+ await guarded.after(0);await guarded.after(0,null,{force:true});
+ assert.equal(JSON.stringify(ctx.chat),prior);
+}
+assert.equal(calls,0);
+ctx.chat=[{mes:story}];
+await guarded.after(0);
+assert.equal(calls,1);assert.equal(saves,0);assert.equal(ctx.chat[0].mes,story);assert(!ctx.chat[0].extra.zhikuIllustrations);

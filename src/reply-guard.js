@@ -4,8 +4,12 @@ function createReplyGuard(context, stream) {
     const handled = new Map();
     let active=true;
     const key=c=>JSON.stringify([c.getCurrentChatId?.()??c.chatId,c.characterId,c.groupId]);
-    function claim(id) {
+    function privateFloor(m) {
+        return m?.name==='私人信息'||m?.extra?.model==='私人信息'||Object.hasOwn(m?.extra??{},'xiaobai_private_messages');
+    }
+    function claim(id, source) {
         const c=context(), msg=c.chat?.[id];
+        if(source==='command'||privateFloor(msg))return;
         if(!active || !msg || msg.is_user || (msg.is_system&&!msg.xb_summary_hidden&&!msg.extra?.xb_summary_hidden))return;
         const text=String(msg.mes??'').trim(), swipe=msg.swipe_id;
         if(!text || /^[.…。\s]+$/.test(text) || /^(?:(?:HTTP(?:\/\d(?:\.\d)?)?|Error|错误|请求失败)\s*[:：]?\s*)?(?:502|503)\b(?:\s*[:：-]?\s*(?:bad gateway|service (?:temporarily )?unavailable))?[.!。]?$/i.test(text) || /^(?:bad gateway|service (?:temporarily )?unavailable)$/i.test(text)) return;
@@ -24,7 +28,7 @@ function createReplyGuard(context, stream) {
         if(handled.size>64)handled.delete(handled.keys().next().value);
         return (strict=true)=>{
             const now=context();
-            return active && key(now)===chat && now.chat?.[id]===msg && msg.swipe_id===swipe &&
+            return active && !privateFloor(msg) && key(now)===chat && now.chat?.[id]===msg && msg.swipe_id===swipe &&
                 (!strict||String(msg.mes??'').trim()===text) &&
                 !(proc?.messageId===id && (proc.isStopped||proc.abortController?.signal?.aborted));
         };

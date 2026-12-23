@@ -140,7 +140,7 @@ export function createMarkerController({context,getData,generate,upload,notify,d
     function decorate(id) {
         if(!doc || stopped)return;
         const cfg=settings(),msg=context().chat?.[id];
-        if(!msg)return;
+        if(!msg||msg.is_system)return;
         decorateImages(id,msg);
         const tokens=parseImageMarkers(msg.mes,cfg.start,cfg.end);
         if(tokens.length&&!msg.is_system){
@@ -324,7 +324,7 @@ export function createMarkerController({context,getData,generate,upload,notify,d
         const cfg=settings();
         for(const el of doc.querySelectorAll('.mes[mesid]')) {
             const id=Number(el.getAttribute('mesid')),msg=context().chat?.[id];
-            if(msg && parseImageMarkers(msg.mes,cfg.start,cfg.end).length)context().updateMessageBlock(id,msg);
+            if(msg && !msg.is_system && parseImageMarkers(msg.mes,cfg.start,cfg.end).length)context().updateMessageBlock(id,msg);
         }
         decorateAll();
     }
@@ -346,7 +346,7 @@ export function createMarkerController({context,getData,generate,upload,notify,d
             if(!map){map=new Map();pending.set(msg,map);}
             const entry={state:'排队中…',job:null};map.set(key,entry);inflight.add(flight);
             // 别的脚本改了这一楼其他地方（状态栏、正则）不算变：只要这个标记还在原位置，结果照样存
-            const current=()=>!stopped&&chatKey(context())===chat&&context().chat?.[id]===msg&&msg.swipe_id===swipe&&String(msg.mes||'').slice(token.index,token.index+token.raw.length)===token.raw;
+            const current=()=>!stopped&&!msg.is_system&&chatKey(context())===chat&&context().chat?.[id]===msg&&msg.swipe_id===swipe&&String(msg.mes||'').slice(token.index,token.index+token.raw.length)===token.raw;
             const job=queue.then(async()=>{
                 if(!current())return 0;
                 entry.state='生成中…';decorate(id);

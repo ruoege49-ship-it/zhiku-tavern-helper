@@ -45,7 +45,7 @@ export function resolveImageCharacters(prompt, roster) {
         return enabled[0].char;
     };
     const picks = [], cast = [], unknown = [];
-    let nsfw = false;
+    let nsfw = false, droppedPlayer = false;
     function parsePart(text, uc = '', center = null) {
         text = dropBadCharacterTokens(text);
         const tokens = [...text.matchAll(/\$([^$]+)\$/g)];
@@ -56,7 +56,7 @@ export function resolveImageCharacters(prompt, roster) {
             const token = parseCharacterToken(tokens[i][1]);
             nsfw ||= token.nsfw;
             const char = matchCharacter(token.name);
-            if (!char) continue;
+            if (!char) { droppedPlayer = true; continue; }
             const tags = [token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');
             const existing = picks.find(p => p.char === char || (char.unregistered && p.char.unregistered && p.char.name === char.name));
             if (existing) {
@@ -85,7 +85,7 @@ export function resolveImageCharacters(prompt, roster) {
             const start = picks.length;
             const prefix = parsePart(value, uc, center);
             if (prefix && picks.length > start) picks[start].tags = [prefix, picks[start].tags].filter(Boolean).join(', ');
-            else if (prefix) picks.push({ char: { appearance: [], outfits: [], negative: '' }, tags: prefix, uc, ...(center || {}) });
+            else if (prefix && !/\$[^$]+\$/.test(value)) picks.push({ char: { appearance: [], outfits: [], negative: '' }, tags: prefix, uc, ...(center || {}) });
         }
     } else scene = parsePart(text);
     picks.forEach((p, i) => { p.x ??= (i + 1) / (picks.length + 1); p.y ??= 0.5; });
@@ -93,6 +93,10 @@ export function resolveImageCharacters(prompt, roster) {
         const withoutRating = value => value.split(',').map(t => t.trim()).filter(t => t && !/^(?:sfw|nsfw)$/i.test(t)).join(', ');
         scene = ['nsfw', withoutRating(scene)].filter(Boolean).join(', ');
         picks.forEach(p => { p.tags = withoutRating(p.tags); });
+    }
+    if (droppedPlayer) {
+        scene = scene.split(',').map(t=>t.trim()).filter(t=>t && !/^(?:\d+\s*(?:girls?|boys?|others?|people|persons?)|couple|duo|multiple (?:girls|boys))$/i.test(t)).join(', ');
+        if (!picks.length) scene += ', no humans';
     }
     return { scene, picks, cast, unknown: [...new Set(unknown)] };
 }

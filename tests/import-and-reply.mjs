@@ -31,7 +31,7 @@ let stream=null;
 const create=vm.runInNewContext(part('function createReplyGuard(', '    let pcHost;')+';createReplyGuard');
 const guard=create(()=>context,()=>stream);
 let jobs=[],calls=0;
-const handler=vm.runInNewContext(part('    const onCharMsg = id => {','    for (const [ev, fn]')+';onCharMsg',{
+const handler=vm.runInNewContext(part('    const onCharMsg = (id, source) => {','    for (const [ev, fn]')+';onCharMsg',{
  replyGuard:guard,setTimeout:f=>jobs.push(f),onRendered(){},comic:{render(){},process(){calls++}},addMesButtons(){},
  getData:()=>({options:{illustMode:'after'}}),__mod_marker:{process(){calls++}},illustAfter:async()=>{calls++},__mod_chars:{autoStoryLook(){calls++}},console
 });
@@ -44,6 +44,11 @@ assert.equal(calls,4);
 context.chat[0].swipe_id=1;handler(0);flush();assert.equal(calls,8);
 context.chat[0].mes='新的回复';handler(0);context.chatId='b';flush();assert.equal(calls,8);
 handler(0);flush();assert.equal(calls,12);
+for (const flags of [{name:'私人信息'},{extra:{model:'私人信息'}},{extra:{xiaobai_private_messages:[]}}, {extra:{xiaobai_private_messages:null,xb_summary_hidden:true}}]){
+ context.chat[0]={mes:'hidden payload',...flags};handler(0);flush();assert.equal(calls,12);
+}
+context.chat[0]={mes:'command payload'};handler(0,'command');flush();assert.equal(calls,12);
+handler(0);context.chat[0].extra={xiaobai_private_messages:true};flush();assert.equal(calls,12);
 guard.stop();handler(0);flush();assert.equal(calls,12);
 console.log('PASS preset recovery, reload, picker and reply events');
 

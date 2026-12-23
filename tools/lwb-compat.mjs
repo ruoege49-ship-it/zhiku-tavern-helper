@@ -12,7 +12,7 @@ export function applyLwbCompatibility(s) {
     const n = (s.match(re) || []).length;
     assert.ok(n >= 20, 'is_system 用处 ' + n);
     // 写成内联判断（不加新函数，免得各处单独拆出来跑的代码找不到）：真的系统消息 = is_system 且不是小白X 摘要藏起来的
-    const sys = x => `(${x}.is_system&&${x}.xb_summary_hidden!==true&&${x}.extra?.xb_summary_hidden!==true)`;
+    const sys = x => `(${x}.name==="私人信息"||${x}.extra?.model==="私人信息"||Object.hasOwn(${x}.extra??{},"xiaobai_private_messages")||${x}.is_system&&${x}.xb_summary_hidden!==true&&${x}.extra?.xb_summary_hidden!==true)`;
     s = s.replace(re, (m0, x) => sys(x));
     // ② 双击失败原因
     patch(`        if(!floor||text.length<4||!Number.isInteger(id)||!msg||${sys('msg')}){button.hidden=true;snapshot=null;return false;}`,

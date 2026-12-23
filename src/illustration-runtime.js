@@ -48,7 +48,7 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
         if(!manual)seen.set(msg,signature);
         // A failed automatic plan stays claimed. Only an explicit retry may repeat it.
         const chatId = chatKey(c), swipe = msg.swipe_id;
-        const current = () => { const now=getContext();return !stopped && chatKey(now) === chatId && now.chat?.[id] === msg && msg.swipe_id === swipe && String(msg.mes || '') === source; };
+        const current = () => { const now=getContext();return !stopped && !msg.is_system && chatKey(now) === chatId && now.chat?.[id] === msg && msg.swipe_id === swipe && String(msg.mes || '') === source; };
         const max = JSON.parse(req.user).imageLimit;
         onRequest(req);
         let response;

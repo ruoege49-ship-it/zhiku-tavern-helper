@@ -3993,7 +3993,7 @@ patch(`            case 'batchscene': ui.batch.sceneSig = el.dataset.v || ''; re
 patch(`function createMarkerController({context,getData,generate,upload,notify,document:doc=globalThis.document,resolveUrl=u=>u}) {`,`function createMarkerController({context,getData,generate,upload,notify,document:doc=globalThis.document,resolveUrl=u=>u}) {
     const zkMsgUpdated=id=>{try{const c=context(),ev=c.eventTypes||c.event_types;if(ev?.MESSAGE_UPDATED)Promise.resolve(c.eventSource?.emit?.(ev.MESSAGE_UPDATED,id)).catch(()=>{});}catch{}};`);
 patch(`try {await context().saveChat();context().updateMessageBlock(id,msg);decorate(id);}`,`try {await context().saveChat();context().updateMessageBlock(id,msg);decorate(id);zkMsgUpdated(id);}`);
-patch(`            if(msg && parseImageMarkers(msg.mes,cfg.start,cfg.end).length)context().updateMessageBlock(id,msg);`,`            if(msg && parseImageMarkers(msg.mes,cfg.start,cfg.end).length){context().updateMessageBlock(id,msg);zkMsgUpdated(id);}`);
+patch(`            if(msg && !msg.is_system && parseImageMarkers(msg.mes,cfg.start,cfg.end).length)context().updateMessageBlock(id,msg);`,`            if(msg && !msg.is_system && parseImageMarkers(msg.mes,cfg.start,cfg.end).length){context().updateMessageBlock(id,msg);zkMsgUpdated(id);}`);
 // 0.8.36：衣柜卡片图看上半身 / 全身；展示图可以换模特
 patch(`    <div class="pc-grid2 pc-mt-s">\${list.map(({ o, owner, holders }) => \`<article class="pc-ticket" data-act="openoutfit"`,`    <div class="pc-row-between pc-mt-s"><span class="pc-dim small">卡片上的图</span><div class="pc-chips" style="margin:0">\${[['head', '裁成一样高'], ['full', '展示整张']].map(([k, t]) => \`<button class="pc-pill tiny \${(d.options.wardThumb || 'head') === k ? 'on' : 'dashed'}" data-act="wardthumb" data-v="\${k}">\${t}</button>\`).join('')}</div></div>
     <style>.pc-wardgrid.thumb-head .pc-ticket-img img{object-fit:cover;object-position:50% 8%}.pc-wardgrid.thumb-full{align-items:start}.pc-wardgrid.thumb-full .pc-ticket-img{height:auto!important;-webkit-mask-image:none;mask-image:none}.pc-wardgrid.thumb-full .pc-ticket-img img{height:auto;object-fit:contain;display:block}</style>
@@ -5594,6 +5594,9 @@ s=applyNameOrderCompatibility(s); // 0.9.25：同人角色标签姓在前、名�
 s=applyRetryChipCompatibility(s); // 0.9.26：插图失败的重试按钮刷新后也还在
 s=applyLookCardCompatibility(s); // 0.9.27：「角色现在的样子」单独一张卡 + 魔棒菜单；角色参考小图裂开
 s=applyFreeOnlyCompatibility(s); // 0.9.28：只出不花 Anlas 的图（默认开）
+patch('if(stopped || before!==chatKey(getContext())', 'if(stopped || msg.is_system || before!==chatKey(getContext())');
+patch('if (stopped || !msg || (block && !comicBlocks(srcOf(msg))', 'if (stopped || !msg || msg.is_system || (block && !comicBlocks(srcOf(msg))');
+patch('current: (next = source) => !stopped && seq === chatSeq', 'current: (next = source) => !stopped && !msg.is_system && seq === chatSeq');
 s=applyLwbCompatibility(s); // 0.9.28：小白X 摘要藏起来的楼照常算正文；双击失败分原因；看订阅档
 s=applyFloorGenCompatibility(s); // 0.9.29：整楼生图（没出的图一起生成、都有了再加几张、魔棒菜单）；同名人设认对
 s=applyUpdateCheckCompatibility(s); // 0.9.30：旧缓存 / 有新版提醒；报错带版本号
@@ -5634,8 +5637,9 @@ patch('    const onCharMsg = id => {',releaseSource('reply-guard.js')+`
     }
     const replyGuard=createReplyGuard(()=>SillyTavern.getContext(),()=>pcHost?.streamingProcessor);
     cleanups.push(replyGuard.stop);
-    const onCharMsg = id => {
-        const valid=replyGuard.claim(Number(id));
+    const onCharMsg = (id, source) => {
+        if(source==='command')return;
+        const valid=replyGuard.claim(Number(id),source);
         if(!valid){onRendered(id);comic.render(Number(id));return;}`);
 patch('setTimeout(() => { comic.render(Number(id)); void comic.process(Number(id));', 'setTimeout(() => { if(!valid())return; comic.render(Number(id)); void comic.process(Number(id));');
 patch("setTimeout(() => { const o = getData().options, n = o.illustMode", "setTimeout(() => { if(!valid())return; const o = getData().options, n = o.illustMode");
@@ -5685,6 +5689,26 @@ patch('d.options.illustMax = illustrationCount(el.value); commit();', 'd.options
 patch('__mod_marker.applyImageDefault(); commit(); return;', '__mod_marker.applyImageDefault(); commitControl(el); return;');
 patch('d.options.storyLookAuto = el.checked; commit();', 'd.options.storyLookAuto = el.checked; commitControl(el);');
 patch("case 'illmode': { getData().options.illustMode = el.dataset.mode; commit(); render(); break; }", "case 'illmode': { ui.setOpen.chat = true; getData().options.illustMode = el.dataset.mode; commit(); break; }");
+patch('function currentCast() {','function currentCast(forIllustration = false) {');
+patch("const persona = group==='user' && d.options.illustPersona", "const blockPlayer = forIllustration === true && group==='user' && d.options.illustPlayer === false;\n        const persona = !blockPlayer && group==='user' && d.options.illustPersona");
+patch('const on = flags[key] ?? !!(lookTags(ch) || persona);','const on = !blockPlayer && (flags[key] ?? (forIllustration === true && group==="user" || !!(lookTags(ch) || persona)));');
+patch('const roster = __mod_chars.currentCast();','const roster = __mod_chars.currentCast(true);');
+s=s.replaceAll('roster: () => C.currentCast()', 'roster: () => C.currentCast(true)');
+patch('compileIllustrationPlan(plan, currentCast(), story', 'compileIllustrationPlan(plan, currentCast(true), story');
+patch('resolveImageCharacters(prompt, currentCast());','resolveImageCharacters(prompt, currentCast(true));');
+patch('    for (let person of plan.characters) {', `    for (let person of plan.characters) {
+        if (person?.role === 'user') {
+            const player = roster.find(row=>row.group==='user'||row.char?.kind==='user');
+            if (!player?.on) continue;
+            person = {...person, name:player.char.name};
+        }`);
+patch('    const chars = picks.map(p => p.char);\n    const base = M.mergeTags(artist,', `    // NAI keeps only six character captions. Keep an explicitly visible player in the last slot.
+    if (picks.length > 6 && !d.options.chatNoSplit && canSplit() && (N.chatBackend?.() || 'nai') === 'nai') {
+        const player = picks.findIndex(p=>p.char.kind==='user'||String(p.char.key||'').startsWith('user:'));
+        if (player >= 6) picks = [...picks.slice(0,5),picks[player],...picks.slice(5,player),...picks.slice(player+1)];
+    }
+    const chars = picks.map(p => p.char);
+    const base = M.mergeTags(artist,`);
 patch('function pickJson(raw) {', "function pickJson(raw, expected = '') {");
 patch("    if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));", String.raw`    if (expected === 'images') {
         if (Array.isArray(payload?.images)) return payload;

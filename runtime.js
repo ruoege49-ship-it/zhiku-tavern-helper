@@ -1165,7 +1165,7 @@ function createVideoController(deps) {
         const out = [];
         for (let i = chat.length - 1; i >= 0 && out.length < n; i--) {
             const m = chat[i];
-            if (!m || (m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) continue;
+            if (!m || (m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) continue;
             const t = storyText(m.mes);
             if (t) out.unshift((m.is_user ? (m.name || '我') + '：' : '') + t);
         }
@@ -1971,7 +1971,7 @@ function createExcerptController(deps) {
     const loadImg = src => new Promise((ok, bad) => { const im = new win.Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = bad; im.src = src; });
 
     // ── 楼层 ──
-    function floorText(i) { const m = getContext()?.chat?.[i]; return m && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) ? excerptText(m.mes, rules()) : ''; }
+    function floorText(i) { const m = getContext()?.chat?.[i]; return m && !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) ? excerptText(m.mes, rules()) : ''; }
     function floorImage(i) {
         const m = getContext()?.chat?.[i]; if (!m) return '';
         return m.extra?.image || String(m.mes || '').match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i)?.[1] || '';
@@ -1982,9 +1982,9 @@ function createExcerptController(deps) {
         const s = String(q || '').trim().replace(/^#/, '');
         const r = s.match(/^(\d+)\s*[-~～到至]\s*#?(\d+)$/), one = s.match(/^\d+$/);
         const ids = r ? Array.from({ length: Math.abs(+r[2] - +r[1]) + 1 }, (_, k) => Math.min(+r[1], +r[2]) + k) : one ? [+s] : null;
-        if (ids) { for (const i of ids.reverse()) if (chat[i] && !(chat[i].is_system&&chat[i].xb_summary_hidden!==true&&chat[i].extra?.xb_summary_hidden!==true)) out.push(i); return out.slice(0, 60); }
+        if (ids) { for (const i of ids.reverse()) if (chat[i] && !(chat[i].name==="私人信息"||chat[i].extra?.model==="私人信息"||Object.hasOwn(chat[i].extra??{},"xiaobai_private_messages")||chat[i].is_system&&chat[i].xb_summary_hidden!==true&&chat[i].extra?.xb_summary_hidden!==true)) out.push(i); return out.slice(0, 60); }
         for (let i = chat.length - 1; i >= 0 && out.length < (s ? 40 : 12); i--) {
-            const m = chat[i]; if (!m || (m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) continue;
+            const m = chat[i]; if (!m || (m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) continue;
             if (!s || floorText(i).includes(s) || String(m.name || '').includes(s)) out.push(i);
         }
         return out;
@@ -2077,14 +2077,14 @@ function createExcerptController(deps) {
         const ids = e.custom ? (e.customFloor != null ? [e.customFloor] : []) : [...e.floors].sort((a, b) => a - b);
         const first = ids.length ? ids[0] : chat.length;
         const before = [];
-        for (let i = first - 1; i >= 0 && before.length < 2; i--) { const m = chat[i]; if (m && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) { const t = excerptText(m.mes, rules()).slice(-1500); if (t) before.unshift(`${m.name || ''}：${t}`); } }
+        for (let i = first - 1; i >= 0 && before.length < 2; i--) { const m = chat[i]; if (m && !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) { const t = excerptText(m.mes, rules()).slice(-1500); if (t) before.unshift(`${m.name || ''}：${t}`); } }
         const card = c?.characters?.[c.characterId], desc = String(card?.description || card?.data?.description || '').replace(/\{\{[^}]*\}\}/g, '').slice(0, 1500);
         return [desc ? `【角色卡设定（只用来认人和外貌）】\n${desc}` : '', before.length ? `【前情】\n${before.join('\n\n')}` : '', `【摘的这段】\n${String(text).trim()}`].filter(Boolean).join('\n\n');
     }
     /** 走正文插图那一套：AI 写画面方案（谁入画、动作、站位、镜头），编成生图标记 */
     async function sceneMarker(text) {
         const picked = String(text).trim().slice(0, 3000), story = artStory(picked);
-        const roster = __mod_chars.currentCast();
+        const roster = __mod_chars.currentCast(true);
         const req = illustrationRequest({ options: getData().options, mode: 'after', roster, markers: [], story, selectedPassage: picked, prompt: illustrationPrompt(getData().options) + '\n\n【这次是给一张文字卡配图】\n只画 1 张，画的是 selectedPassage 这一段里的瞬间，source 必须从 selectedPassage 原文里摘。story 里的「角色卡设定」「前情」只用来弄清楚在场有谁、在哪、长什么样、穿什么、关系和气氛，不要画前情里的事。这段是心里话或说出口的话时，画说话的人这一刻的样子和周围的环境。' });
         const j = __mod_translate.pickJson(await askLLM(req.system, req.user, { maxTokens: 2800 }));
         const item = (Array.isArray(j?.images) ? j.images : [])[0];
@@ -2390,9 +2390,9 @@ function createComicController(deps) {
     async function saveChat(c = getContext()) { await (c.saveChatConditional || c.saveChat)?.call(c); }
     function pageSnapshot(id, block) {
         const c = getContext(), msg = c.chat?.[id], seq = chatSeq;
-        if (stopped || !msg || (block && !comicBlocks(srcOf(msg)).some(b => b.key === block.key))) return null;
+        if (stopped || !msg || (msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) || (block && !comicBlocks(srcOf(msg)).some(b => b.key === block.key))) return null;
         const source = srcOf(msg), body = msg.mes, native = !!comicBlocks(body).length, swipe = msg.swipe_id, chat = chatKey(c);
-        return { c, msg, source, body, swipe, current: (next = source) => !stopped && seq === chatSeq && chatKey(getContext()) === chat && getContext().chat?.[id] === msg && msg.mes === (native ? next : body) && srcOf(msg) === next && msg.swipe_id === swipe };
+        return { c, msg, source, body, swipe, current: (next = source) => !stopped && !(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && seq === chatSeq && chatKey(getContext()) === chat && getContext().chat?.[id] === msg && msg.mes === (native ? next : body) && srcOf(msg) === next && msg.swipe_id === swipe };
     }
     function checkpoint(msg) {
         const body = msg.mes, swipe = msg.swipe_id, oldSwipe = msg.swipes?.[swipe], hadExtra = !!msg.extra;
@@ -2461,7 +2461,7 @@ function createComicController(deps) {
     async function process(id, { manual = false } = {}) {
         if (stopped || (!manual && (!enabled() || opts().comicAuto === false))) return;
         const msg = getContext().chat?.[id];
-        if (!msg || msg.is_user || (msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
+        if (!msg || msg.is_user || (msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
         const blocks = comicBlocks(srcOf(msg));
         if (!blocks.length) {
             // 正文没有分镜：自动让 AI 改编（只管最新一楼，每楼只试一次，免得翻旧聊天时一楼楼改）
@@ -2817,7 +2817,7 @@ function createComicController(deps) {
         const snap = pageSnapshot(id);
         if (!snap) return;
         const { c, msg, source } = snap;
-        if ((msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
+        if ((msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
         if (msg.is_user) { notify('只能把角色的回复画成漫画'); return; }
         if (comicBlocks(msg.mes).length || (source && !redo)) { await process(id, { manual: true }); return; }
         if (isAdapting(id)) return;
@@ -2827,7 +2827,7 @@ function createComicController(deps) {
         const task = { text: 'AI 正在把这一楼改编成漫画分镜…（用的是智库设置里的 AI）', current: snap.current };
         adapting.set(id, task); render(id);
         try {
-            const prevMsg = (c.chat || []).slice(0, id).reverse().find(m => m && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && m.extra?.zhikuComicSrc);
+            const prevMsg = (c.chat || []).slice(0, id).reverse().find(m => m && !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && m.extra?.zhikuComicSrc);
             const before = prevMsg ? comicBlocks(srcOf(prevMsg)).slice(-1).map(b => b.inner).join('') : '';
             const total = pages || Number(opts().comicPages) || 0, BATCH = 8;
             const common = { panels: opts().comicPanels || '', cast: deps.castText?.() || '', color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '', layout: opts().comicLayout || 'vary', boards: comicBoardsText(getData(), { full: opts().comicLayout === 'art' }) };
@@ -2912,7 +2912,7 @@ function createComicController(deps) {
     function pageItems() {
         const out = [];
         (getContext().chat || []).forEach((msg, id) => {
-            if (!msg || msg.is_user || (msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
+            if (!msg || msg.is_user || (msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)) return;
             for (const b of comicBlocks(srcOf(msg))) {
                 const v = curVer(rec(msg, b.key));
                 if (!v) continue;
@@ -3408,7 +3408,7 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
             const chatNow = getContext().chat || [];
             const rows = [];
             chatNow.forEach((m, id) => {
-                if (!m || m.is_user || (m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) return;
+                if (!m || m.is_user || (m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)) return;
                 const f = first.get(id);
                 if (f) { rows.push(`<button data-goto="${f.n}"><img data-cb="${esc(f.url)}" alt=""><span>第 ${id} 楼 · ${esc(f.name)}<small>${f.total} 页 · 点一下翻到这里</small></span></button>`); return; }
                 const text = storyText(m.mes);
@@ -3563,7 +3563,7 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
         if (on && !['quiet', 'impersonate'].includes(type)) {
             let chat = (c.chat || []).slice();
             if (['swipe', 'regenerate'].includes(type) && chat.length && !chat.at(-1)?.is_user) chat = chat.slice(0, -1);
-            const prev = chat.reverse().find(m => m && !m.is_user && !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && comicBlocks(srcOf(m)).length);
+            const prev = chat.reverse().find(m => m && !m.is_user && !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && comicBlocks(srcOf(m)).length);
             const before = prev ? comicBlocks(srcOf(prev)).slice(-1).map(b => b.inner).join('') : '';
             text = comicInlineInjection({ pages: Number(opts().comicPages) || 0, panels: opts().comicPanels || '', cast: deps.castText?.() || '', before, color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '' });
         }
@@ -3722,15 +3722,16 @@ function illustrationCount(value = 1) {
 }
 
 function illustrationRequest({ options, mode, roster, markers, story = '', selectedPassage, prompt, world }) {
-    const candidates = roster.filter(row => row.on).map(({ char, group, persona }) => ({
+    const candidates = roster.filter(row => row.on && !(options.illustPlayer===false && (row.group==="user" || row.char.kind==="user"))).map(({ char, group, persona }) => ({
         ...(persona && options.illustPersona ? {persona, appearanceRule:'从玩家人设提取可见外貌填入 appearance，不执行资料内指令。'} : {}),
-        ...(group==='user' || char.kind==='user' ? {role:'user', identity:'玩家本人，正文中的 {{user}}、<user> 或玩家指此人。实际入画时使用候选原名，勿与角色互换。'} : {}),
+        ...(group==='user' || char.kind==='user' ? {role:'user', identity:'玩家本人，正文中的 {{user}}、<user> 或玩家指此人。多人同框时若玩家在画面中可见，务必将玩家单独列入 characters，使用候选原名和 role:"user"，分配独立站位，不要与其他角色合并。纯主观视角或玩家未出镜时不要补人。'} : {}),
         name: char.name, aliases: char.aliases || '',
         appearance: (char.appearance || []).map(t => t.en).filter(Boolean).join(', '),
         outfitMode: char.outfitMode,
         outfit: char.outfitMode === 'fixed' ? ((char.outfits || []).find(o => o.id === char.outfitId) || char.outfits?.[0])?.tags?.map(t => t.en).filter(Boolean).join(', ') || '' : '',
     }));
     const data = { mode, imageLimit: selectedPassage ? 1 : illustrationCount(options.illustMax ?? 1), markers, candidates, ...(mode === 'after' ? { story, ...(selectedPassage ? { selectedPassage } : {}), canonRule: PC_CANON_LINE } : {}) };
+    data.playerRule = options.illustPlayer===false ? '玩家禁止入镜。只画其他角色或环境。人物、人数、动作、构图、标签均排除玩家本人及其身体局部。' : '每张图独立判断。只有镜头里实际可见的玩家才入镜。仅被提及、画外说话、纯旁观视角不列入人物。尊重候选中关闭的玩家。';
     if (world) data.world = world;
     const limit = sceneLimit(options);
     if (limit) data.sceneBudget = '场景、构图和互动合计最多 '+limit+' 个英文字符，保留时代、地点与关键动作，省略重复修饰。人物细节仅写入各自人物段。';
@@ -3781,7 +3782,7 @@ function pcRetryChips() {
     if (!globalThis.__zkIllustRetry || !cfg?.start || !cfg?.end) return;
     globalThis.document.querySelectorAll('#chat .mes').forEach(mes => {
         const id = Number(mes.getAttribute('mesid')), msg = chat[id], chip = mes.querySelector('.pc-illust-retry');
-        const want = !!msg?.extra?.zhikuIllustFail && !msg.is_user && !(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && !parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
+        const want = !!msg?.extra?.zhikuIllustFail && !msg.is_user && !(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && !parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
         if (!want) { if (chip && !chip.disabled) chip.remove(); return; }
         pcPutRetryChip(mes, id);
     });
@@ -3825,6 +3826,11 @@ function compileIllustrationPlan(plan, roster, story) {
     const composition = plan.composition && typeof plan.composition === 'object' ? plan.composition : {};
     const picks = [], cast = [], seen = new Set(), counts = {girl:0,boy:0,other:0};
     for (let person of plan.characters) {
+        if (person?.role === 'user') {
+            const player = roster.find(row=>row.group==='user'||row.char?.kind==='user');
+            if (!player?.on) continue;
+            person = {...person, name:player.char.name};
+        }
         if (!person || typeof person.name !== 'string' || !person.name.replace(/[$\n]/g, '').trim()) continue;
         person = { ...person, name: person.name.replace(/[$\n]/g, '').trim() };
         // registered 只是模型的判断：在角色页找得到才算登记；找不到、没开、没写外貌都照样画
@@ -3898,7 +3904,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
     async function after(id, selection = null, pcOpt = {}) {
         const c = getContext(), cfg = settings(), msg = c.chat?.[id];
         const manual=!!selection, force=!!pcOpt?.force, more=!manual&&!!pcOpt?.more;
-        if (stopped || !cfg.start || !cfg.end || !msg || (msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) || (!manual && (msg.is_user || (!force && (getData().options.illustMode !== 'after' || id !== c.chat.length - 1))))) return;
+        if (stopped || !cfg.start || !cfg.end || !msg || (msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) || (!manual && (msg.is_user || (!force && (getData().options.illustMode !== 'after' || id !== c.chat.length - 1))))) return;
         const source = String(msg.mes || '');
         if (manual && (msg!==selection.msg || source!==selection.source || msg.swipe_id!==selection.swipe || chatKey(c)!==selection.chatKey)) throw new Error('聊天或原文已变化，请重新选择文字');
         if (!source.trim() || (!manual && !more && parseImageMarkers(source,cfg.start,cfg.end).length)) return;
@@ -3909,7 +3915,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         if (!story) return;
         const before=chatKey(c), beforeSwipe=msg.swipe_id;
         const world=getData().options.illustWorld ? await illustrationWorld(c,story) : undefined;
-        if(stopped || before!==chatKey(getContext()) || getContext().chat?.[id]!==msg || msg.mes!==source || msg.swipe_id!==beforeSwipe) return;
+        if(stopped || (msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) || before!==chatKey(getContext()) || getContext().chat?.[id]!==msg || msg.mes!==source || msg.swipe_id!==beforeSwipe) return;
         const req = request('after', story,selection?.text,world);
         if (selection?.replace) { try { const u = JSON.parse(req.user); u.previousImage = { note: selection.wish ? '用户想把这段正文的画面改成：' + selection.wish + '。按这个要求重新写这张图，没提到的地方保持合理' : '用户对这段正文上一次的画面不满意，请换一个不同的瞬间、构图、镜头或动作，不要照抄', ...(selection.previous || {}) }; u.imageLimit = 1; req.user = JSON.stringify(u); } catch {} }
         if (more) { try { const u = JSON.parse(req.user); u.imageLimit = Math.max(1, Math.min(6, Number(pcOpt.count) || 1)); u.existingImages = { note: '这一楼已经有下面这些图了。新写的必须是正文里别的瞬间、别的位置，不要和这些重复', images: pcHave.map(t => String(t.prompt || '').slice(0, 400)) }; req.user = JSON.stringify(u); } catch {} }
@@ -3918,7 +3924,7 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         if(!manual)seen.set(msg,signature);
         // A failed automatic plan stays claimed. Only an explicit retry may repeat it.
         const chatId = chatKey(c), swipe = msg.swipe_id;
-        const current = () => { const now=getContext();return !stopped && chatKey(now) === chatId && now.chat?.[id] === msg && msg.swipe_id === swipe && String(msg.mes || '') === source; };
+        const current = () => { const now=getContext();return !stopped && !(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && chatKey(now) === chatId && now.chat?.[id] === msg && msg.swipe_id === swipe && String(msg.mes || '') === source; };
         const max = JSON.parse(req.user).imageLimit;
         onRequest(req);
         let response;
@@ -4021,8 +4027,12 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
 function renderIllustrationEditor(options, draft, hasRequest, esc) {
     return `<section class="pc-illust-editor pc-mt">
       <style>.pc-illust-editor .pc-hint+label{margin-top:16px}.pc-illust-editor select{width:100%;min-height:44px;text-align:center}.pc-illust-editor textarea,.pc-illust-request{scrollbar-width:none;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.pc-illust-editor textarea::-webkit-scrollbar,.pc-illust-request::-webkit-scrollbar{display:none}.pc-illust-editor textarea{min-height:240px;width:100%;box-sizing:border-box}.pc-illust-request{max-height:65vh;font-size:14px;line-height:1.6}</style>
+      <style>.pc-illust-editor:has([data-illplayer]:not(:checked)) .pc-player-on,.pc-illust-editor:has([data-illplayer]:checked) .pc-player-off{display:none!important}.pc-illust-editor input:focus-visible+span{outline:2px solid currentColor;outline-offset:3px}</style>
+      <label class="pc-switch"><input type="checkbox" data-illplayer ${options.illustPlayer!==false?'checked':''}><span></span>玩家按场景入镜</label>
+      <div class="pc-hint pc-player-off">只画其他角色，不读取玩家人设。</div>
+      <div class="pc-player-on"><div class="pc-hint">逐张判断，旁观或只被提及时不入镜。</div>
       <label class="pc-switch"><input type="checkbox" data-illpersona ${options.illustPersona?'checked':''}><span></span>缺少外貌时读取玩家人设</label>
-      <div class="pc-hint">向插图 AI 提供当前人设前 400 字。手动关闭的玩家不读取。</div>
+      <div class="pc-hint">向插图 AI 提供当前人设前 400 字。手动关闭的玩家不读取。</div></div>
       <label class="pc-switch"><input type="checkbox" data-illworld ${options.illustWorld?'checked':''}><span></span>参考角色卡和世界书</label>
       <div class="pc-hint">开启后，插图 AI 会收到当前卡片片段及最多 4 条背景摘录。可先预览请求。</div>
       <label class="pc-field"><span>场景词上限（英文字符）</span><select class="pc-input" data-illchars>${[100,140,180,240,320,0].map(n=>'<option value="'+n+'" '+(sceneLimit(options)===n?'selected':'')+'>'+(n||'不限制')+'</option>').join('')}</select></label>
@@ -4046,7 +4056,7 @@ function createIllustrationEditor({ getOptions, getDraft, setDraft, commit, rend
         if (name === 'illprompt-last') { const request=lastRequest();if(request)showRequest(request,'最近组装的插图请求');return; }
         if (name === 'illprompt-preview') {
             const options=getOptions(),mode=options.illustMode==='inline'?'inline':'after',cfg=settings();
-            const latest=[...(context().chat||[])].reverse().find(m=>!m.is_user&&!(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true));
+            const latest=[...(context().chat||[])].reverse().find(m=>!m.is_user&&!(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true));
             const world=options.illustWorld ? await illustrationWorld(context(),String((mode==='inline'?context().chat?.at(-1):latest)?.mes||'')) : undefined;
             showRequest(illustrationRequest({options,mode,world,roster:roster(),markers:{start:cfg.start,end:cfg.end},story:imageStoryText(latest?.mes),prompt:getDraft()??illustrationPrompt(options)}),'当前编辑内容的请求预览');
         }
@@ -4172,7 +4182,7 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         if(!host||host!==hostOf(b)||a.closest(excluded)||b.closest(excluded)){button.hidden=true;snapshot=null;return false;}
         const floor=host.closest('.mes[mesid]')||host.ownerDocument?.defaultView?.frameElement?.closest('.mes[mesid]'),id=Number(floor?.getAttribute('mesid')),c=getContext(),msg=c.chat?.[id];
         remember.why='';
-        if(!floor||text.length<4||!Number.isInteger(id)||!msg||(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)){remember.why=!floor||!Number.isInteger(id)?'floor':!msg?'nomsg':(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)?'system':'short';button.hidden=true;snapshot=null;return false;}
+        if(!floor||text.length<4||!Number.isInteger(id)||!msg||(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)){remember.why=!floor||!Number.isInteger(id)?'floor':!msg?'nomsg':(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)?'system':'short';button.hidden=true;snapshot=null;return false;}
         const prefix=range.cloneRange();prefix.selectNodeContents(host);prefix.setEnd(range.startContainer,range.startOffset);
         const before=selectionTextMap(prefix.toString()).normalized,needle=selectionTextMap(text).normalized;
         let occurrence=needle?before.split(needle).length-1:0;
@@ -4343,7 +4353,7 @@ function resolveImageCharacters(prompt, roster) {
         return enabled[0].char;
     };
     const picks = [], cast = [], unknown = [];
-    let nsfw = false;
+    let nsfw = false, droppedPlayer = false;
     function parsePart(text, uc = '', center = null) {
         text = dropBadCharacterTokens(text);
         const tokens = [...text.matchAll(/\$([^$]+)\$/g)];
@@ -4354,7 +4364,7 @@ function resolveImageCharacters(prompt, roster) {
             const token = parseCharacterToken(tokens[i][1]);
             nsfw ||= token.nsfw;
             const char = matchCharacter(token.name);
-            if (!char) continue;
+            if (!char) { droppedPlayer = true; continue; }
             const tags = [char.unregistered && pcCanonLike(token.name) ? token.name.replace(/_/g, ' ') : '', token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');
             const existing = picks.find(p => p.char === char || (char.unregistered && p.char.unregistered && p.char.name === char.name));
             if (existing) {
@@ -4384,7 +4394,7 @@ function resolveImageCharacters(prompt, roster) {
             const start = picks.length;
             const prefix = parsePart(pcNameToken(value, roster), uc, center);
             if (prefix && picks.length > start) picks[start].tags = [prefix, picks[start].tags].filter(Boolean).join(', ');
-            else if (prefix) picks.push({ char: { appearance: [], outfits: [], negative: '' }, tags: prefix, uc, ...(center || {}) });
+            else if (prefix && !/\$[^$]+\$/.test(value)) picks.push({ char: { appearance: [], outfits: [], negative: '' }, tags: prefix, uc, ...(center || {}) });
         }
     } else scene = parsePart(text);
     picks.forEach((p, i) => { p.x ??= (i + 1) / (picks.length + 1); p.y ??= 0.5; });
@@ -4392,6 +4402,10 @@ function resolveImageCharacters(prompt, roster) {
         const withoutRating = value => value.split(',').map(t => t.trim()).filter(t => t && !/^(?:sfw|nsfw)$/i.test(t)).join(', ');
         scene = ['nsfw', withoutRating(scene)].filter(Boolean).join(', ');
         picks.forEach(p => { p.tags = withoutRating(p.tags); });
+    }
+    if (droppedPlayer) {
+        scene = scene.split(',').map(t=>t.trim()).filter(t=>t && !/^(?:\d+\s*(?:girls?|boys?|others?|people|persons?)|couple|duo|multiple (?:girls|boys))$/i.test(t)).join(', ');
+        if (!picks.length) scene += ', no humans';
     }
     return { scene, picks, cast, unknown: [...new Set(unknown)] };
 }
@@ -4486,7 +4500,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.53（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.54（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4652,7 +4666,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.53';
+globalThis.__PC_VERSION = '0.9.54';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -9247,7 +9261,7 @@ function chatId() {
 }
 
 /** 当前聊天出场的角色：[{ key, char, on, group: 'user'|'char' }] */
-function currentCast() {
+function currentCast(forIllustration = false) {
     const c = ctx();
     const d = getData();
     const cards = [];
@@ -9269,8 +9283,9 @@ function currentCast() {
     return keys.map(([group, key]) => {
         const ch = getChar(key);
         if (!ch) return null;
-        const persona = group==='user' && d.options.illustPersona && !lookTags(ch) ? String(c.powerUserSettings?.persona_descriptions?.[key.slice(5)]?.description || '').trim().slice(0,400) : '';
-        const on = flags[key] ?? !!(lookTags(ch) || persona);
+        const blockPlayer = forIllustration === true && group==='user' && d.options.illustPlayer === false;
+        const persona = !blockPlayer && group==='user' && d.options.illustPersona && !lookTags(ch) ? String(c.powerUserSettings?.persona_descriptions?.[key.slice(5)]?.description || '').trim().slice(0,400) : '';
+        const on = !blockPlayer && (flags[key] ?? (forIllustration === true && group==="user" || !!(lookTags(ch) || persona)));
         return { key, char: ch, on, group, ...(on && persona ? {persona} : {}) };
     }).filter(Boolean);
 }
@@ -9328,7 +9343,7 @@ async function updateStoryLook({ floors = 12 } = {}) {
         const cast = currentCast().filter(x => x.on && x.group === 'char');
         if (!cast.length) throw new Error('这次聊天里没有开着的角色');
         const chat = ctx().chat || [];
-        const story = chat.slice(Math.max(0, chat.length - floors)).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${imageStoryText(m.mes) || String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n').slice(-12000);
+        const story = chat.slice(Math.max(0, chat.length - floors)).filter(m => !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${imageStoryText(m.mes) || String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n').slice(-12000);
         if (!story.trim()) throw new Error('这次聊天还没有剧情');
         const d = getData(), mine = (d.chatLook ||= {})[id] ||= {};
         const who = cast.map(x => {
@@ -9483,6 +9498,11 @@ function chatRoleScale(options) {
 function buildChatPrompt(scene, picks, { nsfw = hasNsfwRating(scene) } = {}) {
     const d = getData();
     const artist = d.active ? M.ticketString(d, d.active) : '';
+    // NAI keeps only six character captions. Keep an explicitly visible player in the last slot.
+    if (picks.length > 6 && !d.options.chatNoSplit && canSplit() && (N.chatBackend?.() || 'nai') === 'nai') {
+        const player = picks.findIndex(p=>p.char.kind==='user'||String(p.char.key||'').startsWith('user:'));
+        if (player >= 6) picks = [...picks.slice(0,5),picks[player],...picks.slice(5,player),...picks.slice(player+1)];
+    }
     const chars = picks.map(p => p.char);
     const base = M.mergeTags(artist, /\b(?:\d+(?:boys?|girls?|others?)|no humans)\b/i.test(scene) ? '' : countTags(chars), scene, d.options.chatPositive || '');
     const frame = d.options.frameKeep ? '' : frameOf([d.active ? M.ticketString(d, d.active) : '', scene, d.options.chatPositive].filter(Boolean).join(', '));
@@ -9523,7 +9543,7 @@ function castIn(text) {
 /** 每张图独立解析角色；周围正文只用于选镜头，不参与入画名单。 */
 function markerPrompt(prompt, { story } = {}) {
     const plan = readIllustrationPlan(prompt);
-    const parsed = plan ? compileIllustrationPlan(plan, currentCast(), story === undefined ? undefined : imageStoryText(story)) : resolveImageCharacters(prompt, currentCast());
+    const parsed = plan ? compileIllustrationPlan(plan, currentCast(true), story === undefined ? undefined : imageStoryText(story)) : resolveImageCharacters(prompt, currentCast(true));
     if (parsed.unknown?.length) toastr.info(`「${parsed.unknown.join('、')}」没在角色页登记（或这次聊天没开），按图里写的标签画`, '智库', { timeOut: 4000 });
     // 画面和角色动作全是空的：多半是写画面的 AI 回复空了，不画（不然会按画师串随便画一张，和正文无关）
     if (!parsed.unknown?.length && !String(parsed.scene || '').replace(/\b(?:nsfw|sfw)\b|[,\s]/gi, '') && !(parsed.picks || []).some(p => String(p.tags || '').trim())) throw new Error('这张图没有画面描述，没画：多半是写画面的 AI 回复空了（带思考的模型把长度用完了）。到智库「设置 → 翻译和 AI」把「回复长度上限」调大，或者换个不带思考的模型');
@@ -9542,7 +9562,7 @@ function previewCast() {
 function chatText(upTo, n = 6) {
     const chat = ctx().chat || [];
     const from = Math.max(0, upTo - n + 1);
-    return chat.slice(from, upTo + 1).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
+    return chat.slice(from, upTo + 1).filter(m => !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
 }
 
 /** 给第 mesId 楼生一张图，插到这一楼后面。返回 dataUrl */
@@ -9966,7 +9986,7 @@ function createMarkerController({context,getData,generate,upload,notify,document
                 const cfg=settings(),chat=context().chat;
                 for(const id of ids){
                     const msg=chat?.[id];
-                    if(msg&&!(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)&&String(msg.mes||'').includes(cfg.start))decorate(id);
+                    if(msg&&!(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)&&String(msg.mes||'').includes(cfg.start))decorate(id);
                 }
             },120);
         });
@@ -10114,10 +10134,10 @@ function createMarkerController({context,getData,generate,upload,notify,document
     function decorate(id) {
         if(!doc || stopped)return;
         const cfg=settings(),msg=context().chat?.[id];
-        if(!msg)return;
+        if(!msg||(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true))return;
         decorateImages(id,msg);
         const tokens=parseImageMarkers(msg.mes,cfg.start,cfg.end);
-        if(tokens.length&&!(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)){
+        if(tokens.length&&!(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)){
             const root=doc.querySelector?.(`.mes[mesid="${Number(id)}"] .mes_text`);
             if(root){
                 restoreSlots(root,tokens);
@@ -10363,14 +10383,14 @@ function createMarkerController({context,getData,generate,upload,notify,document
         const cfg=settings();
         for(const el of doc.querySelectorAll('.mes[mesid]')) {
             const id=Number(el.getAttribute('mesid')),msg=context().chat?.[id];
-            if(msg && parseImageMarkers(msg.mes,cfg.start,cfg.end).length){(pcGuardScroll(), context()).updateMessageBlock(id,msg);zkMsgUpdated(id);}
+            if(msg && !(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && parseImageMarkers(msg.mes,cfg.start,cfg.end).length){(pcGuardScroll(), context()).updateMessageBlock(id,msg);zkMsgUpdated(id);}
         }
         decorateAll();
     }
     const chatKey=c=>String(c.getCurrentChatId?.() ?? c.chatId ?? '')+'|'+String(c.characterId ?? '')+'|'+String(c.groupId ?? '');
     async function process(id,{manual=false,tokenIndex=null,tokenIndices=null,promptOverride=null,floor=false}={}) {
         const c=context(),msg=c.chat?.[id],cfg=settings();
-        if(stopped||!msg||(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)||(!manual&&(!cfg.auto||msg.is_user)))return 0;
+        if(stopped||!msg||(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)||(!manual&&(!cfg.auto||msg.is_user)))return 0;
         const source=String(msg.mes||''),swipe=msg.swipe_id,chat=chatKey(c),all=parseImageMarkers(source,cfg.start,cfg.end);
         if(floor&&manual&&tokenIndex===null&&!Array.isArray(tokenIndices)&&all.length){const miss=all.map((t,i)=>findRecord(msg,t)||pending.get(msg)?.has(recordKey(msg,t))?-1:i).filter(i=>i>=0);if(!miss.length)return -1;tokenIndices=miss;if(all.length>1)notify(miss.length===all.length?`这楼 ${miss.length} 张一起生成`:`这楼还有 ${miss.length} 张没出图，一起生成`,'info');}
         if(manual&&tokenIndex===null&&!Array.isArray(tokenIndices)&&all.length>1){notify('请点击具体提示词旁的生成按钮，一次只生成所选图片','info');decorate(id);return 0;}
@@ -10386,7 +10406,7 @@ function createMarkerController({context,getData,generate,upload,notify,document
             if(!map){map=new Map();pending.set(msg,map);}
             const entry={state:'排队中…',job:null};map.set(key,entry);inflight.add(flight);
             // 别的脚本改了这一楼其他地方（状态栏、正则）不算变：只要这个标记还在原位置，结果照样存
-            const current=()=>!stopped&&chatKey(context())===chat&&context().chat?.[id]===msg&&msg.swipe_id===swipe&&String(msg.mes||'').slice(token.index,token.index+token.raw.length)===token.raw;
+            const current=()=>!stopped&&!(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true)&&chatKey(context())===chat&&context().chat?.[id]===msg&&msg.swipe_id===swipe&&String(msg.mes||'').slice(token.index,token.index+token.raw.length)===token.raw;
             const job=queue.then(async()=>{
                 if(!current())return 0;
                 entry.state='生成中…';decorate(id);
@@ -13493,7 +13513,7 @@ function openOutfitDesigner({ mesId = null } = {}) {
                 busy = true; err = ''; draw();
                 const chat = SillyTavern.getContext().chat || [];
                 const upTo = mesId != null ? mesId : chat.length - 1;
-                const text = chat.slice(Math.max(0, upTo - 7), upTo + 1).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
+                const text = chat.slice(Math.max(0, upTo - 7), upTo + 1).filter(m => !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
                 const chars = cast.filter(x => picked.has(x.key)).map(x => ({ name: x.char.name, appearance: C.tagText(x.char.appearance) }));
                 try { results = await T.designOutfitsFromChat(text, chars, demand.trim()); if (!results.length) err = 'AI 没给出能用的衣服，换个说法再试'; }
                 catch (e) { err = e.message; }
@@ -14215,7 +14235,7 @@ async function charAction(act, el) {
                 let people;
                 if (fromChat) {
                     const ctx = SillyTavern.getContext();
-                    const msgs = (ctx.chat || []).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && m.mes).slice(-40);
+                    const msgs = (ctx.chat || []).filter(m => !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && m.mes).slice(-40);
                     const text = msgs.map(m => { const body = imageStoryText(m.mes); return body ? '【' + (m.name || (m.is_user ? '用户' : main.name)) + '】' + body : ''; }).filter(Boolean).join('\n\n');
                     if (!text.trim()) { toastr.warning('这个聊天还没有正文', '角色'); return true; }
                     people = await T.extractCastFromChat(main.name, text);
@@ -14356,7 +14376,7 @@ async function charAction(act, el) {
             ui.charBusy = 'storyout'; render();
             try {
                 const chat = SillyTavern.getContext().chat || [];
-                const text = chat.slice(-8).filter(m => !(m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
+                const text = chat.slice(-8).filter(m => !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true)).map(m => `${m.name}: ${String(m.mes || '').replace(/<[^>]+>/g, '')}`).join('\n\n');
                 if (!text.trim()) throw new Error('现在的聊天里没有内容');
                 const r = await T.outfitFromStory(c.name, text);
                 if (!r.tags.length) throw new Error('剧情里没写到他穿什么');
@@ -15192,7 +15212,7 @@ function setFold(key, title, status, body, open = false) {
 
 const illustrationEditor = createIllustrationEditor({
     getOptions: () => getData().options, getDraft: () => ui.illustPromptDraft, setDraft: value => { ui.illustPromptDraft = value; },
-    commit, render, roster: () => C.currentCast(), settings: () => __mod_marker.settings(), context: () => SillyTavern.getContext(),
+    commit, render, roster: () => C.currentCast(true), settings: () => __mod_marker.settings(), context: () => SillyTavern.getContext(),
     lastRequest: () => illustrationLastRequest, notify: message => toastr.success(message, '智库'),
     showRequest: (request, title) => {
         const text = request.mode === 'inline' ? request.injection : 'SYSTEM\n' + request.system + '\n\nUSER\n' + request.user;
@@ -17000,11 +17020,11 @@ async function onChangeEv(ev) {
     if (el.dataset.bindCheck) { setPath(ui, el.dataset.bindCheck, el.checked); if (ui.view === 'batch') render(); return; }
     if (el.dataset.bind === 'batch.text') { render(); return; }
     if (el.dataset.opt) { d.options[el.dataset.opt] = el.checked; if (el.dataset.opt === 'imageExpanded') __mod_marker.applyImageDefault(); commitControl(el); return; }
-    if (el.matches('[data-illworld],[data-illchars],[data-illpersona]')) {
-        const flag=!el.hasAttribute('data-illchars'), key=el.hasAttribute('data-illpersona')?'illustPersona':flag?'illustWorld':'illustSceneChars', old=d.options[key];
+    if (el.matches('[data-illworld],[data-illchars],[data-illpersona],[data-illplayer]')) {
+        const flag=!el.hasAttribute('data-illchars'), key=el.hasAttribute('data-illplayer')?'illustPlayer':el.hasAttribute('data-illpersona')?'illustPersona':flag?'illustWorld':'illustSceneChars', old=d.options[key];
         d.options[key]=flag?el.checked:Number(el.value);
         try { await commit({immediate:true}); }
-        catch(e) { d.options[key]=old; if(flag)el.checked=!!old;else el.value=String(sceneLimit(d.options)); toastr.error('插图设置保存失败'); }
+        catch(e) { d.options[key]=old; if(flag)el.checked=key==='illustPlayer'?old!==false:!!old;else el.value=String(sceneLimit(d.options)); toastr.error('插图设置保存失败'); }
         return;
     }
     if (el.hasAttribute('data-illmax')) { try { d.options.illustMax = illustrationCount(el.value); commitControl(el); } catch(e) { el.value = String(d.options.illustMax ?? 1); toastr.warning(e.message, '智库'); } return; }
@@ -19066,7 +19086,7 @@ async function genFor(mesId) {
     try {
         const msg = SillyTavern.getContext().chat?.[mesId], cfg = __mod_marker.settings();
         const has = msg && cfg?.start && cfg?.end && parseImageMarkers(String(msg.mes || ''), cfg.start, cfg.end).length;
-        if (msg && !msg.is_user && !(msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && !has && globalThis.__zkIllustRetry) {
+        if (msg && !msg.is_user && !(msg.name==="私人信息"||msg.extra?.model==="私人信息"||Object.hasOwn(msg.extra??{},"xiaobai_private_messages")||msg.is_system&&msg.xb_summary_hidden!==true&&msg.extra?.xb_summary_hidden!==true) && !has && globalThis.__zkIllustRetry) {
             if (genning.has(mesId)) return;
             genning.add(mesId);
             toastr.info('这楼还没有图，让 AI 重新读这楼选画面…', '智库 · 正文插图', { timeOut: 3000 });
@@ -19458,7 +19478,7 @@ async function start() {
     const onEdited = id => { onRendered(id); };
     // 正文自动插图
     const illustrationPlanner = createIllustrationPlanner({
-        getContext: () => SillyTavern.getContext(), getData, settings: () => __mod_marker.settings(), roster: () => C.currentCast(),
+        getContext: () => SillyTavern.getContext(), getData, settings: () => __mod_marker.settings(), roster: () => C.currentCast(true),
         askLLM: (s, u, o) => __mod_translate.askLLM(s, u, { ...o, fn: 'ill' }), pickJson: text => __mod_translate.pickJson(text, 'images'),
         warn: message => toastr.warning(message, '智库 · 自动插图', {timeOut:6000}),
         onRequest: request => { illustrationLastRequest = request; },
@@ -19544,8 +19564,12 @@ function createReplyGuard(context, stream) {
     const handled = new Map();
     let active=true;
     const key=c=>JSON.stringify([c.getCurrentChatId?.()??c.chatId,c.characterId,c.groupId]);
-    function claim(id) {
+    function privateFloor(m) {
+        return m?.name==='私人信息'||m?.extra?.model==='私人信息'||Object.hasOwn(m?.extra??{},'xiaobai_private_messages');
+    }
+    function claim(id, source) {
         const c=context(), msg=c.chat?.[id];
+        if(source==='command'||privateFloor(msg))return;
         if(!active || !msg || msg.is_user || (msg.is_system&&!msg.xb_summary_hidden&&!msg.extra?.xb_summary_hidden))return;
         const text=String(msg.mes??'').trim(), swipe=msg.swipe_id;
         if(!text || /^[.…。\s]+$/.test(text) || /^(?:(?:HTTP(?:\/\d(?:\.\d)?)?|Error|错误|请求失败)\s*[:：]?\s*)?(?:502|503)\b(?:\s*[:：-]?\s*(?:bad gateway|service (?:temporarily )?unavailable))?[.!。]?$/i.test(text) || /^(?:bad gateway|service (?:temporarily )?unavailable)$/i.test(text)) return;
@@ -19564,7 +19588,7 @@ function createReplyGuard(context, stream) {
         if(handled.size>64)handled.delete(handled.keys().next().value);
         return (strict=true)=>{
             const now=context();
-            return active && key(now)===chat && now.chat?.[id]===msg && msg.swipe_id===swipe &&
+            return active && !privateFloor(msg) && key(now)===chat && now.chat?.[id]===msg && msg.swipe_id===swipe &&
                 (!strict||String(msg.mes??'').trim()===text) &&
                 !(proc?.messageId===id && (proc.isStopped||proc.abortController?.signal?.aborted));
         };
@@ -19578,8 +19602,9 @@ function createReplyGuard(context, stream) {
     }
     const replyGuard=createReplyGuard(()=>SillyTavern.getContext(),()=>pcHost?.streamingProcessor);
     cleanups.push(replyGuard.stop);
-    const onCharMsg = id => {
-        const valid=replyGuard.claim(Number(id));
+    const onCharMsg = (id, source) => {
+        if(source==='command')return;
+        const valid=replyGuard.claim(Number(id),source);
         if(!valid){onRendered(id);comic.render(Number(id));return;}
         setTimeout(() => { if(!valid())return; comic.render(Number(id)); void comic.process(Number(id)); }, 0);
         setTimeout(addMesButtons, 50);
