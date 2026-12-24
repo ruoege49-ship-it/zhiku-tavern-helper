@@ -1,3 +1,4 @@
+import {applyBaiBai} from './baibai-compat.mjs';
 import { buildDesk } from './desk/build.mjs';
 import {applyStudioFakeArtistCompatibility} from './studio-fake-artist-compat.mjs';
 import {applyBatchArtistFixCompatibility} from './batch-artist-fix-compat.mjs';
@@ -5760,6 +5761,7 @@ patch('function buildChatPrompt(scene, picks,', `function chatRoleScale(options)
 }
 function buildChatPrompt(scene, picks,`);
 patch('fixedTags, canSplit, buildChatPrompt,','fixedTags, canSplit, chatRoleScale, buildChatPrompt,');
+s=applyBaiBai(s,releaseSource);
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

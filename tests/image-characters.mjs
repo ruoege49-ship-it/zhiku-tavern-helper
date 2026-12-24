@@ -149,5 +149,9 @@ await adapter.generate('$小红-sfw-fullbody$, standing, $小蓝-sfw-fullbody$, 
 sandbox.__mod_nai.chatBackend=()=> 'comfy';
 const originalRefs=engine.charRefs;engine.charRefs=async()=>assert.fail('Comfy should skip reference file loads');
 await adapter.generate('$小红-sfw-fullbody$, standing');assert.equal(requests.at(-1).backend,'comfy');assert.equal(requests.at(-1).director,null);
+sandbox.__mod_nai.chatBackend=()=> 'baibai';
+await adapter.generate('$小红-sfw-fullbody$, standing, $小蓝-sfw-fullbody$, waving');
+assert.equal(requests.at(-1).backend,'baibai');assert.equal(requests.at(-1).director,null);
+assert.equal(requests.at(-1).chars.length,2);
 engine.charRefs=originalRefs;
 console.log('Per-image cast, payload, references, story boundary, editing and reload checks passed.');

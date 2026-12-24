@@ -13,6 +13,11 @@ function studio44(page,ui){
  const panel=pos.closest('section'),model=panel.firstElementChild,top=make('top44'),stage=make('stage44'),rail=make('rail44'),dock=make('dock44')
  const tools=q('.prompt-tools'),options=q('.pc-cfg').parentElement,actions=q('.compact16')
  panel.classList.add('studio44')
+ const selectedChannel=panel.querySelector('[data-scope=studio].on')?.dataset.v
+ if(selectedChannel==='baibai'){
+  options.querySelector('.pc-cfg')?.remove()
+  options.querySelector('[data-size="1024x1024"]')?.remove()
+ }
  panel.prepend(top,stage,dock)
  top.append(line,model)
  model.querySelector('h2')?.remove()
@@ -75,9 +80,9 @@ function studio44(page,ui){
  toggle(rail,fold('scene'),'bookmark44','固定词')
  toggle(rail,negatives,'neg44','负面')
  toggle(rail,fold('cast'),'cast','角色')
- toggle(rail,fold('i2i'),'image','垫图')
+ if(selectedChannel==='nai'||fold('i2i')?.querySelector('img'))toggle(rail,fold('i2i'),'image','垫图');else fold('i2i')?.remove()
  const vibe=make('btn44','button')
- vibe.type='button';vibe.dataset.act='nav';vibe.dataset.view='vibe';tool9(vibe,'palette','氛围','氛围');rail.append(vibe)
+ vibe.type='button';vibe.dataset.act='nav';vibe.dataset.view='vibe';tool9(vibe,'palette','氛围','氛围');if(selectedChannel==='nai')rail.append(vibe)
  const mini=q('.pc-mini')
  if(mini&&!mini.children.length)mini.remove()
  const foot=make('foot44')

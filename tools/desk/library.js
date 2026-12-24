@@ -194,6 +194,16 @@ function comic9(page){
    if(el.querySelector('[data-cstr="comicExtra"]'))target='常用'
    chunks[target].append(el)
   }
+  const provider=chunks['模型'].querySelector('[data-cs=comicBackend].on')
+  const channels=provider?.parentElement
+  if(channels){
+   const model=chunks['模型']
+   const heading=channels.previousElementSibling,description=channels.nextElementSibling
+   if(provider.dataset.v!=='nai'){
+    for(let el=model.firstElementChild;el&&el!==heading;el=el.nextElementSibling)el.style.setProperty('display','none','important')
+   }
+   model.prepend(heading,channels,description)
+  }
   set.append(bar,...Object.values(chunks));display()
   const shorten=(key,text)=>{const el=set.querySelector('[data-cs="'+key+'"]')?.parentElement.previousElementSibling;if(el?.matches('.pc-label'))el.textContent=text}
   shorten('comicSize','页面尺寸')
@@ -202,7 +212,7 @@ function comic9(page){
   shorten('comicText','对白显示')
   shorten('comicLayout','分格方式')
   const size=set.querySelector('[data-cs=comicSize]')?.parentElement.nextElementSibling
-  if(size?.matches('.pc-hint'))size.textContent='跨页自动使用横图。'
+  if(size?.matches('.pc-hint'))size.textContent=provider?.dataset.v==='baibai'?'跨页请求横图，实际尺寸和方向以柏宝绘为准。':'跨页自动使用横图。'
   const count=set.querySelector('[data-cpages]')
   if(count){count.placeholder='自定义页数';count.setAttribute('aria-label','自定义页数')}
   const lines=set.querySelector('[data-cs=comicText].on')

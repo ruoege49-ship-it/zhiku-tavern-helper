@@ -101,8 +101,8 @@ function refine(root,ui,d){
    }
    })
   })
-  const chat=find('chat'),body=q('.pc-fold-in',chat),nodes=[...body.children]
-  const modes=q('.pc-seg',body),mode=q('.on',modes)?.dataset.mode
+  const chat=find('chat'),body=q('.pc-fold-in',chat),nodes=[...body.children].filter(el=>!el.hasAttribute('data-channel-group'))
+  const modes=q('[data-act=illmode]',body).parentElement,mode=q('.on',modes)?.dataset.mode
   label(q('summary i',chat),{off:'手动选段',inline:'跟正文一起写',after:'写完再请求'}[mode])
   modes.previousElementSibling.querySelector('span')?.remove()
   label(modes.nextElementSibling,mode==='after'?'回复结束后额外请求一次 AI。':mode==='inline'?'聊天模型在回复中写入插图标记。':'选中正文后仍可手动生图。')
@@ -177,7 +177,7 @@ function refine(root,ui,d){
    choice('chatNoSplit','多人提示词','分开','合并')
   }
   fold('terms','聊天专用正负面词',nodes.slice(8,11))
-  body.prepend(...nodes.slice(11))
+  body.prepend(q('[data-channel-group]',body),...nodes.slice(11))
   label(q('[data-storylookauto]',body)?.parentElement.querySelector('small'),'每 '+(d.options.storyLookEvery||5)+' 楼调用一次 AI，记录发型、服装等变化。')
   const editor=q('.pc-illust-editor')
   if(editor){const area=q('textarea',editor)?.closest('label');if(area)fold('prompt','编辑正文转图指令',[...editor.children].slice([...editor.children].indexOf(area)))}

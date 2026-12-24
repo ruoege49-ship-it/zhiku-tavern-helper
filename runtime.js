@@ -2419,13 +2419,13 @@ function createComicController(deps) {
             if (!parsed.ok) throw new Error(parsed.reason);
             const st = style_();
             const [w, h] = size();
-            const comfy = opts().comicBackend === 'comfy';
+            const backend = opts().comicBackend || 'nai', comfy = backend === 'comfy' || backend === 'baibai';
             const textMode0 = ['draw', 'overlay', 'none'].includes(opts().comicText) ? opts().comicText : 'overlay';
             const textMode = comfy && textMode0 === 'draw' ? 'overlay' : textMode0;
             const mono = opts().comicColor === 'mono' ? 'manga, monochrome, greyscale, screentone, halftone, ink, high contrast, clean lineart, hatching' : '';
             const req = comicRequest(parsed, { stylePos: [st.pos, mono].filter(Boolean).join(', '), extraNeg: negativeFor(), width: w, height: h, textMode });
             running.set(job, 'run'); render(id);
-            const r = await generatePage(req, { backend: comfy ? 'comfy' : 'nai' });
+            const r = await generatePage(req, { backend });
             if (!snap.current()) return;
             const saved = await storeImage(r.image, `comic_${Date.now()}`);
             if (!saved?.url) throw new Error('漫画图片保存未返回地址');
@@ -2713,7 +2713,7 @@ function createComicController(deps) {
             box.closeModal = () => { panels.delete(box.closeModal); closeModal(); };
             panels.add(box.closeModal);
         }
-        const seg = (key, list, def) => { const cur = String(opts()[key] ?? def); return `<div class="pc-seg ${list.length === 3 ? 'three' : ''}" style="${list.length > 3 ? `grid-template-columns:repeat(${list.length},minmax(0,1fr))` : ''}">${list.map(([v, t]) => `<button class="${cur === String(v) ? 'on' : ''}" data-cs="${key}" data-v="${v}">${t}</button>`).join('')}</div>`; };
+        const seg = (key, list, def) => { const cur = key==='comicText' && opts().comicBackend==='baibai' && opts().comicText==='draw' ? 'overlay' : String(opts()[key] ?? def); return `<div class="pc-seg ${list.length === 3 ? 'three' : ''}" style="${list.length > 3 ? `grid-template-columns:repeat(${list.length},minmax(0,1fr))` : ''}">${list.map(([v, t]) => `<button class="${cur === String(v) ? 'on' : ''}" data-cs="${key}" data-v="${v}">${t}</button>`).join('')}</div>`; };
         const sw = (key, text, small, def = false) => `<label class="pc-switch"><input type="checkbox" data-cw="${key}" ${(opts()[key] ?? def) ? 'checked' : ''}><span></span>${text}${small ? `<small>${small}</small>` : ''}</label>`;
         const draw = () => {
             const d = getData(), o = opts();
@@ -2722,7 +2722,7 @@ function createComicController(deps) {
             const st = style_();
             const neg = o.comicNeg ?? COMIC_DEFAULT_NEGATIVE;
             const posBad = comicPositiveConflicts(st.pos), negBad = comicNegativeConflicts([st.neg, neg].join(', '), { monochrome: o.comicColor === 'mono' });
-            const tavern = deps.naiMode?.() === 'tavern';
+            const tavern = (opts().comicBackend || 'nai') === 'nai' && deps.naiMode?.() === 'tavern';
             root.innerHTML = `${box ? '<div class="pc-row-between"><h3 class="pc-h3" style="margin:0">漫画设置</h3><button class="pc-btn small" data-cx>好了</button></div>' : ''}
               ${tavern ? '<div class="pc-banwarn">⚠ 现在用的是酒馆里的 key：画不了漫画（分人物），到 NovelAI 设置里改成自己填 key 或第三方站点。</div>' : ''}
               <div class="pc-label">开关</div>
@@ -2750,13 +2750,13 @@ function createComicController(deps) {
               </div>`; })()}
               <div class="pc-hint">只管漫画，不影响单张生图和聊天插图。灰字是现在生图设置里的值，不填就用它。步数超过 28 会多扣 Anlas。</div>
               <div class="pc-label">用什么画</div>
-              ${seg('comicBackend', [['nai', 'NovelAI'], ['comfy', '本地 ComfyUI']], 'nai')}
-              <div class="pc-hint">ComfyUI 用「Comfy」页选的模型、工作流和参数。分人物的提示词会合在一起发；ComfyUI 画不了字，对白会自动改成「插件叠字」。</div>
+              ${seg('comicBackend', [['nai', 'NovelAI'], ['comfy', 'ComfyUI'], ['baibai','柏宝绘']], 'nai')}
+              <div class="pc-hint">${opts().comicBackend==='baibai' ? esc(__mod_nai.baiBaiHint())+' 对白由智库叠字，分镜位置由模型决定。' : opts().comicBackend==='comfy' ? '使用智库 Comfy 页的工作流，合并人物词，由智库叠字。' : '使用智库的 NovelAI 设置。'}</div>
               <div class="pc-label">颜色</div>
               ${seg('comicColor', [['color', '彩色'], ['mono', '黑白网点']], 'color')}
               ${opts().comicColor === 'mono' ? `${sw('comicPureMono', '显示时去掉色偏', 'NAI 画黑白常带一点黄 / 蓝，打开后看的时候转成纯灰度（下载的还是原图）', true)}<div class="pc-hint">黑白模式会加上网点、排线、墨线、高对比这类标签，分镜也会多用集中线、速度线、涂黑和留白；对白默认竖排。</div>` : ''}
               <div class="pc-label">对白怎么出现</div>
-              ${seg('comicText', [['overlay', '插件叠字'], ['draw', 'NAI 画进图'], ['none', '不要对白']], 'overlay')}
+              ${seg('comicText', opts().comicBackend==='baibai' ? [['overlay','插件叠字'],['none','不要对白']] : [['overlay', '插件叠字'], ['draw', 'NAI 画进图'], ['none', '不要对白']], 'overlay')}
               <div class="pc-hint">NAI 画中文常常乱码，「插件叠字」让 NAI 只画画面，对白由浏览器显示，位置按每格开头的位置描述或 2x2 布局估算，未标位置时按顺序排列，字号跟着图片宽度缩放；下载的仍是未叠字原图。</div>
               <div class="pc-label">叠字大小</div>
               ${seg('comicCapSize', [['xs', '特小'], ['s', '小'], ['m', '中'], ['l', '大'], ['hide', '不显示']], 's')}
@@ -2950,12 +2950,12 @@ function createComicController(deps) {
         const parsed = parseComicPage(inner);
         if (!parsed.ok) throw new Error(parsed.reason);
         const st = style_(), [w, h] = size();
-        const comfy = opts().comicBackend === 'comfy';
+        const backend = opts().comicBackend || 'nai', comfy = backend === 'comfy' || backend === 'baibai';
         const textMode0 = ['draw', 'overlay', 'none'].includes(opts().comicText) ? opts().comicText : 'overlay';
         const textMode = comfy && textMode0 === 'draw' ? 'overlay' : textMode0;
         const mono = opts().comicColor === 'mono' ? 'manga, monochrome, greyscale, screentone, halftone, ink, high contrast, clean lineart, hatching' : '';
         const req = comicRequest(parsed, { stylePos: [st.pos, mono].filter(Boolean).join(', '), extraNeg: negativeFor(), width: w, height: h, textMode });
-        const r = await generatePage(req, { backend: comfy ? 'comfy' : 'nai' });
+        const r = await generatePage(req, { backend });
         const saved = await storeImage(r.image, `comic_${Date.now()}`);
         if (!saved?.url) throw new Error('漫画图片保存未返回地址');
         Promise.resolve(recordImage?.({ dataUrl: r.image, url: saved.url, raw: inner, sent: r.sent, from: 'comic' })).catch(() => {});
@@ -4500,7 +4500,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.54（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.55（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4666,7 +4666,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.54';
+globalThis.__PC_VERSION = '0.9.55';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -6509,7 +6509,57 @@ function naiRequestSnapshot(value, key = '', image = false) {
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,naiRequestSnapshot(v,k,image)]));
     return value;
 }
+/** Public API v1 only. Never read another extension's storage or credentials. */
+function baiBaiStatus() {
+    const api = globalThis.STBaiBaiImage;
+    if (!api) throw new Error('未检测到柏宝绘，请启用插件后重试。');
+    if (api.apiVersion !== 1 || typeof api.getBackendStatus !== 'function' || typeof api.generate !== 'function')
+        throw new Error('柏宝绘接口版本不兼容，需要公开接口 v1。');
+    const status = api.getBackendStatus();
+    if (!status?.configured) throw new Error(status?.reason || '请先在柏宝绘配置出图方案。');
+    return {api, status};
+}
+
+function baiBaiHint() {
+    try {
+        const {status} = baiBaiStatus();
+        return (status.backend === 'nai' ? '柏宝绘 NAI · 负面词使用柏宝绘方案。' : '柏宝绘 ComfyUI · 使用当前工作流。')
+            + '尺寸和计费按柏宝绘方案，不传参考图。' + (!status.supportsCharacters ? '不支持分角色，多人请切换方案。' : '');
+    } catch (e) { return String(e.message || e); }
+}
+
+async function generateBaiBai(opts) {
+    const {api,status} = baiBaiStatus();
+    if (opts.i2i?.image) throw new Error('柏宝绘公开接口不支持垫图，请移除垫图或切换渠道。');
+    const s = settings();
+    const size = Number(opts.width || s.novelai_width) > Number(opts.height || s.novelai_height) ? 'landscape' : 'portrait';
+    const chars = (opts.chars || []).filter(c => String(c?.prompt || '').trim());
+    const req = {prompt:String(opts.positive || '').trim(),size,save:false};
+    if (status.backend === 'comfyui' && opts.negative) req.negative = opts.negative;
+    const seed = Number(opts.seed ?? s.novelai_seed);
+    if (Number.isSafeInteger(seed) && seed > 0) req.seed = seed;
+    if (chars.length && status.supportsCharacters) {
+        if (opts.comic && chars.length > 6) throw new Error('这页超过六个人物栏，请减少分格或拆页后重试。');
+        req.characters = chars.slice(0,6).map((c,i)=>({name:c.name || '角色'+(i+1),tag:c.prompt.trim()}));
+        if (!req.prompt) req.prompt = chars.length === 1 ? 'solo' : 'group';
+    } else if (chars.length) {
+        if (chars.length > 1) throw new Error('柏宝绘当前方案不支持分角色，请切换至支持多角色的 NAI 方案。');
+        req.prompt = [req.prompt,chars[0].prompt].filter(Boolean).join(', ');
+        if (status.backend === 'comfyui') req.negative = [req.negative,chars[0].uc].filter(Boolean).join(', ');
+    }
+    if (!req.prompt) throw new Error('柏宝绘需要正面提示词。');
+    const result = await api.generate(req,opts.signal ? {signal:opts.signal} : {});
+    if (!/^data:image\/(?:png|jpe?g|webp|avif);base64,[A-Za-z0-9+/]/i.test(result?.dataUrl || ''))
+        throw new Error('柏宝绘没有返回有效图片，请检查柏宝绘的出图记录。');
+    if (req.characters && result.charactersApplied === false)
+        globalThis.toastr?.warning?.('柏宝绘没有应用分角色提示词，已保留本次图片。','智库');
+    const sent = {backend:'baibai',model:status.model,seed:result.seed,size:size==='landscape'?'请求横图':'请求竖图',
+        prompt:req.prompt,negative:status.backend==='nai'?'由柏宝绘方案决定':req.negative || '',
+        chars:result.charactersApplied===false?[]:(req.characters||[]).map(c=>c.tag)};
+    return {image:result.dataUrl,sent};
+}
 function generate(opts) {
+    if (opts.backend === 'baibai') return generateBaiBai(opts);
     opts={...opts,src:opts.src || '其他生图入口'};
     const cfg=settings(),nai=opts.backend!=='comfy'&&cfg.naiMode!=='gpt';
     const divided=nai&&cfg.naiMode!=='tavern'&&(opts.comic||cfg.novelaimode!=='nai-diffusion-3')&&!(cfg.naiMode==='site'&&String(cfg.naiSiteSimple)==='true'&&!opts.comic);
@@ -6545,7 +6595,7 @@ const COMFY_WORKFLOW = {
 };
 const comfyUrl = (s = settings()) => String(s.comfyUrl || '').trim().replace(/\/+$/, '');
 const comfyReady = (s = settings()) => !!comfyUrl(s);
-const chatBackend = (s = settings()) => String(s.comfyChat) === 'true' ? 'comfy' : 'nai';
+const chatBackend = (s = settings()) => s.comfyChat === 'baibai' ? 'baibai' : String(s.comfyChat) === 'true' ? 'comfy' : 'nai';
 /** 没填过的话，从酒馆自带「图片生成」插件的 ComfyUI 设置里搬过来；那边也没有就用本机 8188 */
 function comfyAutoConfig() {
     const s = settings();
@@ -7364,7 +7414,7 @@ async function inpaintRequest({ image, mask, prompt, negative, width, height, st
     return imageFromResponse(buf);
 }
 
-return { validSeed, toBraces, countWeightBlocks, negWeighted, withModel, anlasRefresh, anlasNow: () => pcAnlas, onAnlas: f => { pcAnlasSubs.add(f); return () => pcAnlasSubs.delete(f); }, adoptModelParams, comfyReady, chatBackend, comfyAutoConfig, comfyConnect, comfyUseWorkflow, uiToApi, comfyObjectInfo, naiToSd, uiToApi, fillWorkflow, COMFY_Q, COMFY_UC, stopQueue:()=>{siteStopped=true;http.stop();__naiGate.stop();stopGpt();}, MODELS, SAMPLERS, SCHEDULES, settings, save, isReady, ucpValue, buildParameters, generate, unzipFirstImage, testConnection, importFromZhihuiji, encKey, vibeSupported, encodeVibe, parseVibeFile, charRefSupported, inpaintModel, inpaint };
+return { validSeed, toBraces, countWeightBlocks, negWeighted, withModel, anlasRefresh, anlasNow: () => pcAnlas, onAnlas: f => { pcAnlasSubs.add(f); return () => pcAnlasSubs.delete(f); }, adoptModelParams, baiBaiHint, baiBaiStatus, comfyReady, chatBackend, comfyAutoConfig, comfyConnect, comfyUseWorkflow, uiToApi, comfyObjectInfo, naiToSd, uiToApi, fillWorkflow, COMFY_Q, COMFY_UC, stopQueue:()=>{siteStopped=true;http.stop();__naiGate.stop();stopGpt();}, MODELS, SAMPLERS, SCHEDULES, settings, save, isReady, ucpValue, buildParameters, generate, unzipFirstImage, testConnection, importFromZhihuiji, encKey, vibeSupported, encodeVibe, parseVibeFile, charRefSupported, inpaintModel, inpaint };
 })();
 
 // ───── engine.js ─────
@@ -7491,7 +7541,8 @@ function chibiChars(opts) {
 }
 
 async function run(opts) {
-    if (opts.backend === 'comfy') { if (!N.comfyReady()) throw new Error('还没连上 ComfyUI，到智库「Comfy」页看看'); opts.noVibe = true; opts.director = null; }
+    if (opts.backend === 'baibai') { opts.noVibe = true; opts.director = null; opts.refs = null; }
+    else if (opts.backend === 'comfy') { if (!N.comfyReady()) throw new Error('还没连上 ComfyUI，到智库「Comfy」页看看'); opts.noVibe = true; opts.director = null; }
     else if (!N.isReady()) throw new Error('还没填 NovelAI key，到「设置」最上面填');
     runtime.busy++;
     try {
@@ -9437,8 +9488,9 @@ function countTags(chars) {
 const snap = v => { const g = [0.1, 0.3, 0.5, 0.7, 0.9]; v = Number(v); return Number.isFinite(v) ? g.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a) : 0.5; };
 
 /** 能不能分角色（酒馆转发和 V3 不行） */
-function canSplit() {
+function canSplit({chat=true}={}) {
     const s = N.settings();
+    if ((chat ? N.chatBackend?.() : s.studioBackend) === 'baibai') return true;
     return s.naiMode !== 'tavern' && s.novelaimode !== 'nai-diffusion-3' && !(s.naiMode === 'site' && String(s.naiSiteSimple) === 'true');
 }
 
@@ -9499,7 +9551,7 @@ function buildChatPrompt(scene, picks, { nsfw = hasNsfwRating(scene) } = {}) {
     const d = getData();
     const artist = d.active ? M.ticketString(d, d.active) : '';
     // NAI keeps only six character captions. Keep an explicitly visible player in the last slot.
-    if (picks.length > 6 && !d.options.chatNoSplit && canSplit() && (N.chatBackend?.() || 'nai') === 'nai') {
+    if (picks.length > 6 && !d.options.chatNoSplit && canSplit() && (N.chatBackend?.() || 'nai') !== 'comfy') {
         const player = picks.findIndex(p=>p.char.kind==='user'||String(p.char.key||'').startsWith('user:'));
         if (player >= 6) picks = [...picks.slice(0,5),picks[player],...picks.slice(5,player),...picks.slice(player+1)];
     }
@@ -9526,7 +9578,7 @@ function buildChatPrompt(scene, picks, { nsfw = hasNsfwRating(scene) } = {}) {
     const { positive, negative } = E.composeStudio({ pos: base, neg: chatNeg });
     return {
         positive, negative,
-        chars: picks.map(p => ({ prompt: soloize([frame && frame.chibi ? CHIBI_CHAR : '', fixedTags(p.char, { nsfw, nude: nsfw && /\b(?:nude|naked|completely nude|topless|bottomless|undressing|undressed|no clothes|clothes removed)\b/i.test(String(p.tags || '')) }), p.tags].filter(Boolean).join(', ')), uc: [p.char.negative, p.uc].filter(Boolean).join(', '), center: { x: snap(p.x), y: snap(p.y) } })),
+        chars: picks.map(p => ({ name:p.char.name, prompt: soloize([frame && frame.chibi ? CHIBI_CHAR : '', fixedTags(p.char, { nsfw, nude: nsfw && /\b(?:nude|naked|completely nude|topless|bottomless|undressing|undressed|no clothes|clothes removed)\b/i.test(String(p.tags || '')) }), p.tags].filter(Boolean).join(', ')), uc: [p.char.negative, p.uc].filter(Boolean).join(', '), center: { x: snap(p.x), y: snap(p.y) } })),
     };
 }
 
@@ -9567,10 +9619,10 @@ function chatText(upTo, n = 6) {
 
 /** 给第 mesId 楼生一张图，插到这一楼后面。返回 dataUrl */
 async function generateForMessage(mesId, { onStep } = {}) {
-    if ((typeof __mod_nai === 'undefined' || __mod_nai.chatBackend?.() !== 'comfy') && !N.isReady()) throw new Error('还没填 NovelAI key，到画师库 → 设置填');
+    if ((typeof __mod_nai === 'undefined' || (__mod_nai.chatBackend?.() || 'nai') === 'nai') && !N.isReady()) throw new Error('还没填 NovelAI key，到画师库 → 设置填');
     const c = ctx();
     if (!c.chat?.[mesId]) throw new Error('找不到这一楼');
-    const cast = currentCast().filter(x => x.on).map(x => x.char);
+    const cast = currentCast(true).filter(x => x.on).map(x => x.char);
     onStep?.('AI 正在写画面…');
     const sc = await T.sceneFromChat(chatText(mesId), cast.map(ch => ({ name: ch.name, story: ch.outfitMode === 'story' })));
     const picks = [];
@@ -9579,10 +9631,10 @@ async function generateForMessage(mesId, { onStep } = {}) {
         if (ch && !picks.some(q => q.char === ch)) picks.push({ char: ch, tags: p.tags, x: p.x, y: p.y });
     }
     const prompt = buildChatPrompt(sc.scene, picks);
-    onStep?.(N.chatBackend() === 'comfy' ? 'ComfyUI 正在画…' : 'NovelAI 正在画…');
+    onStep?.(N.chatBackend() === 'baibai' ? '柏宝绘正在画…' : N.chatBackend() === 'comfy' ? 'ComfyUI 正在画…' : 'NovelAI 正在画…');
     // 只用出场角色在角色页里绑的角色参考
     const bound = [...new Set(picks.map(p => p.char.charRef).filter(id => id && getData().charRefGroups?.[id]))];
-    const director = N.chatBackend() !== 'comfy' && bound.length ? await E.charRefs(bound) : null;
+    const director = N.chatBackend() === 'nai' && bound.length ? await E.charRefs(bound) : null;
     const image = await E.generateFull({ ...prompt, director, backend: (typeof __mod_nai !== 'undefined' && __mod_nai.chatBackend?.()) || 'nai' });
     await insertImage(mesId, image);
     return image;
@@ -9854,7 +9906,7 @@ function studioCastPrompt({ pos = '', neg = '', scene = '' }, cast) {
         return { framing, ...E.composeStudio({ pos: M.mergeTags(pos, lead, ...picks.map(p => [p.look, p.act].filter(Boolean).join(', ')), scene, ...picks.map(p => p.fit)), neg: negAll, scene: '' }), chars: [], picks };
     }
     const r = E.composeStudio({ pos: M.mergeTags(hasCount ? '' : countTags(chars), pos), neg, scene });
-    return { framing, ...r, chars: picks.map(p => ({ prompt: soloize(frame && frame.chibi ? [CHIBI_CHAR, p.tags].filter(Boolean).join(', ') : p.tags), uc: p.char.negative || '', center: { x: p.x, y: 0.5 } })), picks };
+    return { framing, ...r, chars: picks.map(p => ({ name:p.char.name, prompt: soloize(frame && frame.chibi ? [CHIBI_CHAR, p.tags].filter(Boolean).join(', ') : p.tags), uc: p.char.negative || '', center: { x: p.x, y: 0.5 } })), picks };
 }
 /** 入画角色绑的长相参考组 */
 function studioCastRefs(picks) {
@@ -10645,7 +10697,7 @@ const __mod_marker=createMarkerController({
             else if(lost.length){toastr.warning(`正文画师串「${tkName}」里有 ${lost.length} 个画师没进提示词：${lost.join('、')}`,'智库 · 标记生图',{timeOut:6000});}
             const srcNote=(where?.src||'正文插图')+(d.active?` · 画师串「${tkName}」${lost.length?`（缺 ${lost.length} 个画师）`:'（已带上）'}`:' · 没选画师串');
             const bound=[...new Set((hit?.cast||[]).map(ch=>ch.charRef).filter(id=>id&&d.charRefGroups?.[id]))];
-            const image=await __mod_engine.generateFull({src:srcNote,positive,negative,...(chars?.length?{chars}:{}),backend:(typeof __mod_nai!=='undefined'&&__mod_nai.chatBackend?.()||'nai'),director:__mod_nai.chatBackend?.()!=='comfy'&&bound.length?await __mod_engine.charRefs(bound):null});__mod_engine.afterChatImage();return image;},
+            const image=await __mod_engine.generateFull({src:srcNote,positive,negative,...(chars?.length?{chars}:{}),backend:(typeof __mod_nai!=='undefined'&&__mod_nai.chatBackend?.()||'nai'),director:(__mod_nai.chatBackend?.()||'nai')==='nai'&&bound.length?await __mod_engine.charRefs(bound):null});__mod_engine.afterChatImage();return image;},
         resolveUrl:u=>pcLocal.url(u),upload:async(image,name)=>{const r=await pcStoreImage(image,name);void pcRecordImage({dataUrl:image,url:r?.url,raw:pcMarkerRaw,sent:__mod_engine.runtime.lastSent,from:'chat'}).catch(e=>console.warn('[智库] 历史生图没存上',e));return r;},notify:(message,level)=>toastr[level]?.(message,'智库 · 标记生图')
     });
 let pcManualUpdate;
@@ -10754,8 +10806,8 @@ function refine(root,ui,d){
    }
    })
   })
-  const chat=find('chat'),body=q('.pc-fold-in',chat),nodes=[...body.children]
-  const modes=q('.pc-seg',body),mode=q('.on',modes)?.dataset.mode
+  const chat=find('chat'),body=q('.pc-fold-in',chat),nodes=[...body.children].filter(el=>!el.hasAttribute('data-channel-group'))
+  const modes=q('[data-act=illmode]',body).parentElement,mode=q('.on',modes)?.dataset.mode
   label(q('summary i',chat),{off:'手动选段',inline:'跟正文一起写',after:'写完再请求'}[mode])
   modes.previousElementSibling.querySelector('span')?.remove()
   label(modes.nextElementSibling,mode==='after'?'回复结束后额外请求一次 AI。':mode==='inline'?'聊天模型在回复中写入插图标记。':'选中正文后仍可手动生图。')
@@ -10830,7 +10882,7 @@ function refine(root,ui,d){
    choice('chatNoSplit','多人提示词','分开','合并')
   }
   fold('terms','聊天专用正负面词',nodes.slice(8,11))
-  body.prepend(...nodes.slice(11))
+  body.prepend(q('[data-channel-group]',body),...nodes.slice(11))
   label(q('[data-storylookauto]',body)?.parentElement.querySelector('small'),'每 '+(d.options.storyLookEvery||5)+' 楼调用一次 AI，记录发型、服装等变化。')
   const editor=q('.pc-illust-editor')
   if(editor){const area=q('textarea',editor)?.closest('label');if(area)fold('prompt','编辑正文转图指令',[...editor.children].slice([...editor.children].indexOf(area)))}
@@ -11156,6 +11208,16 @@ function comic9(page){
    if(el.querySelector('[data-cstr="comicExtra"]'))target='常用'
    chunks[target].append(el)
   }
+  const provider=chunks['模型'].querySelector('[data-cs=comicBackend].on')
+  const channels=provider?.parentElement
+  if(channels){
+   const model=chunks['模型']
+   const heading=channels.previousElementSibling,description=channels.nextElementSibling
+   if(provider.dataset.v!=='nai'){
+    for(let el=model.firstElementChild;el&&el!==heading;el=el.nextElementSibling)el.style.setProperty('display','none','important')
+   }
+   model.prepend(heading,channels,description)
+  }
   set.append(bar,...Object.values(chunks));display()
   const shorten=(key,text)=>{const el=set.querySelector('[data-cs="'+key+'"]')?.parentElement.previousElementSibling;if(el?.matches('.pc-label'))el.textContent=text}
   shorten('comicSize','页面尺寸')
@@ -11164,7 +11226,7 @@ function comic9(page){
   shorten('comicText','对白显示')
   shorten('comicLayout','分格方式')
   const size=set.querySelector('[data-cs=comicSize]')?.parentElement.nextElementSibling
-  if(size?.matches('.pc-hint'))size.textContent='跨页自动使用横图。'
+  if(size?.matches('.pc-hint'))size.textContent=provider?.dataset.v==='baibai'?'跨页请求横图，实际尺寸和方向以柏宝绘为准。':'跨页自动使用横图。'
   const count=set.querySelector('[data-cpages]')
   if(count){count.placeholder='自定义页数';count.setAttribute('aria-label','自定义页数')}
   const lines=set.querySelector('[data-cs=comicText].on')
@@ -11557,6 +11619,11 @@ function studio44(page,ui){
  const panel=pos.closest('section'),model=panel.firstElementChild,top=make('top44'),stage=make('stage44'),rail=make('rail44'),dock=make('dock44')
  const tools=q('.prompt-tools'),options=q('.pc-cfg').parentElement,actions=q('.compact16')
  panel.classList.add('studio44')
+ const selectedChannel=panel.querySelector('[data-scope=studio].on')?.dataset.v
+ if(selectedChannel==='baibai'){
+  options.querySelector('.pc-cfg')?.remove()
+  options.querySelector('[data-size="1024x1024"]')?.remove()
+ }
  panel.prepend(top,stage,dock)
  top.append(line,model)
  model.querySelector('h2')?.remove()
@@ -11619,9 +11686,9 @@ function studio44(page,ui){
  toggle(rail,fold('scene'),'bookmark44','固定词')
  toggle(rail,negatives,'neg44','负面')
  toggle(rail,fold('cast'),'cast','角色')
- toggle(rail,fold('i2i'),'image','垫图')
+ if(selectedChannel==='nai'||fold('i2i')?.querySelector('img'))toggle(rail,fold('i2i'),'image','垫图');else fold('i2i')?.remove()
  const vibe=make('btn44','button')
- vibe.type='button';vibe.dataset.act='nav';vibe.dataset.view='vibe';tool9(vibe,'palette','氛围','氛围');rail.append(vibe)
+ vibe.type='button';vibe.dataset.act='nav';vibe.dataset.view='vibe';tool9(vibe,'palette','氛围','氛围');if(selectedChannel==='nai')rail.append(vibe)
  const mini=q('.pc-mini')
  if(mini&&!mini.children.length)mini.remove()
  const foot=make('foot44')
@@ -11733,7 +11800,7 @@ const zSettings = () => { try { return SillyTavern.getContext().extensionSetting
 // ═════════════════════ 外框 ═════════════════════
 
 function openWindow(view) {
-    if (!view && !N.isReady()) view = 'settings';
+    if (!view && !N.isReady() && !['baibai','comfy'].includes(N.settings().studioBackend)) view = 'settings';
     if (!root) {
         root = DOC.createElement('div');
         root.id = 'pc-root';
@@ -12507,7 +12574,7 @@ function paramFields(s, { withSize = false } = {}) {
         <label class="pc-field span2"><span>噪声表</span><select data-st="Schedule">${N.SCHEDULES.map(([v, t]) => `<option value="${v}" ${v === s.Schedule ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="pc-field span2"><span>CFG 修正</span><input type="number" step="0.01" data-st="cfg_rescale" value="${esc(s.cfg_rescale)}"></label>
       </div>
-      <label class="pc-switch"><input type="checkbox" data-st-check="naiFreeOnly" ${String(s.naiFreeOnly) !== 'false' ? 'checked' : ''}><span></span>只出不花 Anlas 的图（Opus）<small>发出去前自动压回免费范围：28 步以内、1024×1024 以内、一次一张、氛围最多 4 张。角色参考（每张多扣 5 点）、垫图、局部重绘是你自己开的，照发、会扣点。V5 超了每周额度也会扣，换 4.5 就不会。</small></label>
+      <label class="pc-switch"><input type="checkbox" data-st-check="naiFreeOnly" ${String(s.naiFreeOnly) !== 'false' ? 'checked' : ''}><span></span>只出不花 Anlas 的图（Opus）<small>此限制不适用于柏宝绘。发出去前自动压回免费范围：28 步以内、1024×1024 以内、一次一张、氛围最多 4 张。角色参考（每张多扣 5 点）、垫图、局部重绘是你自己开的，照发、会扣点。V5 超了每周额度也会扣，换 4.5 就不会。</small></label>
       <label class="pc-switch"><input type="checkbox" data-st-check="nai3Variety" ${String(s.nai3Variety) === 'true' ? 'checked' : ''}><span></span>多样性加强（Variety+）<small>画面更多变化，偶尔会乱</small></label>
       ${/nai-diffusion-4-5/.test(s.novelaimode || '') ? `<label class="pc-switch"><input type="checkbox" data-st-check="v45Braces" ${String(s.v45Braces) !== 'false' ? 'checked' : ''}><span></span>V4.5 权重太多时自动换成括号写法<small>「N::」超过 8 个会满屏纹理，出图前换成 {} 写法，存下来的串不改</small></label>` : ''}`;
 }
@@ -12741,7 +12808,7 @@ function viewComfy(d) {
     </section>` : ''}
     <section class="pc-card pc-pad pc-mt">
       <div class="pc-label" style="margin-top:0">聊天里</div>
-      <label class="pc-switch"><input type="checkbox" data-st-check="comfyChat" ${String(s.comfyChat) === 'true' ? 'checked' : ''}><span></span>聊天插图也用 ComfyUI<small>关着就还是 NovelAI。漫画一直用 NovelAI。NovelAI 的生图页和这页互不影响。</small></label>
+      ${imageChannelHtml('chat')}
     </section>`;
 }
 function studioSavedRef(d) {
@@ -12759,8 +12826,18 @@ function useStudioForChat() {
     if (!ref) { toastr.warning('先保存当前画师串，再给正文用', '智库'); return; }
     E.setActive(ref); render();
 }
+function imageChannelHtml(scope) {
+    const studio = scope === 'studio';
+    const selected = studio ? N.settings().studioBackend || 'nai' : N.chatBackend();
+    const choices = [['nai',studio?'当前接口':'NovelAI'],['comfy','ComfyUI'],['baibai','柏宝绘']];
+    const note = selected === 'baibai' ? N.baiBaiHint() : selected === 'comfy' ? '使用智库 Comfy 页的工作流。' : '';
+    return `<div data-channel-group="${scope}"><div class="pc-label">${studio?'单张生图渠道':'聊天插图渠道'}</div>
+      <div class="pc-seg three" role="group" aria-label="${studio?'单张生图渠道':'聊天插图渠道'}">${choices.map(([key,name])=>`<button type="button" class="${key===selected?'on':''}" aria-pressed="${key===selected}" data-act="image-channel" data-scope="${scope}" data-v="${key}">${name}</button>`).join('')}</div>
+      ${note?`<div class="pc-hint" role="status">${esc(note)}</div>` :''}</div>`;
+}
 function viewStudio(d) {
     const s = settingsST();
+    const external = ['baibai','comfy'].includes(s.studioBackend);
     loadStudio();
     const st = ui.studio;
     const w = Number(s.novelai_width) || 832, h = Number(s.novelai_height) || 1216;
@@ -12772,9 +12849,10 @@ function viewStudio(d) {
     const sizeBtn = (pw, ph, t) => `<button class="pc-pill ${pw === w && ph === h ? 'on' : ''}" data-act="studiosize" data-size="${pw}x${ph}">${t}</button>`;
     const modelName = (N.MODELS.find(m => m[0] === s.novelaimode) || [0, s.novelaimode])[1];
     return `
-    ${!N.isReady() ? `<section class="pc-card pc-pad pc-warn-card"><b>还没填 NovelAI key</b><div class="pc-hint">填好才能生图。</div><button class="pc-btn dark pc-mt-s" data-act="nav" data-view="settings">去填</button></section>` : ''}
+    ${!external && !N.isReady() ? `<section class="pc-card pc-pad pc-warn-card"><b>还没填 NovelAI key</b><div class="pc-hint">填好才能生图。</div><button class="pc-btn dark pc-mt-s" data-act="nav" data-view="settings">去填</button></section>` : ''}
     <section class="pc-card pc-pad ${!N.isReady() ? 'pc-mt' : ''}">
-      <div class="pc-row-between"><h2 class="pc-h2" style="margin:0">生成图片</h2>${s.naiMode === 'gpt' ? `<span class="pc-dim small">${esc(modelName)}</span>` : `<select data-st="novelaimode" title="换模型" style="width:auto;max-width:58%;padding:4px 8px;border-radius:999px;border:1.5px dashed var(--pc-dash);background:transparent;color:var(--pc-ink);font:inherit;font-size:13px">${N.MODELS.map(([v, t]) => `<option value="${v}" ${v === s.novelaimode ? 'selected' : ''}>${esc(t)}</option>`).join('')}${N.MODELS.some(m => m[0] === s.novelaimode) ? '' : `<option value="${esc(s.novelaimode)}" selected>${esc(modelName)}</option>`}</select>`}</div>
+      <div class="pc-row-between"><h2 class="pc-h2" style="margin:0">生成图片</h2>${external?'':s.naiMode === 'gpt' ? `<span class="pc-dim small">${esc(modelName)}</span>` : `<select data-st="novelaimode" title="换模型" style="width:auto;max-width:58%;padding:4px 8px;border-radius:999px;border:1.5px dashed var(--pc-dash);background:transparent;color:var(--pc-ink);font:inherit;font-size:13px">${N.MODELS.map(([v, t]) => `<option value="${v}" ${v === s.novelaimode ? 'selected' : ''}>${esc(t)}</option>`).join('')}${N.MODELS.some(m => m[0] === s.novelaimode) ? '' : `<option value="${esc(s.novelaimode)}" selected>${esc(modelName)}</option>`}</select>`}</div>
+      ${imageChannelHtml('studio')}
       <div class="pc-row-between" style="margin-top:10px"><span class="pc-label" style="margin:0">正面提示词</span><span class="pc-chips" style="margin:0;flex-wrap:wrap;justify-content:flex-end"><label class="pc-pill dashed tiny" style="cursor:pointer">${ui.img2pBusy ? '<span class="pc-busy">看图中</span>' : '看图写提示词'}<input type="file" accept="image/*" data-img2prompt hidden ${ui.img2pBusy ? 'disabled' : ''}></label><button class="pc-pill dashed tiny" data-act="ideapose" ${ui.ideaBusy ? 'disabled' : ''}>${ui.ideaBusy ? '<span class="pc-busy">构思中</span>' : '✦ 灵感写姿势'}</button><label class="pc-pill dashed tiny" style="cursor:pointer">${ui.poseBusy ? '<span class="pc-busy">读姿势中</span>' : '看图读姿势构图'}<input type="file" accept="image/*" data-imgpose hidden ${ui.poseBusy ? 'disabled' : ''}></label></span></div>
       <div class="pc-artline">
         ${(() => { const cv = owner && M.ticketCover(d, owner); return cv ? `<img class="pc-artcover" src="${esc(imgUrl(cv))}" alt="看例图" data-act="viewticket" data-type="${owner.type}" data-id="${esc(owner.id)}">` : seal(); })()}
@@ -12802,7 +12880,7 @@ function viewStudio(d) {
     </section>
     ${Number(s.novelai_seed) > 0 ? `<div class="pc-row-between pc-mt-s" style="font-size:13px;padding:6px 10px;border-radius:10px;background:#f4efe4;border:1.5px dashed #c98a3e"><span>种子：固定 <b class="mono">${esc(s.novelai_seed)}</b> · 每张都会很像</span><button class="pc-pill tiny dashed" data-act="seedrandom">改回随机</button></div>` : ''}
     <button class="pc-btn dark big pc-mt" data-act="generate" ${st.busy ? 'disabled' : ''}>${seal()}${st.busy ? '<span class="pc-busy">生成中</span>' : '生成'}</button>
-    ${pcAnlasLine('text-align:center;margin-top:6px')}
+    ${external?'':pcAnlasLine('text-align:center;margin-top:6px')}
     ${st.result ? `
     <section class="pc-card pc-mt pc-result">
       <img src="${esc(st.result)}" alt="生成结果" data-act="viewimg" data-src="${esc(st.result)}">
@@ -15297,6 +15375,7 @@ function viewSettings(d) {
 
     const marker=__mod_marker.settings();
     const chat = setFold('chat', '文生图标记', marker.auto ? '识别标记后自动生成' : '手动识别标记', `
+      ${imageChannelHtml('chat')}
       ${sw('markerAuto', '开启标记自动生图', '默认开启 · 回复出现完整生图标记时自动生成，提示词默认折叠')}${sw('imageExpanded', '图片默认展开', '开启：默认展开；关闭：默认折叠。立即应用到当前图片，并记住选择。')}
       <div class="pc-hint">用开始与结束标记包住提示词，例如 <code>${esc(marker.start)}1boy, solo, sunset${esc(marker.end)}</code>。只生成标记里的画面，图片放在原位置；没有标记的回复不生图。</div>
       <label class="pc-field"><span>开始标记（前缀）</span><input data-optstr="imageStartTag" value="${esc(marker.start)}" placeholder="image###"></label>
@@ -15494,6 +15573,13 @@ async function onClick(ev, outside = false) {
             case 'naimode': { const n = N.settings(); n.naiMode = el.dataset.mode; N.save(); ui.naiTest = null; render(); break; }
             case 'illprompt-save': case 'illprompt-default': case 'illprompt-preview': case 'illprompt-last':
                 await illustrationEditor(act); break;
+            case 'image-channel': {
+                const v=el.dataset.v, cfg=N.settings();
+                if(!['nai','comfy','baibai'].includes(v)) break;
+                if(el.dataset.scope==='studio') cfg.studioBackend=v;
+                else {cfg.comfyChat=v==='baibai'?v:String(v==='comfy');ui.setOpen.chat=true;}
+                N.save(); render(); break;
+            }
             case 'illmode': { ui.setOpen.chat = true; getData().options.illustMode = el.dataset.mode; commit(); break; }
             case 'navedit': pcNavEdit = !pcNavEdit; render(); break;
             case 'navhide': case 'navshow': {
@@ -16102,7 +16188,7 @@ async function onClick(ev, outside = false) {
                 await S.logsReady;
                 const head = [
                     `智库 ${globalThis.__PC_VERSION || ''} · ${new Date().toLocaleString()}`,
-                    `生图通道：${{ key: 'NovelAI 自己的 key', tavern: '酒馆里的 key', site: '第三方站点', gpt: 'OpenAI 兼容' }[s.naiMode] || s.naiMode} · 模型 ${s.novelaimode} · 正文出图用 ${N.chatBackend?.() === 'comfy' ? 'ComfyUI' : 'NovelAI'}`,
+                    `生图通道：${{ key: 'NovelAI 自己的 key', tavern: '酒馆里的 key', site: '第三方站点', gpt: 'OpenAI 兼容' }[s.naiMode] || s.naiMode} · 模型 ${s.novelaimode} · 正文出图用 ${N.chatBackend?.() === 'baibai' ? '柏宝绘' : N.chatBackend?.() === 'comfy' ? 'ComfyUI' : 'NovelAI'}`,
                     `正文插图：${{ off: '关', inline: '正文自己写标记', after: '回复后让 AI 选画面' }[o.illustMode || 'off'] || o.illustMode} · 最多 ${o.illustMax ?? 1} 张 · 识别标记自动生成 ${o.markerAuto === false ? '关' : '开'}`,
                     `正文画师串：${d.active ? M.ticketName(d, d.active) : '没选'} · 角色参考能用 ${N.charRefSupported() ? '是' : '否'} · 画师库 画师 ${Object.keys(d.artists).length} / 串 ${Object.keys(d.groups).length}`,
                 ].join('\n');
@@ -17078,9 +17164,10 @@ async function doGenerate() {
     if (st.generating || st.busy) return;
     st.generating = true;
     try {
-    if (!N.isReady()) { toastr.warning('先到设置里填 NovelAI key', '生成图片'); ui.view = 'settings'; render(); return; }
+    const backend=N.settings().studioBackend || 'nai';
+    if (backend==='nai' && !N.isReady()) { toastr.warning('先到设置里填 NovelAI key', '生成图片'); ui.view = 'settings'; render(); return; }
     if (!st.pos.trim() && !studioCast().length) { toastr.warning('正面提示词是空的', '生成图片'); return; }
-    if (!pcV5Zh() && T.hasChinese(st.pos.replace(/（[^（）]*）/g, ''))) {
+    if (backend==='nai' && !pcV5Zh() && T.hasChinese(st.pos.replace(/（[^（）]*）/g, ''))) {
         if (!(await confirmBox('正面提示词里有中文，NovelAI 看不懂中文。还是要生成吗？（中文描述可以写进下面的「固定提示词」，会自动转成标签）', { ok: '照样生成', cancel: '先不' }))) return;
     }
     if (st.sceneOn !== false && String(st.scene || '').trim() && !sceneReady()) {
@@ -17096,7 +17183,7 @@ async function doGenerate() {
         const cast = studioCast(), p = cast.length ? C.studioCastPrompt(parts, cast) : E.composeStudio(parts);
         const ids = cast.length ? C.studioCastRefs(p.picks) : null;
         const i2i = g.image ? { image: await i2iImage(g.image, width, height), strength: g.strength ?? 0.7, noise: g.noise ?? 0 } : null;
-        st.result = await E.generateFull({ i2i, width, height, positive: p.positive, negative: p.negative, chars: p.chars || [], director: ids ? (ids.length ? await E.charRefs(ids) : null) : undefined });
+        st.result = await E.generateFull({ backend, i2i, width, height, positive: p.positive, negative: p.negative, chars: p.chars || [], director: backend!=='nai' ? null : ids ? (ids.length ? await E.charRefs(ids) : null) : undefined });
         st.sent = E.runtime.lastSent;
         rememberScene(scene, sceneOn);
         // 存起来（默认本地浏览器），记到历史生图里；关掉智库、刷新页面后也能找回来
@@ -19131,7 +19218,7 @@ function onChatClick(ev) {
         ev.stopPropagation();
         const id = Number(cm.closest('.mes')?.getAttribute('mesid'));
         if (!Number.isFinite(id)) return;
-        if (!N.isReady()) { toastr.warning('先到智库设置里填 NovelAI key', '智库 · 漫画'); return; }
+        if ((getData().options.comicBackend || 'nai') === 'nai' && !N.isReady()) { toastr.warning('先到智库设置里填 NovelAI key', '智库 · 漫画'); return; }
         void globalThis.__zhikuComic?.adapt(id);
         return;
     }
@@ -19515,7 +19602,7 @@ async function start() {
     cleanups.push(() => { illustrationPlanner.stop(); illustrationLastRequest = null; });
     const comic = createComicController({
         document: DOC, getContext: () => SillyTavern.getContext(), getData, commit: () => __mod_store.commit({ silent: true }), model: __mod_model,
-        generatePage: async (req, o = {}) => { let director = null; if (o.backend !== 'comfy') { try { director = await pcComicRefs(req); } catch (e) { console.warn('[智库] 漫画角色参考', e); } } return N.generate({ ...req, comic: true, ...(director ? { director } : {}), ...(o.backend === 'comfy' ? { backend: 'comfy', src: '漫画' } : { src: '漫画' }) }); }, naiSize: () => { const s = N.settings(); return [Number(s.novelai_width) || 832, Number(s.novelai_height) || 1216]; },
+        generatePage: async (req, o = {}) => { let director = null; if (!o.backend || o.backend === 'nai') { try { director = await pcComicRefs(req); } catch (e) { console.warn('[智库] 漫画角色参考', e); } } return N.generate({ ...req, comic: true, ...(director ? { director } : {}), backend:o.backend || 'nai', src:'漫画' }); }, naiSize: () => { const s = N.settings(); return [Number(s.novelai_width) || 832, Number(s.novelai_height) || 1216]; },
         naiLists: () => ({ samplers: N.SAMPLERS, schedules: N.SCHEDULES }),
         naiNow: () => { const s = N.settings(); return { steps: Number(s.novelai_steps) || 28, cfg: Number(s.nai3Scale) || 5, rescale: Number(s.cfg_rescale) || 0, sampler: (N.SAMPLERS.find(x => x[0] === s.novelai_sampler) || [0, s.novelai_sampler || ''])[1], schedule: s.Schedule || 'karras' }; }, storeImage: pcStoreImage, resolveUrl: u => pcLocal.url(u), dropImage: pcDropImage,
         recordImage: shot => pcRecordImage(shot), askVision: (s, u, img, o) => __mod_translate.askVision(s, u, img, o), askLLM: (s, u, o) => { const n = Math.round(Number(getData().options.comicMaxTokens)); return __mod_translate.askLLM(s, u, { ...o, fn: 'comic', ...(n >= 256 ? { exactTokens: n } : {}) }); },
@@ -19654,8 +19741,8 @@ function createReplyGuard(context, stream) {
         cleanups.push(() => panel.remove());
     }
 
-    if (N.isReady()) toastr.success('打开方式：扩展设置里的「打开智库」、魔棒菜单里的「智库」、界面右边的小票根。', '智库已加载', { timeOut: 6000 });
-    else toastr.info('第一次用：打开智库 → 设置，填 NovelAI key。', '智库已加载', { timeOut: 8000 });
+    if (N.isReady() || N.chatBackend()!=='nai' || N.settings().studioBackend==='baibai') toastr.success('打开方式：扩展设置里的「打开智库」、魔棒菜单里的「智库」、界面右边的小票根。', '智库已加载', { timeOut: 6000 });
+    else toastr.info('在生图页选择渠道，或到设置中配置聊天插图。', '智库已加载', { timeOut: 8000 });
     console.log('[智库] 脚本已加载');
 }
 
