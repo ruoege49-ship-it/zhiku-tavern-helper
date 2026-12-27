@@ -37,10 +37,10 @@ export function applyFrameChatCompatibility(s) {
         "    /** 楼层 iframe 里的文档也挂上双击 / 选段监听 */\n"
         + "    function attachFrame(fd){\n"
         + "        if(stopped||!fd||fd===doc||frames.has(fd))return;\n"
-        + "        frames.add(fd);fd.addEventListener('scroll',position,true);fd.addEventListener('click',clickParagraph);fd.addEventListener('keydown',escape);\n"
+        + "        frames.add(fd);listenPress(fd);fd.addEventListener('scroll',position,true);fd.addEventListener('click',clickParagraph);fd.addEventListener('keydown',escape);\n"
         + "        for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.addEventListener(event,schedule);\n"
         + "    }\n"
-        + "    return {capture,attachFrame,reset:dismiss,stop(){stopped=true;for(const fd of frames){try{fd.removeEventListener('scroll',position,true);fd.removeEventListener('click',clickParagraph);fd.removeEventListener('keydown',escape);for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.removeEventListener(event,schedule);}catch{}}frames.clear();");
+        + "    return {capture,attachFrame,reset:dismiss,stop(){stopped=true;for(const fd of frames){try{listenPress(fd,true);fd.removeEventListener('scroll',position,true);fd.removeEventListener('click',clickParagraph);fd.removeEventListener('keydown',escape);for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.removeEventListener(event,schedule);}catch{}}frames.clear();");
 
     // 选段来自 iframe 时：图就插在 HTML 里这一段后面（不往代码块外挪），重画后槽会出现在 iframe 里
     patch("        snapshot={id,msg,source,swipe:msg.swipe_id,chatKey:key(c),text,occurrence,...location};",

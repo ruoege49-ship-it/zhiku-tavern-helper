@@ -1,6 +1,6 @@
 const simpleState={open:false,undo:null}
 const simplePlans=[
- ['手动选段','点一次生图，画选中的段落','自动 0 次','每次手动生成，文本 AI 1 次，生图 1 次。',{}],
+ ['手动选段','长按或双击段落，选画幅生图','自动 0 次','每次手动生成，文本 AI 1 次，生图 1 次。',{}],
  ['随文插图','聊天模型顺手写出插图标记','文本 AI 0 次，生图 0–1 次','每条回复最多画 1 张，没有标记就不画。',{illustMode:'inline',markerAuto:true,illustMax:1}],
  ['回复后配图','AI 读完回复，挑一个画面','文本 AI 1 次，生图 1 次','目标为 1 张。已有标记时直接按标记画。',{illustMode:'after',markerAuto:true,illustMax:1}],
  ['自动漫画','将新回复改编成两页漫画','文本 AI 1 次，生图 2 次','超过 40 字才自动改编。已有分镜时按实际页数画。',{comicOn:true,comicAuto:true,comicSrc:'ai',comicPages:2}]

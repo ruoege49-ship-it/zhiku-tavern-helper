@@ -5,7 +5,7 @@
 
     /** 用现在的漫画设置画一页（inner = <image> 里面那段） */
     async function drawInner(inner) {
-        const parsed = parseComicPage(inner);
+        const parsed = parseComicPage(requestPage(inner));
         if (!parsed.ok) throw new Error(parsed.reason);
         const st = style_(), [w, h] = size();
         const comfy = opts().comicBackend === 'comfy';
@@ -35,7 +35,7 @@
             for (let k = 0; k < n; k++) {
                 if (!chunks[k].length) continue;
                 slog(n > 1 ? `AI 写分镜：第 ${k + 1}/${n} 批…` : 'AI 正在写分镜…');
-                const { system, user } = adaptRequest(chunks[k].join('\n'), { ...common, pages: per[k], before: prev, extra: [common.extra, n > 1 ? `这是第 ${k + 1}/${n} 批，接着 <previous> 的最后一页往下画。` : ''].filter(Boolean).join('\n') });
+                const { system, user } = adaptRequest(chunks[k].join('\n'), { ...common, pages: per[k], before: requestPage(prev), extra: [common.extra, n > 1 ? `这是第 ${k + 1}/${n} 批，接着 <previous> 的最后一页往下画。` : ''].filter(Boolean).join('\n') });
                 const got = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * (per[k] || 6)) }));
                 const bs = comicBlocks(got); blocks.push(...bs.map(b => b.inner)); prev = bs.slice(-1).map(b => b.inner).join('');
             }

@@ -863,6 +863,7 @@ patch(`            case 'castopen': openCastPicker(); break;`,`            case 
             }`);
 // 漫画：楼层按钮「画成漫画」——没用漫画台预设也能把已有的楼层改编成漫画
 patch(`recordImage: shot => pcRecordImage(shot), askLLM: (...a) => __mod_translate.askLLM(...a),`,`recordImage: shot => pcRecordImage(shot), askLLM: (...a) => __mod_translate.askLLM(...a),
+        castRows: () => __mod_chars.currentCast().map(({char, disabled}) => ({ disabled, name: char.name, aliases: char.aliases, tags: __mod_chars.fixedTags(char) })),
         castText: () => __mod_chars.currentCast().filter(x => x.on).map(x => \`\${x.char.name}：\${__mod_chars.fixedTags(x.char) || '（还没写外貌，按正文描写画）'}\`).join('\\n'),`);
 patch(`        if (!box || box.querySelector('.pc-mes-gen')) return;`,`        if (!box || box.querySelector('.pc-mes-gen')) return;
         const cm = DOC.createElement('div');
@@ -4625,8 +4626,8 @@ patch(`        else list.push({ t: Date.now(), k: kind, m: text, d: String(det |
 patch(`function clearLogs() { logBuf = []; try { localStorage.removeItem(LOG_KEY); } catch { /* 无所谓 */ } }`,`function clearLogs() { logBuf = []; clearTimeout(logTimer); void idbSet('log', '[]'); }`);
 patch(`        正面: opts.positive, 负面: opts.negative,`,`        来源: opts.src || globalThis.__zkSrc || '（没标）',
         正面: opts.positive, 负面: opts.negative,`);
-patch(`                    const image=await generate(prompt,{story});if(!current())return 0;`,`                    globalThis.__zkSrc=\`正文第 \${id} 楼 · 第 \${all.indexOf(token)+1} 个标记\${manual?'（手动点）':'（自动）'}\`;
-                    let image;try{image=await generate(prompt,{story});}finally{globalThis.__zkSrc='';}
+patch(`                    const image=await generate(prompt,{story,...paragraphSize(msg.extra?.zhikuAspects?.[key])});if(!current())return 0;`,`                    globalThis.__zkSrc=\`正文第 \${id} 楼 · 第 \${all.indexOf(token)+1} 个标记\${manual?'（手动点）':'（自动）'}\`;
+                    let image;try{image=await generate(prompt,{story,...paragraphSize(msg.extra?.zhikuAspects?.[key])});}finally{globalThis.__zkSrc='';}
                     if(!current()){globalThis.__zkLog?.('正文图没放进去',\`第 \${id} 楼：图生成完了，但这一楼已经变了（换了回复、重新生成、被编辑或被别的脚本改了标记前面的字），这张只留在历史生图里\`);return 0;}`);
 patch(`                    const {url}=await upload(image,'marker_'+Date.now());if(!current())return 0;`,`                    const {url}=await upload(image,'marker_'+Date.now());if(!current()){globalThis.__zkLog?.('正文图没放进去',\`第 \${id} 楼：图存好时这一楼已经变了，这张只留在历史生图里\`);return 0;}`);
 patch(`<div class="pc-actions wrap"><button class="pc-btn" data-m="clear">清空</button><button class="pc-btn" data-m="copy">复制全部</button><button class="pc-btn dark" data-m="ok">好</button></div>\`);`,`<div class="pc-actions wrap"><button class="pc-btn" data-m="clear">清空</button><button class="pc-btn" data-m="dl">下载成文件</button><button class="pc-btn" data-m="copy">复制全部</button><button class="pc-btn dark" data-m="ok">好</button></div>\`);`);
@@ -4671,7 +4672,7 @@ patch("                    if(!current()){globalThis.__zkLog?.('正文图没放�
     const a=s.indexOf('                    globalThis.__zkSrc=`正文第 '),b=s.indexOf('\n                    if(!current())',a);
     assert(a>=0&&b>a);
     const old=s.slice(a,b),label=old.slice(old.indexOf('`'),old.indexOf(';'));
-    patch(old,'                    const image=await generate(prompt,{story,src:'+label+'});');
+    patch(old,'                    const image=await generate(prompt,{story,...paragraphSize(msg.extra?.zhikuAspects?.[key]),src:'+label+'});');
 }
 patch("opts={...opts,src:opts.src || globalThis.__zkSrc || ''};", "opts={...opts,src:opts.src || '其他生图入口'};");
 patch('logSource = opts.src || globalThis.__zkSrc || "（没标）"', 'logSource = opts.src || "其他生图入口"');

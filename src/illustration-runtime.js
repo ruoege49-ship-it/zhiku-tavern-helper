@@ -89,11 +89,24 @@ export function createIllustrationPlanner({ getContext, getData, settings, roste
         if(!current())return;
         const swipes=Array.isArray(msg.swipes)&&Number.isInteger(swipe)?msg.swipes:null,oldSwipe=swipes?.[swipe];
         const hadExtra=!!msg.extra;msg.extra||={};const oldPlans=msg.extra.zhikuIllustrations,oldImages=msg.extra.zhikuImages;
+        // 同一楼里可以有完全相同的提示词，画幅跟随各自的 swipe 和标记位置。
+        const oldAspects=msg.extra.zhikuAspects;
+        if(oldAspects||selection?.aspect){
+            const replaced=selection?.replace,prefix=String(swipe??0)+':';
+            const aspects=shiftImageRecords(oldAspects||{},parseImageMarkers(source,cfg.start,cfg.end),swipe,shifts,true);
+            const oldKey=replaced&&prefix+replaced.index+':'+replaced.raw;
+            const aspect=selection?.aspect||aspects[oldKey];
+            if(oldKey)delete aspects[oldKey];
+            if(aspect)for(const token of parseImageMarkers(next,cfg.start,cfg.end)){
+                if(positions.has(token.index))aspects[prefix+token.index+':'+token.raw]=aspect;
+            }
+            msg.extra.zhikuAspects=aspects;
+        }
         if(manual&&oldImages)msg.extra.zhikuImages=shiftImageRecords(oldImages,parseImageMarkers(source,cfg.start,cfg.end),swipe,shifts);
         msg.extra.zhikuIllustrations=[...(manual&&Array.isArray(oldPlans)?oldPlans:[]),...selected.filter(s=>s.plan).map(s=>({raw:s.raw,plan:s.plan}))];
         msg.mes=next;if(swipes)swipes[swipe]=next;
         try{await getContext().saveChat();}
-        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;warn('自动插图存不进聊天：'+e.message);return;}
+        catch(e){if(oldAspects===undefined)delete msg.extra.zhikuAspects;else msg.extra.zhikuAspects=oldAspects;msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;warn('自动插图存不进聊天：'+e.message);return;}
         const now=getContext();
         if(stopped || chatKey(now)!==chatId || now.chat?.[id]!==msg || msg.swipe_id!==swipe)return;
         const tokenIndices=parseImageMarkers(next,cfg.start,cfg.end).map((t,i)=>positions.has(t.index)?i:-1).filter(i=>i>=0);

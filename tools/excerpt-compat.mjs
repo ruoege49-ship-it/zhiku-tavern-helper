@@ -9,7 +9,7 @@ export function applyExcerptCompatibility(s) {
     patch("const VIEWS = { comfy: viewComfy, aipreset: viewAiPreset, comic: viewComic, video: viewVideo, ",
         "function viewExcerpt() {\n"
         + "    return `<style>#pc-excerpt-view, #pc-excerpt-view *{scrollbar-width:none}#pc-excerpt-view::-webkit-scrollbar, #pc-excerpt-view *::-webkit-scrollbar{display:none}</style><h2 class=\"pc-pagetitle\">摘要</h2>\n"
-        + "      <section class=\"pc-card pc-pad\"><div class=\"pc-dim small\" style=\"margin-bottom:6px\">把喜欢的段落做成一张卡。聊天里选中一段字会出「✦ 摘要」，也可以在这里搜楼层勾选。</div><div id=\"pc-excerpt-view\"><div class=\"pc-dim small\">读取中…</div></div></section>\n"
+        + "      <section class=\"pc-card pc-pad\"><div class=\"pc-dim small\" style=\"margin-bottom:6px\">勾选楼层做成一张卡。要在聊天里选字摘录，请在摘要设置中开启。</div><div id=\"pc-excerpt-view\"><div class=\"pc-dim small\">读取中…</div></div></section>\n"
         + "      <div style=\"height:24px\"></div>`;\n"
         + "}\n"
         + "const VIEWS = { comfy: viewComfy, aipreset: viewAiPreset, comic: viewComic, video: viewVideo, excerpt: viewExcerpt, ");
@@ -25,7 +25,7 @@ export function applyExcerptCompatibility(s) {
         + "        style: () => { const d = getData(), ref = d.active; return ref ? { pos: __mod_model.ticketString(d, ref), neg: __mod_model.ticketNeg(d, ref) } : {}; },\n"
         + "        notify: m => toastr.info(m, '智库 · 摘要', { timeOut: 2000 }), notifyError: m => toastr.error(m, '智库 · 摘要', { timeOut: 9000 }),\n"
         + "    });\n"
-        + "    globalThis.__zhikuExcerpt = excerpt;\n"
+        + "    globalThis.__zhikuExcerpt = excerpt;\n    cleanups.push(onChange(excerpt.syncSelect));\n"
         + "    cleanups.push(() => { excerpt.stop(); if (globalThis.__zhikuExcerpt === excerpt) globalThis.__zhikuExcerpt = null; });\n");
     return s;
 }

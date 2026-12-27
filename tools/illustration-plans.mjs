@@ -38,7 +38,7 @@ export function applyIllustrationPlans(s) {
     }
     patch('<span>每条回复最多几张</span>', '<span>每条回复最多几张 · 自行填写</span>');
     patch("if (el.hasAttribute('data-illmax')) { d.options.illustMax = Number(el.value) || 1; commit(); return; }", "if (el.hasAttribute('data-illmax')) { try { d.options.illustMax = illustrationCount(el.value); commit(); } catch(e) { el.value = String(d.options.illustMax ?? 1); toastr.warning(e.message, '智库'); } return; }");
-    patch('不用另挂生图世界书', '点击正文段落即可确认生图');
+    patch('不用另挂生图世界书', '长按或双击正文段落选画幅');
     patch('    const nightMode = d.options.nightMode || \'day\';', `    const illustEditor = renderIllustrationEditor(d.options, ui.illustPromptDraft, !!illustrationLastRequest, esc);
     const nightMode = d.options.nightMode || 'day';`);
     // Insert the editor next to the existing chat controls, not in a disconnected dialog.

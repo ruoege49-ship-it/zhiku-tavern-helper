@@ -118,6 +118,49 @@ function readSections(body) {
     return { ok: true, data };
 }
 
+// 只处理即将发出的分镜副本。保留聊天原文、历史图片及其原始分镜。
+function comicCastPage(inner, rows = []) {
+    if (!inner || !rows.some(r => r.disabled)) return inner;
+    const norm = s => String(s ?? '').trim().toLowerCase().replace(/_/g, ' ').replace(/^[\d.]+::|::$/g, '');
+    const tags = s => new Set(String(s || '').split(/[,，\n]/).map(norm).filter(t => t && !/^(?:\d*(?:girl|boy|other)s?|solo|male|female|man|woman)$/.test(t)));
+    const cast = rows.map(r => ({
+        disabled: r.disabled, tags: tags(r.tags),
+        names: [r.name, ...String(r.name || '').split('|'), ...String(r.aliases || '').split(/[,，、;；|]/)].map(norm).filter(Boolean),
+    }));
+    const active = cast.filter(r => !r.disabled);
+    const off = cast.filter(r => r.disabled);
+    const blocked = (id, positive) => {
+        const key = norm(id);
+        if (key && !/^c\d+$/.test(key)) {
+            if (active.some(r => r.names.includes(key))) return false;
+            if (off.some(r => r.names.includes(key))) return true;
+        }
+        // C1、C2 只是格内编号。匿名人物需要一整组相符的外貌，不能只凭发色猜人。
+        const have = tags(splitText(positive).visual);
+        return off.some(r => r.tags.size >= 2 && [...r.tags].every(t => have.has(t))
+            && [...r.tags].filter(t => !active.some(a => a.tags.has(t))).length >= 2);
+    };
+    const body = typeof pcComicClean === 'function' ? pcComicClean(inner) : String(inner).trim();
+    if (body.startsWith('{')) {
+        try {
+            const data = JSON.parse(body);
+            let changed = false;
+            for (const panel of data.panels || []) if (Array.isArray(panel.characters)) {
+                panel.characters = panel.characters.filter(c => {
+                    if (!blocked(c.character_id || c.id || c.name, c.positive)) return true;
+                    changed = true;
+                    return false;
+                });
+            }
+            return changed ? JSON.stringify(data) : inner;
+        } catch { return inner; } // 原解析器报告格式错误
+    }
+    return body.split(/(?=^@(?:page|panel|character|non_character|position)\b)/im).filter(section => {
+        const m = /^@character\b([^\n]*)\n?([\s\S]*)/i.exec(section);
+        return !m || !blocked(m[1], m[2].split(/^@(?:negative|center)\b/im)[0]);
+    }).join('').trim();
+}
+
 /** 一页漫画提示词 → 出图要用的东西 */
 function parseComicPage(inner) {
     let data;
@@ -278,9 +321,14 @@ function captionSource(v, inner) {
 }
 
 /** 「让 AI 重写本页」的请求 */
-function rewriteRequest(message, page, requirement) {
+function rewriteRequest(message, page, requirement, requestPage = x => x) {
     const blocks = comicBlocks(message);
-    const plan = roundPlan(message);
+    let filtered = false;
+    for (const b of blocks) {
+        const inner = requestPage(b.inner);
+        if (inner !== b.inner) { filtered = true; b.inner = inner; b.plan = ''; }
+    }
+    const plan = filtered ? '' : roundPlan(message);
     const refs = blocks.map(b => `<page_reference page="${b.page}">\n${b.plan ? `<comic_plan>\n${b.plan}\n</comic_plan>\n` : ''}<image>\n${b.inner}\n</image>\n</page_reference>`).join('\n\n');
     const system = '你是漫画分镜导演，负责改写单页漫画的分镜规划和图片提示词。沿用参考里的角色外貌、衣着、画风、色彩、对白语言和连续状态。'
         + '只输出一组 <comic_plan>…</comic_plan> 和一组 <image>…</image>，不要输出其他页、整轮规划或任何解释。'
@@ -1958,17 +2006,19 @@ function createExcerptController(deps) {
     const st = { mount: null, busy: '', log: '', query: '', edit: false, settings: false, preview: '', newTag: { only: '', drop: '' } };
     let stopped = false;
     const opts = () => getData().options;
-    const on = () => opts().excerptOn !== false;
+    const on = () => opts().excerptOn === true;
+    const canSelect = () => !stopped && on() && opts().excerptSelect !== false;
     const ex = () => { const d = getData(); d.excerpt ||= {}; const e = d.excerpt; e.floors ||= []; e.card ||= null; return e; };
     const rules = () => ({ only: Array.isArray(opts().excerptOnly) ? opts().excerptOnly : [], drop: Array.isArray(opts().excerptDrop) ? opts().excerptDrop : EX_DROP_DEFAULT });
     const log = t => { st.log = t; const el = st.mount?.querySelector('[data-x-log]'); if (el) el.textContent = t; };
     // 字体：网上的思源宋体 / 文楷 / 思源黑体，画到 canvas 前先等它加载
-    if (!doc.getElementById('pc-excerpt-fonts')) {
+    function ensureFonts() {
+        if (doc.getElementById('pc-excerpt-fonts')) return;
         const l = doc.createElement('link'); l.id = 'pc-excerpt-fonts'; l.rel = 'stylesheet';
         l.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Noto+Sans+SC:wght@300;500;700&family=LXGW+WenKai+TC:wght@300;400;700&display=swap';
         doc.head.appendChild(l);
     }
-    const fontReady = async fam => { try { await Promise.race([Promise.all([300, 400, 700].map(w => doc.fonts?.load?.(`${w} 24px ${fam}`, '摘要的字'))), new Promise(r => setTimeout(r, 2500))]); } catch { /* 用系统字 */ } };
+    const fontReady = async fam => { ensureFonts(); try { await Promise.race([Promise.all([300, 400, 700].map(w => doc.fonts?.load?.(`${w} 24px ${fam}`, '摘要的字'))), new Promise(r => setTimeout(r, 2500))]); } catch { /* 用系统字 */ } };
     const loadImg = src => new Promise((ok, bad) => { const im = new win.Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = bad; im.src = src; });
 
     // ── 楼层 ──
@@ -2158,8 +2208,8 @@ function createExcerptController(deps) {
         const seg = (key, list, def) => { const cur = String(o[key] ?? def); return `<div class="pc-seg" style="grid-template-columns:repeat(${list.length},minmax(0,1fr))">${list.map(([v, t]) => `<button class="${cur === v ? 'on' : ''}" data-xseg="${key}" data-v="${esc(v)}">${esc(t)}</button>`).join('')}</div>`; };
         const tags = (kind, list) => `<div class="pc-chips wrap" style="margin:4px 0 8px">${list.map((t, i) => `<button class="pc-pill tiny" data-xtagdel="${kind}" data-i="${i}">${esc(t)} ×</button>`).join('')}<input class="pc-input" data-xtagnew="${kind}" value="${esc(st.newTag[kind])}" placeholder="标签名" style="width:96px;min-height:30px;padding:2px 10px"><button class="pc-pill dashed tiny" data-xtagadd="${kind}">＋ 加</button></div>`;
         return `<section class="pc-card pc-pad pc-mt"><div style="display:flex;justify-content:space-between;align-items:center"><h3 class="pc-h3" style="margin:0">摘要设置</h3><button class="pc-pill dashed tiny" data-x="settings">收起</button></div>
-            ${sw('excerptOn', '摘要功能', '关掉以后聊天里不会出「摘要」')}
-            ${sw('excerptSelect', '选中字时出现「摘要」', '在聊天里选中一段字，旁边多一个小按钮')}
+            ${sw('excerptOn', '摘要功能', '开启后可在聊天里选字做摘要', false)}
+            ${on() ? sw('excerptSelect', '选中字时出现「摘要」', '') : ''}
             <div class="pc-label">提取正文</div>
             <div class="pc-dim small">只要这些标签里的（不填就是整楼）</div>${tags('only', r.only)}
             <div class="pc-dim small">去掉这些标签（连里面的字一起）</div>${tags('drop', r.drop)}
@@ -2283,7 +2333,7 @@ function createExcerptController(deps) {
     function onSel() {
         clearTimeout(selTimer);
         selTimer = setTimeout(() => {
-            if (stopped || !on() || opts().excerptSelect === false) return hideBtn();
+            if (!canSelect()) return hideBtn();
             const sel = win.getSelection?.(), text = String(sel || '').trim();
             const node = sel?.anchorNode, el = node && (node.nodeType === 1 ? node : node.parentElement);
             const mes = el?.closest?.('#chat .mes');
@@ -2297,7 +2347,7 @@ function createExcerptController(deps) {
                 btn.addEventListener('pointerdown', ev => ev.preventDefault());
                 btn.addEventListener('mousedown', ev => ev.preventDefault());
                 btn.addEventListener('click', () => {
-                    if (!picked) return;
+                    if (!picked || !canSelect()) return hideBtn();
                     const e = ex(); e.custom = picked.text; e.customFloor = Number.isFinite(picked.floor) ? picked.floor : null; commit({ silent: true });
                     hideBtn(); try { win.getSelection?.().removeAllRanges(); } catch { /* */ }
                     deps.openView?.('excerpt');
@@ -2312,14 +2362,18 @@ function createExcerptController(deps) {
         }, 120);
     }
     function syncSelect() {
-        const want = on() && opts().excerptSelect !== false;
+        const want = canSelect();
         if (want && !st.selOn) { doc.addEventListener('selectionchange', onSel); st.selOn = true; }
-        if (!want && st.selOn) { doc.removeEventListener('selectionchange', onSel); st.selOn = false; hideBtn(); }
+        if (!want && st.selOn) {
+            doc.removeEventListener('selectionchange', onSel);
+            st.selOn = false; clearTimeout(selTimer); picked = null;
+            if (btn) { btn.remove(); btn = null; doc.dispatchEvent(new win.Event('zhiku-excerpt-visible')); }
+        }
     }
     syncSelect();
     return {
         open, syncSelect, renderCard,
-        stop() { stopped = true; if (st.selOn) doc.removeEventListener('selectionchange', onSel); btn?.remove(); btn = null; },
+        stop() { stopped = true; syncSelect(); },
     };
 }
 
@@ -2345,6 +2399,7 @@ function createComicController(deps) {
     const chatKey = c => String(c.getCurrentChatId?.() ?? c.chatId ?? '') + '|' + String(c.characterId ?? '') + '|' + String(c.groupId ?? '');
     const store = msg => (msg.extra ||= {}, msg.extra.zhikuComic ||= {});
     // 漫画页的来源：回复里自己写了 <image>@page 就用正文；没写的话，用「画成漫画」让 AI 改编出来、存在这楼 extra 里的（按 swipe 分开）
+    const requestPage = inner => comicCastPage(inner, deps.castRows?.());
     const swipeKey = msg => String(msg.swipe_id ?? 0);
     const srcOf = msg => !msg ? '' : comicBlocks(msg.mes).length ? msg.mes : (msg.extra?.zhikuComicSrc?.[swipeKey(msg)] || '');
     function setSrc(msg, text) {
@@ -2416,7 +2471,7 @@ function createComicController(deps) {
         if (running.has(job)) return;
         running.set(job, 'wait'); errors.delete(job); render(id);
         try {
-            const parsed = parseComicPage(inner ?? block.inner);
+            const parsed = parseComicPage(requestPage(inner ?? block.inner));
             if (!parsed.ok) throw new Error(parsed.reason);
             const st = style_();
             const [w, h] = size();
@@ -2676,7 +2731,7 @@ function createComicController(deps) {
             if (act === 'ai') {
                 t.disabled = true; say('AI 正在重写这一页…');
                 try {
-                    const { system, user } = rewriteRequest(srcOf(msg), block.page, box.querySelector('[data-w-req]').value);
+                    const { system, user } = rewriteRequest(srcOf(msg), block.page, box.querySelector('[data-w-req]').value, requestPage);
                     const out = parseRewrite(await askLLM(system, user, { maxTokens: 6000 }));
                     if (!snap.current()) throw new Error('聊天或原文已变化，本次改写未写入');
                     box.closeModal();
@@ -2829,7 +2884,7 @@ function createComicController(deps) {
         adapting.set(id, task); render(id);
         try {
             const prevMsg = (c.chat || []).slice(0, id).reverse().find(m => m && !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && m.extra?.zhikuComicSrc);
-            const before = prevMsg ? comicBlocks(srcOf(prevMsg)).slice(-1).map(b => b.inner).join('') : '';
+            const before = prevMsg ? requestPage(comicBlocks(srcOf(prevMsg)).at(-1)?.inner || '') : '';
             const total = pages || Number(opts().comicPages) || 0, BATCH = 8;
             const common = { panels: opts().comicPanels || '', get cast(){ return deps.castText?.() || ''; }, color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '', layout: opts().comicLayout || 'vary', boards: comicBoardsText(getData(), { full: opts().comicLayout === 'art' }) };
             let out;
@@ -2843,7 +2898,7 @@ function createComicController(deps) {
                 for (let k = 0; k < n; k++) {
                     if (!chunks[k].length) continue;
                     task.text = `AI 正在改编第 ${k + 1}/${n} 批（共 ${total} 页，这批 ${per[k]} 页）…`; render(id);
-                    const { system, user } = adaptRequest(chunks[k].join('\n'), { ...common, pages: per[k], before: prev, extra: [common.extra, `这是整段漫画的第 ${k + 1}/${n} 批，接着 <previous> 的最后一页往下画，别重复已经画过的剧情${k < n - 1 ? '，这批结尾不用收尾' : '，这批要把剧情画完'}。`].filter(Boolean).join('\n') });
+                    const { system, user } = adaptRequest(chunks[k].join('\n'), { ...common, pages: per[k], before: requestPage(prev), extra: [common.extra, `这是整段漫画的第 ${k + 1}/${n} 批，接着 <previous> 的最后一页往下画，别重复已经画过的剧情${k < n - 1 ? '，这批结尾不用收尾' : '，这批要把剧情画完'}。`].filter(Boolean).join('\n') });
                     const got = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * per[k]) }));
                     if (!snap.current()) return;
                     parts.push(got); prev = comicBlocks(got).slice(-1).map(b => b.inner).join('');
@@ -2948,7 +3003,7 @@ function createComicController(deps) {
 
     /** 用现在的漫画设置画一页（inner = <image> 里面那段） */
     async function drawInner(inner) {
-        const parsed = parseComicPage(inner);
+        const parsed = parseComicPage(requestPage(inner));
         if (!parsed.ok) throw new Error(parsed.reason);
         const st = style_(), [w, h] = size();
         const backend = opts().comicBackend || 'nai', comfy = backend === 'comfy';
@@ -2978,7 +3033,7 @@ function createComicController(deps) {
             for (let k = 0; k < n; k++) {
                 if (!chunks[k].length) continue;
                 slog(n > 1 ? `AI 写分镜：第 ${k + 1}/${n} 批…` : 'AI 正在写分镜…');
-                const { system, user } = adaptRequest(chunks[k].join('\n'), { ...common, pages: per[k], before: prev, extra: [common.extra, n > 1 ? `这是第 ${k + 1}/${n} 批，接着 <previous> 的最后一页往下画。` : ''].filter(Boolean).join('\n') });
+                const { system, user } = adaptRequest(chunks[k].join('\n'), { ...common, pages: per[k], before: requestPage(prev), extra: [common.extra, n > 1 ? `这是第 ${k + 1}/${n} 批，接着 <previous> 的最后一页往下画。` : ''].filter(Boolean).join('\n') });
                 const got = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * (per[k] || 6)) }));
                 const bs = comicBlocks(got); blocks.push(...bs.map(b => b.inner)); prev = bs.slice(-1).map(b => b.inner).join('');
             }
@@ -3565,7 +3620,7 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
             let chat = (c.chat || []).slice();
             if (['swipe', 'regenerate'].includes(type) && chat.length && !chat.at(-1)?.is_user) chat = chat.slice(0, -1);
             const prev = chat.reverse().find(m => m && !m.is_user && !(m.name==="私人信息"||m.extra?.model==="私人信息"||Object.hasOwn(m.extra??{},"xiaobai_private_messages")||m.is_system&&m.xb_summary_hidden!==true&&m.extra?.xb_summary_hidden!==true) && comicBlocks(srcOf(m)).length);
-            const before = prev ? comicBlocks(srcOf(prev)).slice(-1).map(b => b.inner).join('') : '';
+            const before = prev ? requestPage(comicBlocks(srcOf(prev)).at(-1)?.inner || '') : '';
             text = comicInlineInjection({ pages: Number(opts().comicPages) || 0, panels: opts().comicPanels || '', cast: deps.castText?.() || '', before, color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '' });
         }
         comicRegisterMacro(c);
@@ -3975,11 +4030,24 @@ function createIllustrationPlanner({ getContext, getData, settings, roster, askL
         if(!current())return;
         const swipes=Array.isArray(msg.swipes)&&Number.isInteger(swipe)?msg.swipes:null,oldSwipe=swipes?.[swipe];
         const hadExtra=!!msg.extra;msg.extra||={};const oldPlans=msg.extra.zhikuIllustrations,oldImages=msg.extra.zhikuImages;
+        // 同一楼里可以有完全相同的提示词，画幅跟随各自的 swipe 和标记位置。
+        const oldAspects=msg.extra.zhikuAspects;
+        if(oldAspects||selection?.aspect){
+            const replaced=selection?.replace,prefix=String(swipe??0)+':';
+            const aspects=shiftImageRecords(oldAspects||{},parseImageMarkers(source,cfg.start,cfg.end),swipe,shifts,true);
+            const oldKey=replaced&&prefix+replaced.index+':'+replaced.raw;
+            const aspect=selection?.aspect||aspects[oldKey];
+            if(oldKey)delete aspects[oldKey];
+            if(aspect)for(const token of parseImageMarkers(next,cfg.start,cfg.end)){
+                if(positions.has(token.index))aspects[prefix+token.index+':'+token.raw]=aspect;
+            }
+            msg.extra.zhikuAspects=aspects;
+        }
         if((manual||more)&&oldImages)msg.extra.zhikuImages=shiftImageRecords(oldImages,parseImageMarkers(source,cfg.start,cfg.end),swipe,shifts);
         msg.extra.zhikuIllustrations=[...((manual||more)&&Array.isArray(oldPlans)?oldPlans.filter(p=>!selection?.replace||p.raw!==selection.replace.raw):[]),...selected.filter(s=>s.plan).map(s=>({raw:s.raw,plan:s.plan}))];
         msg.mes=next;if(swipes)swipes[swipe]=next;
         try{await getContext().saveChat();}
-        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;warn('自动插图存不进聊天：'+e.message);return;}
+        catch(e){if(oldAspects===undefined)delete msg.extra.zhikuAspects;else msg.extra.zhikuAspects=oldAspects;msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldPlans===undefined)delete msg.extra.zhikuIllustrations;else msg.extra.zhikuIllustrations=oldPlans;if(oldImages===undefined)delete msg.extra.zhikuImages;else msg.extra.zhikuImages=oldImages;if(!hadExtra&&!Object.keys(msg.extra).length)delete msg.extra;warn('自动插图存不进聊天：'+e.message);return;}
         const now=getContext();
         if(stopped || chatKey(now)!==chatId || now.chat?.[id]!==msg || msg.swipe_id!==swipe)return;
         const tokenIndices=parseImageMarkers(next,cfg.start,cfg.end).map((t,i)=>positions.has(t.index)?i:-1).filter(i=>i>=0);
@@ -4163,22 +4231,33 @@ function createSelectedImageController({document:doc,getContext,settings,generat
     const key=c=>String(c.getCurrentChatId?.()??c.chatId??'')+'|'+String(c.characterId??'')+'|'+String(c.groupId??'');
     const mount=el=>(doc.documentElement||doc.body).appendChild(el);
     const style=doc.createElement('style');style.textContent=`
-      .pc-selection-image{position:fixed;z-index:2147480100;display:flex;align-items:center;gap:8px;padding:8px 16px;min-height:44px;border:0;border-radius:24px;background:var(--pc-ink,#392d25);color:var(--pc-paper,#fff9ed);font:600 15px/1.5 "Microsoft YaHei",sans-serif;box-shadow:0 4px 12px #0002;cursor:pointer;touch-action:manipulation}
-      .pc-selection-image[hidden]{display:none}
-      .pc-selection-image:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
-      .pc-selection-image:disabled{cursor:wait}
-      .pc-selection-image:active{opacity:.85}
-      @media(hover:hover){.pc-selection-image:hover{filter:brightness(1.15)}}
+      .pc-selection-image{position:fixed;z-index:2147480100;display:flex;box-sizing:border-box;max-width:calc(100vw - 16px);border-radius:20px;background:var(--pc-ink,#292929);color:var(--pc-paper,#fff);font:600 15px/1.5 "Microsoft YaHei",sans-serif;box-shadow:0 4px 16px #0002}
+      .pc-selection-image[data-choose]{padding:6px;width:min(264px,calc(100vw - 16px));background:#fff;color:#232323}
+      .pc-selection-image button{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 16px;min-height:44px;border:0;border-radius:14px;background:transparent;color:inherit;font:inherit;cursor:pointer;touch-action:manipulation;text-shadow:none}
+      .pc-selection-image button[data-aspect]{flex:1;min-width:0;padding:6px 0;flex-direction:column;gap:4px;font-size:14px;font-weight:500}
+      .pc-selection-image[hidden],.pc-selection-image[data-choose] button:not([data-aspect]),.pc-selection-image:not([data-choose]) button[data-aspect]{display:none!important}
+      .pc-selection-image button:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
+      .pc-selection-image button:disabled{cursor:wait}
+      .pc-selection-image button:active{background:#8884}
+      @media(hover:hover){.pc-selection-image button:hover{background:#8882}}
     `;mount(style);
-    const button=doc.createElement('button');button.type='button';button.className='pc-selection-image';button.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 17l6-6 5 5 3-3 4 4"/><circle cx="16" cy="8" r="1.5"/></svg><span aria-live="polite">生图</span>';
-    const label=button.lastElementChild;button.hidden=true;mount(button);
+    const button=doc.createElement('div');button.className='pc-selection-image';
+    button.setAttribute('role','group');button.setAttribute('aria-label','段落生图');
+    const action=doc.createElement('button');action.type='button';action.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 17l6-6 5 5 3-3 4 4"/><circle cx="16" cy="8" r="1.5"/></svg><span aria-live="polite">生图</span>';
+    const label=action.lastElementChild;button.hidden=true;button.appendChild(action);
+    for(const [aspect,name,w,h] of [['portrait','竖图',18,26],['landscape','横图',26,18],['square','方图',22,22]]){
+        const option=doc.createElement('button');option.type='button';option.dataset.aspect=aspect;
+        option.innerHTML='<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect x="'+(32-w)/2+'" y="'+(32-h)/2+'" width="'+w+'" height="'+h+'" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>'+name;
+        button.appendChild(option);
+    }
+    mount(button);
     const current=s=>{const c=getContext();return !stopped&&key(c)===s.chatKey&&c.chat?.[s.id]===s.msg&&s.msg.mes===s.source&&s.msg.swipe_id===s.swipe;};
     const element=node=>node?.nodeType===1?node:node?.parentElement;
     // 楼层正文在 iframe 里时，iframe 的 body 当作这一楼的正文区域
     const hostOf=el=>el?.closest?.('.mes_text')||(el&&el.ownerDocument&&el.ownerDocument!==doc&&el.ownerDocument.defaultView?.frameElement?.closest?.('.mes_text')?el.ownerDocument.body:null);
     const frames=new Set();
     const excluded='.pc-marker-slot,.custom-pc-marker-slot,.pc-image-actions,a,button,input,textarea,select,img,video,audio,details,script,style,[contenteditable="true"]';
-    function remember(range,text){
+    function remember(range,text,choose=false){
         const a=element(range.startContainer),b=element(range.endContainer),host=hostOf(a);
         if(!host||host!==hostOf(b)||a.closest(excluded)||b.closest(excluded)){button.hidden=true;snapshot=null;return false;}
         const floor=host.closest('.mes[mesid]')||host.ownerDocument?.defaultView?.frameElement?.closest('.mes[mesid]'),id=Number(floor?.getAttribute('mesid')),c=getContext(),msg=c.chat?.[id];
@@ -4197,20 +4276,57 @@ function createSelectedImageController({document:doc,getContext,settings,generat
             for(let n=0;n<30;n++){const again=locateSelectedText(source,text,{...cfg,occurrence:n});if(!again)break;if(again.from===location.from){occurrence=n;Object.assign(location,again);break;}}
         }
         snapshot={id,msg,source,swipe:msg.swipe_id,chatKey:key(c),text,occurrence,...location,frame:host.ownerDocument!==doc};anchor=range.cloneRange();
+        button.toggleAttribute('data-choose',choose);
         label.textContent='生图';button.hidden=false;position();return true;
     }
     function capture(w=win){
         if(stopped||busy)return;
         const selection=w?.getSelection?.();
+        if(held&&snapshot&&current(snapshot)&&button.hasAttribute('data-choose'))return;
         if(!selection||selection.isCollapsed||!selection.rangeCount){button.hidden=true;snapshot=null;return;}
-        remember(selection.getRangeAt(0),selection.toString().trim());
+        const range=selection.getRangeAt(0);
+        // 浏览器会在双击之后再派发 selectionchange，不能把画幅选项换回普通按钮。
+        if(snapshot&&anchor&&button.hasAttribute('data-choose')&&current(snapshot)
+            &&range.startContainer===anchor.startContainer&&range.startOffset===anchor.startOffset
+            &&range.endContainer===anchor.endContainer&&range.endOffset===anchor.endOffset)return;
+        remember(range,selection.toString().trim());
     }
-    // 双击只选整段，用户点生图才发请求
+    // 滚动、拖选、多指或切换聊天均取消计时。松开手指不会直接出图。
+    let press=null,held=null;
+    function cancelPress(){ clearTimeout(press?.timer);press=null; }
+    function startPress(e){
+        cancelPress();held=null;
+        const target=element(e.target);
+        if(stopped||busy||e.defaultPrevented||!e.isPrimary||e.button!==0||!target||target.closest(excluded))return;
+        const host=target.closest('.mes_text')||target.ownerDocument?.defaultView?.frameElement?.closest('.mes_text');
+        if(!host)return;
+        const chat=key(getContext());
+        press={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+            press=null;
+            if(!target.isConnected||key(getContext())!==chat)return;
+            clickParagraph({target,detail:2});
+            if(snapshot&&button.hasAttribute('data-choose'))held=target;
+        },450)};
+    }
+    function movePress(e){
+        if(press&&(press.id!==e.pointerId||Math.hypot(e.clientX-press.x,e.clientY-press.y)>10))cancelPress();
+    }
+    function contextMenu(e){
+        if(held&&e.target===held&&e.pointerType==='touch')e.preventDefault();
+    }
+    function listenPress(d,remove=false){
+        const method=remove?'removeEventListener':'addEventListener';
+        for(const [name,fn] of Object.entries({pointerdown:startPress,pointermove:movePress,pointerup:cancelPress,
+            pointercancel:cancelPress,scroll:cancelPress,contextmenu:contextMenu}))d[method](name,fn,true);
+    }
+    listenPress(doc);
+    // 双击或长按整段后选择画幅，拖选正文仍用原尺寸。
     let lastTap=null;
     function clickParagraph(event){
         if(stopped||busy||event.defaultPrevented||button.contains(event.target))return;
         const target=element(event.target),host=hostOf(target),view=target?.ownerDocument?.defaultView||win;
-        if(!host||target.closest(excluded)){lastTap=null;return;}
+        if(!host||target.closest(excluded)){lastTap=null;if(!doc.querySelector('.pc-excerpt-btn')?.contains(target))dismiss();return;}
+        if(held===target)return;
         const block=target.closest('p,li,blockquote');
         const paragraph=block||(host.querySelector('p,li,blockquote')?null:host);
         const now=Date.now();
@@ -4224,7 +4340,7 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         const range=(target.ownerDocument||doc).createRange();range.selectNodeContents(paragraph);
         let text=range.toString().trim();
         if(paragraph.querySelector(excluded)){const copy=paragraph.cloneNode(true);copy.querySelectorAll('.pc-marker-slot,.custom-pc-marker-slot,.pc-image-actions,button,input,textarea,select,img,video,audio,details,script,style').forEach(n=>n.remove());text=copy.textContent.trim();}
-        if(remember(range,text))selection?.addRange(range);
+        if(remember(range,text,true))selection?.addRange(range);
         else if(selectionTextMap(text).normalized.length>=4)notify({floor:'没认出这段在哪一楼（可能是别的插件画的界面），换一段试试',nomsg:'这一楼在聊天记录里找不到了，刷新一下再试',system:'这一楼是系统消息，不能生图',short:'这段太短了，换一段长一点的'}[remember.why]||'这段在聊天原文里对不上（可能被显示正则或别的插件改得太多），换一段试试');
     }
     const schedule=e=>{if(busy||e.key==='Escape'||button.contains(e.target))return;const t=e?.target,w=(t?.nodeType===9?t:t?.ownerDocument)?.defaultView||win;clearTimeout(timer);timer=setTimeout(()=>capture(w),120);};
@@ -4239,8 +4355,12 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         if(button.hidden)return;
         const excerpt=!frame&&!busy&&doc.querySelector('.pc-excerpt-btn');
         const gap=excerpt?.offsetWidth?excerpt.offsetWidth+8:0;
-        const x=rect.right+(frame?.left||0)-button.offsetWidth;
-        const left=Math.max(8+gap,Math.min(width-button.offsetWidth-8,x));
+        if(button.hasAttribute('data-choose'))button.style.width=Math.max(144,Math.min(264,width-gap-16))+'px';
+        else button.style.width='';
+        const x=button.hasAttribute('data-choose')
+            ? (rect.left+rect.right+gap-button.offsetWidth)/2+(frame?.left||0)
+            : rect.right+(frame?.left||0)-button.offsetWidth;
+        const left=Math.max(8,Math.min(width-button.offsetWidth-8,Math.max(8+gap,x)));
         const maxY=Math.min(height,doc.querySelector('#send_form')?.getBoundingClientRect().top||height)-button.offsetHeight-8;
         const hostBottom=element(anchor.startContainer)?.closest('.mes_text')?.getBoundingClientRect().bottom;
         const below=hostBottom>=bottom&&hostBottom-bottom<96&&hostBottom+12<=maxY?hostBottom+12:bottom+12;
@@ -4249,14 +4369,18 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         if(gap){excerpt.style.left=(left-gap)+'px';excerpt.style.top=y+'px';}
     }
     function dismiss(){
-        clearTimeout(timer);snapshot=null;anchor=null;button.hidden=true;busy=false;button.disabled=false;
+        cancelPress();held=null;lastTap=null;clearTimeout(timer);snapshot=null;anchor=null;button.hidden=true;busy=false;action.disabled=false;
     }
-    async function draw(){
+    async function draw(event){
         const shot=snapshot;
         if(!shot||busy)return;
         if(!current(shot)){notify('聊天或原文已变化，请重新选段');dismiss();return;}
         if(!Number.isInteger(shot.insertAt)){notify('未找到原文，请重新选段');dismiss();return;}
-        clearTimeout(timer);busy=true;button.disabled=true;label.textContent='正在生成…';position();
+        const target=event.target.closest('button');
+        if(!target||target!==action&&!button.hasAttribute('data-choose'))return;
+        if(target.dataset.aspect)shot.aspect=target.dataset.aspect;
+        button.removeAttribute('data-choose');
+        clearTimeout(timer);busy=true;action.disabled=true;label.textContent='正在生成…';position();
         anchor?.startContainer.ownerDocument?.defaultView?.getSelection()?.removeAllRanges();
         let result;
         try{result=await generate(shot);}
@@ -4264,7 +4388,7 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         // After the saved marker appears, its existing queue owns progress and retry.
         if(snapshot!==shot)return;
         if(result||!current(shot)){dismiss();return;}
-        clearTimeout(timer);busy=false;button.disabled=false;label.textContent='重试生图';position();
+        clearTimeout(timer);busy=false;action.disabled=false;label.textContent='重试生图';position();
     }
     const preserve=e=>{clearTimeout(timer);e.preventDefault();};
     button.addEventListener('pointerdown',preserve);button.addEventListener('mousedown',preserve);
@@ -4272,16 +4396,16 @@ function createSelectedImageController({document:doc,getContext,settings,generat
     doc.addEventListener('zhiku-excerpt-visible',position);
     win.addEventListener('scroll',position,true);win.addEventListener('resize',position);
     doc.addEventListener('click',clickParagraph);
-    const escape=e=>{if(e.key==='Escape'&&!busy&&snapshot){anchor?.startContainer.ownerDocument?.defaultView?.getSelection()?.removeAllRanges();dismiss();}};
+    const escape=e=>{if(e.key==='Escape'&&!busy){cancelPress();anchor?.startContainer.ownerDocument?.defaultView?.getSelection()?.removeAllRanges();dismiss();}};
     for(const event of ['selectionchange','pointerup','touchend','keyup'])doc.addEventListener(event,schedule);
     doc.addEventListener('keydown',escape);
     /** 楼层 iframe 里的文档也挂上双击 / 选段监听 */
     function attachFrame(fd){
         if(stopped||!fd||fd===doc||frames.has(fd))return;
-        frames.add(fd);fd.addEventListener('scroll',position,true);fd.addEventListener('click',clickParagraph);fd.addEventListener('keydown',escape);
+        frames.add(fd);listenPress(fd);fd.addEventListener('scroll',position,true);fd.addEventListener('click',clickParagraph);fd.addEventListener('keydown',escape);
         for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.addEventListener(event,schedule);
     }
-    return {capture,attachFrame,reset:dismiss,stop(){stopped=true;for(const fd of frames){try{fd.removeEventListener('scroll',position,true);fd.removeEventListener('click',clickParagraph);fd.removeEventListener('keydown',escape);for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.removeEventListener(event,schedule);}catch{}}frames.clear();clearTimeout(timer);for(const event of ['selectionchange','pointerup','touchend','keyup'])doc.removeEventListener(event,schedule);doc.removeEventListener('keydown',escape);doc.removeEventListener('click',clickParagraph);doc.removeEventListener('zhiku-excerpt-visible',position);win.removeEventListener('scroll',position,true);win.removeEventListener('resize',position);dismiss();button.remove();style.remove();}};
+    return {capture,attachFrame,reset:dismiss,stop(){stopped=true;for(const fd of frames){try{listenPress(fd,true);fd.removeEventListener('scroll',position,true);fd.removeEventListener('click',clickParagraph);fd.removeEventListener('keydown',escape);for(const event of ['selectionchange','pointerup','touchend','keyup'])fd.removeEventListener(event,schedule);}catch{}}frames.clear();listenPress(doc,true);clearTimeout(timer);for(const event of ['selectionchange','pointerup','touchend','keyup'])doc.removeEventListener(event,schedule);doc.removeEventListener('keydown',escape);doc.removeEventListener('click',clickParagraph);doc.removeEventListener('zhiku-excerpt-visible',position);win.removeEventListener('scroll',position,true);win.removeEventListener('resize',position);dismiss();button.remove();style.remove();}};
 }
 
 let illustrationLastRequest = null;
@@ -4501,7 +4625,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.56（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.57（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4667,7 +4791,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.56';
+globalThis.__PC_VERSION = '0.9.57';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -9907,13 +10031,22 @@ function parseImageMarkers(text, start, end) {
     }
     return result;
 }
+// 双击选段仅覆盖这一张，未选画幅时由后端读取原设置。
+function paragraphSize(aspect) {
+    switch (aspect) {
+        case 'portrait': return {width:832,height:1216};
+        case 'landscape': return {width:1216,height:832};
+        case 'square': return {width:1024,height:1024};
+        default: return {};
+    }
+}
 // Preserve identities when new markers are inserted before existing, possibly identical markers.
-function shiftImageRecords(records, tokens, swipe, shifts) {
+function shiftImageRecords(records, tokens, swipe, shifts, exactOnly = false) {
     if(!records)return records;
     const next={...records},prefix=String(swipe??0)+':',used=new Set(),moves=[];
     for(const token of tokens){
         const exact=prefix+token.index+':'+token.raw;
-        const candidates=Object.keys(records).filter(k=>k.startsWith(prefix)&&k.endsWith(':'+token.raw)&&/^\d+$/.test(k.slice(prefix.length,k.length-token.raw.length-1))).sort((a,b)=>parseInt(a.slice(prefix.length))-parseInt(b.slice(prefix.length)));
+        const candidates=exactOnly?[]:Object.keys(records).filter(k=>k.startsWith(prefix)&&k.endsWith(':'+token.raw)&&/^\d+$/.test(k.slice(prefix.length,k.length-token.raw.length-1))).sort((a,b)=>parseInt(a.slice(prefix.length))-parseInt(b.slice(prefix.length)));
         const old=records[exact]&&!used.has(exact)?exact:candidates.find(k=>!used.has(k));
         if(!old)continue;used.add(old);
         const index=token.index+shifts.filter(s=>s.at<=token.index).reduce((sum,s)=>sum+s.length,0);
@@ -10283,11 +10416,13 @@ function createMarkerController({context,getData,generate,upload,notify,document
         const tokens=parseImageMarkers(source,cfg.start,cfg.end).filter(t=>t.index!==at);
         const oldImages=msg.extra?.zhikuImages,oldPlans=msg.extra?.zhikuIllustrations;
         const swipes=Array.isArray(msg.swipes)&&Number.isInteger(swipe)?msg.swipes:null,oldSwipe=swipes?.[swipe];
+        const oldAspects=msg.extra?.zhikuAspects;
+        if(oldAspects){const rest={...oldAspects};delete rest[recordKey(msg,{...token,index:at})];msg.extra.zhikuAspects=shiftImageRecords(rest,tokens,swipe,[{at:at+1,length:-removed}],true);}
         if(oldImages){const rest={...oldImages},k=findRecordKey(msg,{...token,index:at});if(k)delete rest[k];msg.extra.zhikuImages=shiftImageRecords(rest,tokens,swipe,[{at:at+1,length:-removed}]);}
         if(Array.isArray(oldPlans)&&!next.includes(token.raw))msg.extra.zhikuIllustrations=oldPlans.filter(p=>p.raw!==token.raw);
         msg.mes=next;if(swipes)swipes[swipe]=next;
         try{await c.saveChat();}
-        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldImages)msg.extra.zhikuImages=oldImages;if(oldPlans)msg.extra.zhikuIllustrations=oldPlans;throw e;}
+        catch(e){msg.mes=source;if(swipes)swipes[swipe]=oldSwipe;if(oldAspects)msg.extra.zhikuAspects=oldAspects;if(oldImages)msg.extra.zhikuImages=oldImages;if(oldPlans)msg.extra.zhikuIllustrations=oldPlans;throw e;}
         try{(pcGuardScroll(), context()).updateMessageBlock?.(id,msg);}catch{}
         decorate(id);zkMsgUpdated(id);
     }
@@ -10427,7 +10562,7 @@ function createMarkerController({context,getData,generate,upload,notify,document
                     // Story is only evidence for a structured shot's source quote, never a cast lookup.
                     let story=source;
                     for(const marker of [...all].reverse())story=story.slice(0,marker.index)+story.slice(marker.index+marker.raw.length);
-                    const image=await generate(prompt,{story,src:`正文第 ${id} 楼 · 第 ${all.indexOf(token)+1} 个标记${manual?'（手动点）':'（自动）'}`});
+                    const image=await generate(prompt,{story,...paragraphSize(msg.extra?.zhikuAspects?.[key]),src:`正文第 ${id} 楼 · 第 ${all.indexOf(token)+1} 个标记${manual?'（手动点）':'（自动）'}`});
                     if(!current()){await upload(image,'marker_'+Date.now());globalThis.__zkLog?.('正文图没放进去',`第 ${id} 楼：图生成完了，但这一楼已经变了（换了回复、重新生成、被编辑或被别的脚本改了标记前面的字），这张只留在历史生图里`);return 0;}
                     entry.state='保存中…';decorate(id);
                     const {url}=await upload(image,'marker_'+Date.now());if(!current()){globalThis.__zkLog?.('正文图没放进去',`第 ${id} 楼：图存好时这一楼已经变了，这张只留在历史生图里`);return 0;}
@@ -10657,7 +10792,7 @@ const __mod_marker=createMarkerController({
             else if(lost.length){toastr.warning(`正文画师串「${tkName}」里有 ${lost.length} 个画师没进提示词：${lost.join('、')}`,'智库 · 标记生图',{timeOut:6000});}
             const srcNote=(where?.src||'正文插图')+(d.active?` · 画师串「${tkName}」${lost.length?`（缺 ${lost.length} 个画师）`:'（已带上）'}`:' · 没选画师串');
             const bound=[...new Set((hit?.cast||[]).map(ch=>ch.charRef).filter(id=>id&&d.charRefGroups?.[id]))];
-            const image=await __mod_engine.generateFull({src:srcNote,positive,negative,...(chars?.length?{chars}:{}),backend:(typeof __mod_nai!=='undefined'&&__mod_nai.chatBackend?.()||'nai'),director:(__mod_nai.chatBackend?.()||'nai')==='nai'&&bound.length?await __mod_engine.charRefs(bound):null});__mod_engine.afterChatImage();return image;},
+            const image=await __mod_engine.generateFull({src:srcNote,width:where?.width,height:where?.height,positive,negative,...(chars?.length?{chars}:{}),backend:(typeof __mod_nai!=='undefined'&&__mod_nai.chatBackend?.()||'nai'),director:(__mod_nai.chatBackend?.()||'nai')==='nai'&&bound.length?await __mod_engine.charRefs(bound):null});__mod_engine.afterChatImage();return image;},
         resolveUrl:u=>pcLocal.url(u),upload:async(image,name)=>{const r=await pcStoreImage(image,name);void pcRecordImage({dataUrl:image,url:r?.url,raw:pcMarkerRaw,sent:__mod_engine.runtime.lastSent,from:'chat'}).catch(e=>console.warn('[智库] 历史生图没存上',e));return r;},notify:(message,level)=>toastr[level]?.(message,'智库 · 标记生图')
     });
 let pcManualUpdate;
@@ -11236,7 +11371,7 @@ function comic9(page){
 
 const simpleState={open:false,undo:null}
 const simplePlans=[
- ['手动选段','点一次生图，画选中的段落','自动 0 次','每次手动生成，文本 AI 1 次，生图 1 次。',{}],
+ ['手动选段','长按或双击段落，选画幅生图','自动 0 次','每次手动生成，文本 AI 1 次，生图 1 次。',{}],
  ['随文插图','聊天模型顺手写出插图标记','文本 AI 0 次，生图 0–1 次','每条回复最多画 1 张，没有标记就不画。',{illustMode:'inline',markerAuto:true,illustMax:1}],
  ['回复后配图','AI 读完回复，挑一个画面','文本 AI 1 次，生图 1 次','目标为 1 张。已有标记时直接按标记画。',{illustMode:'after',markerAuto:true,illustMax:1}],
  ['自动漫画','将新回复改编成两页漫画','文本 AI 1 次，生图 2 次','超过 40 字才自动改编。已有分镜时按实际页数画。',{comicOn:true,comicAuto:true,comicSrc:'ai',comicPages:2}]
@@ -15351,7 +15486,7 @@ function viewSettings(d) {
       <label class="pc-field"><span>聊天生图额外正面词 · 每张都加在场景后面</span><textarea class="pc-textarea small mono" data-optstr="chatPositive" placeholder="比如 masterpiece, best quality, ultra-detailed, illustration, detailed background, cinematic lighting">${esc(d.options.chatPositive || '')}</textarea></label>
       <div class="pc-hint">生图页的「固定提示词」只在生图页用，不会带进聊天。生图页更精致、聊天里出图更糙的话，把固定提示词里的画质、画风、光影词（不要写人物外貌和人数）复制到这里。</div>
       <label class="pc-field"><span>聊天生图额外负面词</span><input data-optstr="chatNegative" value="${esc(d.options.chatNegative || '')}"></label>
-      <div class="pc-row-between pc-mt-s"><b>正文自动插图</b><span class="pc-dim small">点击正文段落即可确认生图</span></div>
+      <div class="pc-row-between pc-mt-s"><b>正文自动插图</b><span class="pc-dim small">长按或双击正文段落选画幅</span></div>
       <div class="pc-seg three">${[['off', '关'], ['inline', '跟正文一起写'], ['after', '写完再请求']].map(([v, t]) => `<button class="${(d.options.illustMode || 'off') === v ? 'on' : ''}" data-act="illmode" data-mode="${v}">${t}</button>`).join('')}</div>
       <div class="pc-hint">${d.options.illustMode === 'inline' ? '每次发消息时告诉聊天 AI：在有画面感的地方顺手写一行生图标记。不多花请求，但要模型听话；破限或预设管得很死的话可能不写。' : d.options.illustMode === 'after' ? '回复写完后，用「AI」设置里选的 API 另外请求一次，先整理瞬间、人物姿势和镜头构图，再转成标签插回正文。多一次请求，但不改聊天 AI 的输出，跟智绘姬的「自动 LLM 请求生图」一样。' : '打开后不用自己写标记，回复里会自动出现生图标记，再按上面的开关自动出图。'}</div>
       ${d.options.illustMode && d.options.illustMode !== 'off' ? `<label class="pc-field"><span>每条回复画几张（一定画满）</span><input type="number" min="1" step="1" inputmode="numeric" data-illmax value="${esc(d.options.illustMax ?? 1)}"></label>` : ''}
@@ -15447,7 +15582,7 @@ function viewVideo() {
 }
 function viewExcerpt() {
     return `<style>#pc-excerpt-view, #pc-excerpt-view *{scrollbar-width:none}#pc-excerpt-view::-webkit-scrollbar, #pc-excerpt-view *::-webkit-scrollbar{display:none}</style><h2 class="pc-pagetitle">摘要</h2>
-      <section class="pc-card pc-pad"><div class="pc-dim small" style="margin-bottom:6px">把喜欢的段落做成一张卡。聊天里选中一段字会出「✦ 摘要」，也可以在这里搜楼层勾选。</div><div id="pc-excerpt-view"><div class="pc-dim small">读取中…</div></div></section>
+      <section class="pc-card pc-pad"><div class="pc-dim small" style="margin-bottom:6px">勾选楼层做成一张卡。要在聊天里选字摘录，请在摘要设置中开启。</div><div id="pc-excerpt-view"><div class="pc-dim small">读取中…</div></div></section>
       <div style="height:24px"></div>`;
 }
 const VIEWS = { comfy: viewComfy, aipreset: viewAiPreset, comic: viewComic, video: viewVideo, excerpt: viewExcerpt, cast: viewCast, charedit: viewCharEdit, outfit: viewOutfit, combine: viewCombine, studio: viewStudio, book: viewBook, artist: viewArtist, group: viewGroup, batch: viewBatch, vibe: viewVibe, lobby: viewLobby, settings: viewSettings };
@@ -19586,6 +19721,7 @@ async function start() {
         naiLists: () => ({ samplers: N.SAMPLERS, schedules: N.SCHEDULES }),
         naiNow: () => { const s = N.settings(); return { steps: Number(s.novelai_steps) || 28, cfg: Number(s.nai3Scale) || 5, rescale: Number(s.cfg_rescale) || 0, sampler: (N.SAMPLERS.find(x => x[0] === s.novelai_sampler) || [0, s.novelai_sampler || ''])[1], schedule: s.Schedule || 'karras' }; }, storeImage: pcStoreImage, resolveUrl: u => pcLocal.url(u), dropImage: pcDropImage,
         recordImage: shot => pcRecordImage(shot), askVision: (s, u, img, o) => __mod_translate.askVision(s, u, img, o), askLLM: (s, u, o) => { const n = Math.round(Number(getData().options.comicMaxTokens)); return __mod_translate.askLLM(s, u, { ...o, fn: 'comic', ...(n >= 256 ? { exactTokens: n } : {}) }); },
+        castRows: () => __mod_chars.currentCast().map(({char, disabled}) => ({ disabled, name: char.name, aliases: char.aliases, tags: __mod_chars.fixedTags(char) })),
         castText: () => __mod_chars.currentCast().filter(x => x.on).map(x => `${x.char.name}：${__mod_chars.fixedTags(x.char) || '（还没写外貌，按正文描写画）'}`).join('\n'),
         notify: m => toastr.info(m, '智库 · 漫画', { timeOut: 1500 }), notifyError: m => toastr.error(m, '智库 · 漫画', { timeOut: 9000 }), naiMode: () => N.settings().naiMode, modal: UI.modal, esc: UI.esc,
     });
@@ -19616,6 +19752,7 @@ async function start() {
         notify: m => toastr.info(m, '智库 · 摘要', { timeOut: 2000 }), notifyError: m => toastr.error(m, '智库 · 摘要', { timeOut: 9000 }),
     });
     globalThis.__zhikuExcerpt = excerpt;
+    cleanups.push(onChange(excerpt.syncSelect));
     cleanups.push(() => { excerpt.stop(); if (globalThis.__zhikuExcerpt === excerpt) globalThis.__zhikuExcerpt = null; });
     cleanups.push(() => { video.stop(); if (globalThis.__zhikuVideo === video) globalThis.__zhikuVideo = null; });
     cleanups.push(onChange(() => comic.renderAll()));

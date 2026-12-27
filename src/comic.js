@@ -97,6 +97,49 @@ function readSections(body) {
     return { ok: true, data };
 }
 
+// 只处理即将发出的分镜副本。保留聊天原文、历史图片及其原始分镜。
+function comicCastPage(inner, rows = []) {
+    if (!inner || !rows.some(r => r.disabled)) return inner;
+    const norm = s => String(s ?? '').trim().toLowerCase().replace(/_/g, ' ').replace(/^[\d.]+::|::$/g, '');
+    const tags = s => new Set(String(s || '').split(/[,，\n]/).map(norm).filter(t => t && !/^(?:\d*(?:girl|boy|other)s?|solo|male|female|man|woman)$/.test(t)));
+    const cast = rows.map(r => ({
+        disabled: r.disabled, tags: tags(r.tags),
+        names: [r.name, ...String(r.name || '').split('|'), ...String(r.aliases || '').split(/[,，、;；|]/)].map(norm).filter(Boolean),
+    }));
+    const active = cast.filter(r => !r.disabled);
+    const off = cast.filter(r => r.disabled);
+    const blocked = (id, positive) => {
+        const key = norm(id);
+        if (key && !/^c\d+$/.test(key)) {
+            if (active.some(r => r.names.includes(key))) return false;
+            if (off.some(r => r.names.includes(key))) return true;
+        }
+        // C1、C2 只是格内编号。匿名人物需要一整组相符的外貌，不能只凭发色猜人。
+        const have = tags(splitText(positive).visual);
+        return off.some(r => r.tags.size >= 2 && [...r.tags].every(t => have.has(t))
+            && [...r.tags].filter(t => !active.some(a => a.tags.has(t))).length >= 2);
+    };
+    const body = typeof pcComicClean === 'function' ? pcComicClean(inner) : String(inner).trim();
+    if (body.startsWith('{')) {
+        try {
+            const data = JSON.parse(body);
+            let changed = false;
+            for (const panel of data.panels || []) if (Array.isArray(panel.characters)) {
+                panel.characters = panel.characters.filter(c => {
+                    if (!blocked(c.character_id || c.id || c.name, c.positive)) return true;
+                    changed = true;
+                    return false;
+                });
+            }
+            return changed ? JSON.stringify(data) : inner;
+        } catch { return inner; } // 原解析器报告格式错误
+    }
+    return body.split(/(?=^@(?:page|panel|character|non_character|position)\b)/im).filter(section => {
+        const m = /^@character\b([^\n]*)\n?([\s\S]*)/i.exec(section);
+        return !m || !blocked(m[1], m[2].split(/^@(?:negative|center)\b/im)[0]);
+    }).join('').trim();
+}
+
 /** 一页漫画提示词 → 出图要用的东西 */
 export function parseComicPage(inner) {
     let data;
@@ -203,9 +246,14 @@ export function captionSource(v, inner) {
 }
 
 /** 「让 AI 重写本页」的请求 */
-export function rewriteRequest(message, page, requirement) {
+export function rewriteRequest(message, page, requirement, requestPage = x => x) {
     const blocks = comicBlocks(message);
-    const plan = roundPlan(message);
+    let filtered = false;
+    for (const b of blocks) {
+        const inner = requestPage(b.inner);
+        if (inner !== b.inner) { filtered = true; b.inner = inner; b.plan = ''; }
+    }
+    const plan = filtered ? '' : roundPlan(message);
     const refs = blocks.map(b => `<page_reference page="${b.page}">\n${b.plan ? `<comic_plan>\n${b.plan}\n</comic_plan>\n` : ''}<image>\n${b.inner}\n</image>\n</page_reference>`).join('\n\n');
     const system = '你是漫画分镜导演，负责改写单页漫画的分镜规划和图片提示词。沿用参考里的角色外貌、衣着、画风、色彩、对白语言和连续状态。'
         + '只输出一组 <comic_plan>…</comic_plan> 和一组 <image>…</image>，不要输出其他页、整轮规划或任何解释。'
@@ -379,6 +427,7 @@ export function createComicController(deps) {
     const chatKey = c => String(c.getCurrentChatId?.() ?? c.chatId ?? '') + '|' + String(c.characterId ?? '') + '|' + String(c.groupId ?? '');
     const store = msg => (msg.extra ||= {}, msg.extra.zhikuComic ||= {});
     // 漫画页的来源：回复里自己写了 <image>@page 就用正文；没写的话，用「画成漫画」让 AI 改编出来、存在这楼 extra 里的（按 swipe 分开）
+    const requestPage = inner => comicCastPage(inner, deps.castRows?.());
     const swipeKey = msg => String(msg.swipe_id ?? 0);
     const srcOf = msg => !msg ? '' : comicBlocks(msg.mes).length ? msg.mes : (msg.extra?.zhikuComicSrc?.[swipeKey(msg)] || '');
     function setSrc(msg, text) {
@@ -448,7 +497,7 @@ export function createComicController(deps) {
         if (running.has(job)) return;
         running.set(job, 'wait'); errors.delete(job); render(id);
         try {
-            const parsed = parseComicPage(inner ?? block.inner);
+            const parsed = parseComicPage(requestPage(inner ?? block.inner));
             if (!parsed.ok) throw new Error(parsed.reason);
             const st = style_();
             const [w, h] = size();
@@ -696,7 +745,7 @@ export function createComicController(deps) {
             if (act === 'ai') {
                 t.disabled = true; say('AI 正在重写这一页…');
                 try {
-                    const { system, user } = rewriteRequest(srcOf(msg), block.page, box.querySelector('[data-w-req]').value);
+                    const { system, user } = rewriteRequest(srcOf(msg), block.page, box.querySelector('[data-w-req]').value, requestPage);
                     const out = parseRewrite(await askLLM(system, user, { maxTokens: 6000 }));
                     if (!snap.current()) throw new Error('聊天或原文已变化，本次改写未写入');
                     box.closeModal();
@@ -805,7 +854,7 @@ export function createComicController(deps) {
         adapting.set(id, task); render(id);
         try {
             const prevMsg = (c.chat || []).slice(0, id).reverse().find(m => m && !m.is_system && m.extra?.zhikuComicSrc);
-            const before = prevMsg ? comicBlocks(srcOf(prevMsg)).slice(-1).map(b => b.inner).join('') : '';
+            const before = prevMsg ? requestPage(comicBlocks(srcOf(prevMsg)).at(-1)?.inner || '') : '';
             const { system, user } = adaptRequest(story.slice(0, 12000), { pages: pages || Number(opts().comicPages) || 0, panels: opts().comicPanels || '', cast: deps.castText?.() || '', before, color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '' });
             const want = pages || Number(opts().comicPages) || 6;
             const out = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * want) }));

@@ -71,17 +71,19 @@ function createExcerptController(deps) {
     const st = { mount: null, busy: '', log: '', query: '', edit: false, settings: false, preview: '', newTag: { only: '', drop: '' } };
     let stopped = false;
     const opts = () => getData().options;
-    const on = () => opts().excerptOn !== false;
+    const on = () => opts().excerptOn === true;
+    const canSelect = () => !stopped && on() && opts().excerptSelect !== false;
     const ex = () => { const d = getData(); d.excerpt ||= {}; const e = d.excerpt; e.floors ||= []; e.card ||= null; return e; };
     const rules = () => ({ only: Array.isArray(opts().excerptOnly) ? opts().excerptOnly : [], drop: Array.isArray(opts().excerptDrop) ? opts().excerptDrop : EX_DROP_DEFAULT });
     const log = t => { st.log = t; const el = st.mount?.querySelector('[data-x-log]'); if (el) el.textContent = t; };
     // 字体：网上的思源宋体 / 文楷 / 思源黑体，画到 canvas 前先等它加载
-    if (!doc.getElementById('pc-excerpt-fonts')) {
+    function ensureFonts() {
+        if (doc.getElementById('pc-excerpt-fonts')) return;
         const l = doc.createElement('link'); l.id = 'pc-excerpt-fonts'; l.rel = 'stylesheet';
         l.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Noto+Sans+SC:wght@300;500;700&family=LXGW+WenKai+TC:wght@300;400;700&display=swap';
         doc.head.appendChild(l);
     }
-    const fontReady = async fam => { try { await Promise.race([Promise.all([300, 400, 700].map(w => doc.fonts?.load?.(`${w} 24px ${fam}`, '摘要的字'))), new Promise(r => setTimeout(r, 2500))]); } catch { /* 用系统字 */ } };
+    const fontReady = async fam => { ensureFonts(); try { await Promise.race([Promise.all([300, 400, 700].map(w => doc.fonts?.load?.(`${w} 24px ${fam}`, '摘要的字'))), new Promise(r => setTimeout(r, 2500))]); } catch { /* 用系统字 */ } };
     const loadImg = src => new Promise((ok, bad) => { const im = new win.Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = bad; im.src = src; });
 
     // ── 楼层 ──
@@ -232,8 +234,8 @@ function createExcerptController(deps) {
         const seg = (key, list, def) => { const cur = String(o[key] ?? def); return `<div class="pc-seg" style="grid-template-columns:repeat(${list.length},minmax(0,1fr))">${list.map(([v, t]) => `<button class="${cur === v ? 'on' : ''}" data-xseg="${key}" data-v="${esc(v)}">${esc(t)}</button>`).join('')}</div>`; };
         const tags = (kind, list) => `<div class="pc-chips wrap" style="margin:4px 0 8px">${list.map((t, i) => `<button class="pc-pill tiny" data-xtagdel="${kind}" data-i="${i}">${esc(t)} ×</button>`).join('')}<input class="pc-input" data-xtagnew="${kind}" value="${esc(st.newTag[kind])}" placeholder="标签名" style="width:96px;min-height:30px;padding:2px 10px"><button class="pc-pill dashed tiny" data-xtagadd="${kind}">＋ 加</button></div>`;
         return `<section class="pc-card pc-pad pc-mt"><div style="display:flex;justify-content:space-between;align-items:center"><h3 class="pc-h3" style="margin:0">摘要设置</h3><button class="pc-pill dashed tiny" data-x="settings">收起</button></div>
-            ${sw('excerptOn', '摘要功能', '关掉以后聊天里不会出「摘要」')}
-            ${sw('excerptSelect', '选中字时出现「摘要」', '在聊天里选中一段字，旁边多一个小按钮')}
+            ${sw('excerptOn', '摘要功能', '开启后可在聊天里选字做摘要', false)}
+            ${on() ? sw('excerptSelect', '选中字时出现「摘要」', '') : ''}
             <div class="pc-label">提取正文</div>
             <div class="pc-dim small">只要这些标签里的（不填就是整楼）</div>${tags('only', r.only)}
             <div class="pc-dim small">去掉这些标签（连里面的字一起）</div>${tags('drop', r.drop)}
@@ -357,7 +359,7 @@ function createExcerptController(deps) {
     function onSel() {
         clearTimeout(selTimer);
         selTimer = setTimeout(() => {
-            if (stopped || !on() || opts().excerptSelect === false) return hideBtn();
+            if (!canSelect()) return hideBtn();
             const sel = win.getSelection?.(), text = String(sel || '').trim();
             const node = sel?.anchorNode, el = node && (node.nodeType === 1 ? node : node.parentElement);
             const mes = el?.closest?.('#chat .mes');
@@ -371,7 +373,7 @@ function createExcerptController(deps) {
                 btn.addEventListener('pointerdown', ev => ev.preventDefault());
                 btn.addEventListener('mousedown', ev => ev.preventDefault());
                 btn.addEventListener('click', () => {
-                    if (!picked) return;
+                    if (!picked || !canSelect()) return hideBtn();
                     const e = ex(); e.custom = picked.text; e.customFloor = Number.isFinite(picked.floor) ? picked.floor : null; commit({ silent: true });
                     hideBtn(); try { win.getSelection?.().removeAllRanges(); } catch { /* */ }
                     deps.openView?.('excerpt');
@@ -386,13 +388,17 @@ function createExcerptController(deps) {
         }, 120);
     }
     function syncSelect() {
-        const want = on() && opts().excerptSelect !== false;
+        const want = canSelect();
         if (want && !st.selOn) { doc.addEventListener('selectionchange', onSel); st.selOn = true; }
-        if (!want && st.selOn) { doc.removeEventListener('selectionchange', onSel); st.selOn = false; hideBtn(); }
+        if (!want && st.selOn) {
+            doc.removeEventListener('selectionchange', onSel);
+            st.selOn = false; clearTimeout(selTimer); picked = null;
+            if (btn) { btn.remove(); btn = null; doc.dispatchEvent(new win.Event('zhiku-excerpt-visible')); }
+        }
     }
     syncSelect();
     return {
         open, syncSelect, renderCard,
-        stop() { stopped = true; if (st.selOn) doc.removeEventListener('selectionchange', onSel); btn?.remove(); btn = null; },
+        stop() { stopped = true; syncSelect(); },
     };
 }

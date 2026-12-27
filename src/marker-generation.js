@@ -15,13 +15,22 @@ export function parseImageMarkers(text, start, end) {
     }
     return result;
 }
+// 双击选段仅覆盖这一张，未选画幅时由后端读取原设置。
+export function paragraphSize(aspect) {
+    switch (aspect) {
+        case 'portrait': return {width:832,height:1216};
+        case 'landscape': return {width:1216,height:832};
+        case 'square': return {width:1024,height:1024};
+        default: return {};
+    }
+}
 // Preserve identities when new markers are inserted before existing, possibly identical markers.
-export function shiftImageRecords(records, tokens, swipe, shifts) {
+export function shiftImageRecords(records, tokens, swipe, shifts, exactOnly = false) {
     if(!records)return records;
     const next={...records},prefix=String(swipe??0)+':',used=new Set(),moves=[];
     for(const token of tokens){
         const exact=prefix+token.index+':'+token.raw;
-        const candidates=Object.keys(records).filter(k=>k.startsWith(prefix)&&k.endsWith(':'+token.raw)&&/^\d+$/.test(k.slice(prefix.length,k.length-token.raw.length-1))).sort((a,b)=>parseInt(a.slice(prefix.length))-parseInt(b.slice(prefix.length)));
+        const candidates=exactOnly?[]:Object.keys(records).filter(k=>k.startsWith(prefix)&&k.endsWith(':'+token.raw)&&/^\d+$/.test(k.slice(prefix.length,k.length-token.raw.length-1))).sort((a,b)=>parseInt(a.slice(prefix.length))-parseInt(b.slice(prefix.length)));
         const old=records[exact]&&!used.has(exact)?exact:candidates.find(k=>!used.has(k));
         if(!old)continue;used.add(old);
         const index=token.index+shifts.filter(s=>s.at<=token.index).reduce((sum,s)=>sum+s.length,0);
@@ -355,7 +364,7 @@ export function createMarkerController({context,getData,generate,upload,notify,d
                     // Story is only evidence for a structured shot's source quote, never a cast lookup.
                     let story=source;
                     for(const marker of [...all].reverse())story=story.slice(0,marker.index)+story.slice(marker.index+marker.raw.length);
-                    const image=await generate(prompt,{story});if(!current())return 0;
+                    const image=await generate(prompt,{story,...paragraphSize(msg.extra?.zhikuAspects?.[key])});if(!current())return 0;
                     entry.state='保存中…';decorate(id);
                     const {url}=await upload(image,'marker_'+Date.now());if(!current())return 0;
                     if(!url)throw new Error('图片上传未返回地址');

@@ -9,7 +9,7 @@
             let chat = (c.chat || []).slice();
             if (['swipe', 'regenerate'].includes(type) && chat.length && !chat.at(-1)?.is_user) chat = chat.slice(0, -1);
             const prev = chat.reverse().find(m => m && !m.is_user && !m.is_system && comicBlocks(srcOf(m)).length);
-            const before = prev ? comicBlocks(srcOf(prev)).slice(-1).map(b => b.inner).join('') : '';
+            const before = prev ? requestPage(comicBlocks(srcOf(prev)).at(-1)?.inner || '') : '';
             text = comicInlineInjection({ pages: Number(opts().comicPages) || 0, panels: opts().comicPanels || '', cast: deps.castText?.() || '', before, color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '' });
         }
         c.setExtensionPrompt(COMIC_INLINE_KEY, text, 1, 0, false, 0);

@@ -155,4 +155,16 @@ sandbox.__mod_nai.chatBackend=()=> 'comfy';
 const originalRefs=engine.charRefs;engine.charRefs=async()=>assert.fail('Comfy should skip reference file loads');
 await adapter.generate('$小红-sfw-fullbody$, standing');assert.equal(requests.at(-1).backend,'comfy');assert.equal(requests.at(-1).director,null);
 engine.charRefs=originalRefs;
+sandbox.__mod_nai.chatBackend=()=> 'nai';
+nai.novelai_width=768;nai.novelai_height=1152;
+const raw='image###rain###';
+context.chat=[{mes:raw,extra:{zhikuAspects:{['0:0:'+raw]:'square'}}}];
+for(const [aspect,w,h] of [['portrait',832,1216],['landscape',1216,832],['square',1024,1024],[undefined,768,1152]]){
+    context.chat[0].extra.zhikuAspects['0:0:'+raw]=aspect;
+    const draw=createMarkerController({...adapter,context:()=>context,getData:()=>d,document:undefined,upload:async()=>({url:'/aspect.png'}),notify:assert.fail});
+    assert.equal(await draw.process(0,{manual:true}),1);
+    const {width,height}=requests.at(-1).payload;
+    assert.deepEqual([width,height],[w,h]);draw.stop();
+}
+assert.deepEqual([nai.novelai_width,nai.novelai_height],[768,1152]);
 console.log('Per-image cast, payload, references, story boundary, editing and reload checks passed.');

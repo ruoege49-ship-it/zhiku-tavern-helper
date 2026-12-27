@@ -15,6 +15,6 @@ export function applyChatArtistCheckCompatibility(s) {
             else if(lost.length){toastr.warning(\`正文画师串「\${tkName}」里有 \${lost.length} 个画师没进提示词：\${lost.join('、')}\`,'智库 · 标记生图',{timeOut:6000});}
             const srcNote=(where?.src||'正文插图')+(d.active?\` · 画师串「\${tkName}」\${lost.length?\`（缺 \${lost.length} 个画师）\`:'（已带上）'}\`:' · 没选画师串');
             const bound=[...new Set((hit?.cast||[]).map(ch=>ch.charRef)`);
-    patch('const image=await __mod_engine.generateFull({src:where?.src,positive,negative,', 'const image=await __mod_engine.generateFull({src:srcNote,positive,negative,');
+    patch('const image=await __mod_engine.generateFull({src:where?.src,positive,negative,', 'const image=await __mod_engine.generateFull({src:srcNote,width:where?.width,height:where?.height,positive,negative,');
     return s;
 }

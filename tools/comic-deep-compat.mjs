@@ -79,7 +79,7 @@ export function applyComicDeepCompatibility(s) {
                 for (let k = 0; k < n; k++) {
                     if (!chunks[k].length) continue;
                     task.text = \`AI 正在改编第 \${k + 1}/\${n} 批（共 \${total} 页，这批 \${per[k]} 页）…\`; render(id);
-                    const { system, user } = adaptRequest(chunks[k].join('\\n'), { ...common, pages: per[k], before: prev, extra: [common.extra, \`这是整段漫画的第 \${k + 1}/\${n} 批，接着 <previous> 的最后一页往下画，别重复已经画过的剧情\${k < n - 1 ? '，这批结尾不用收尾' : '，这批要把剧情画完'}。\`].filter(Boolean).join('\\n') });
+                    const { system, user } = adaptRequest(chunks[k].join('\\n'), { ...common, pages: per[k], before: requestPage(prev), extra: [common.extra, \`这是整段漫画的第 \${k + 1}/\${n} 批，接着 <previous> 的最后一页往下画，别重复已经画过的剧情\${k < n - 1 ? '，这批结尾不用收尾' : '，这批要把剧情画完'}。\`].filter(Boolean).join('\\n') });
                     const got = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * per[k]) }));
                     if (!snap.current()) return;
                     parts.push(got); prev = comicBlocks(got).slice(-1).map(b => b.inner).join('');
