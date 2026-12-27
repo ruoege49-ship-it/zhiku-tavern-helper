@@ -4,7 +4,7 @@
     const slog = t => { sui.log = t; const el = sui.mount?.querySelector('[data-s-log]'); if (el) el.textContent = t; };
 
     /** 用现在的漫画设置画一页（inner = <image> 里面那段） */
-    async function drawInner(inner) {
+    async function drawInner(inner, aspect) {
         const parsed = parseComicPage(requestPage(inner));
         if (!parsed.ok) throw new Error(parsed.reason);
         const st = style_(), [w, h] = size();
@@ -13,55 +13,122 @@
         const textMode = comfy && textMode0 === 'draw' ? 'overlay' : textMode0;
         const mono = opts().comicColor === 'mono' ? 'manga, monochrome, greyscale, screentone, halftone, ink, high contrast, clean lineart, hatching' : '';
         const req = comicRequest(parsed, { stylePos: [st.pos, mono].filter(Boolean).join(', '), extraNeg: negativeFor(), width: w, height: h, textMode });
+        const override = studioAspects[aspect];
+        if (override && Array.isArray(override)) [req.width, req.height] = override;
         const r = await generatePage(req, { backend: comfy ? 'comfy' : 'nai' });
         const saved = await storeImage(r.image, `comic_${Date.now()}`);
         if (!saved?.url) throw new Error('漫画图片保存未返回地址');
         Promise.resolve(recordImage?.({ dataUrl: r.image, url: saved.url, raw: inner, sent: r.sent, from: 'comic' })).catch(() => {});
         return { url: saved.url, style: st.name, mono: !!mono && opts().comicPureMono !== false, textMode, captions: textMode === 'overlay' ? { ok: true, pageTexts: parsed.pageTexts, panelTexts: parsed.panelTexts, boxes: parsed.boxes } : null };
     }
-    async function storyToComic() {
-        const sd = studioData(), story = String(sd.story || '').trim();
-        if (!story) { notify('先写一段剧情'); return; }
-        if (sui.busy) return;
-        sui.busy = 'story'; sdraw();
-        try {
-            const total = Number(opts().comicPages) || 0, BATCH = 8;
-            const common = { panels: opts().comicPanels || '', cast: deps.castText?.() || '', color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '', layout: opts().comicLayout || 'vary', boards: comicBoardsText(getData(), { full: opts().comicLayout === 'art' }) };
-            const n = total > BATCH ? Math.ceil(total / BATCH) : 1;
-            const paras = story.slice(0, 60000).split(/\n+/).filter(x => x.trim()), all = paras.join('\n').length || 1, chunks = Array.from({ length: n }, () => []);
-            let acc = 0; for (const p of paras) { chunks[Math.min(n - 1, Math.floor(acc / all * n))].push(p); acc += p.length + 1; }
-            const per = Array.from({ length: n }, (_, k) => total ? Math.floor(total / n) + (k < total % n ? 1 : 0) : 0);
-            const blocks = []; let prev = '';
-            for (let k = 0; k < n; k++) {
-                if (!chunks[k].length) continue;
-                slog(n > 1 ? `AI 写分镜：第 ${k + 1}/${n} 批…` : 'AI 正在写分镜…');
-                const { system, user } = adaptRequest(chunks[k].join('\n'), { ...common, pages: per[k], before: requestPage(prev), extra: [common.extra, n > 1 ? `这是第 ${k + 1}/${n} 批，接着 <previous> 的最后一页往下画。` : ''].filter(Boolean).join('\n') });
-                const got = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * (per[k] || 6)) }));
-                const bs = comicBlocks(got); blocks.push(...bs.map(b => b.inner)); prev = bs.slice(-1).map(b => b.inner).join('');
-            }
-            sd.pages = blocks.map(inner => ({ inner })); commit();
-            for (let i = 0; i < sd.pages.length; i++) {
-                if (stopped) return;
-                slog(`画第 ${i + 1}/${sd.pages.length} 页…`); sdraw();
-                try { Object.assign(sd.pages[i], await drawInner(sd.pages[i].inner), { err: '' }); }
-                catch (e) {
-                    sd.pages[i].err = e?.message || String(e);
-                    if (parseComicPage(sd.pages[i].inner).ok) {
-                        commit();
-                        slog(`第 ${i + 1} 页生成失败` + (i + 1 < sd.pages.length ? '，后续页已暂停' : ''));
-                        return;
-                    }
+    const studioAspects = { portrait:[832,1216], landscape:[1216,832], square:[1024,1024] };
+    const missingPages = sd => sd.pages.filter(p => !p.url).length;
+    function takeStory(action) {
+        const sd = studioData();
+        if (action === 'cancel') { sui.take = false; sdraw(); return; }
+        if (action && sui.take !== chatKey(getContext())) {
+            sui.take = false; slog('聊天已切换，请重新取楼层'); sdraw(); return;
+        }
+        const chat = getContext().chat || [];
+        // 与楼层改编使用同一系统消息及私人信息过滤规则。提交选择时重新读当前聊天。
+        const msg = [...chat].reverse().find(m => m && !m.is_system && storyText(m.mes));
+        if (!msg) { sui.take = false; slog('当前聊天没有可用的正文'); sdraw(); return; }
+        if (!action && sd.story?.trim()) { sui.take = chatKey(getContext()); sdraw(); return; }
+        const text = storyText(msg.mes);
+        sd.story = action === 'append' && sd.story?.trim() ? sd.story.trimEnd() + '\n\n' + text : text;
+        sui.take = false; sui.log = ''; commit(); sdraw();
+        sui.mount.querySelector('[data-s-story]')?.focus({preventScroll:true});
+    }
+    function replacePages(sd, pages, story) {
+        if (sd.pages.length) sd.previous = { pages:sd.pages, story:sd.pageStory ?? sd.story };
+        sd.pages = pages; sd.pageStory = story;
+        commit();
+    }
+    // Share page allocation with chat adaptations. Even a single paragraph can need several batches.
+    function studioPlan(story,total) {
+        const n = Math.max(1,Math.ceil(total/8));
+        const text = story.slice(0,60000).trim();
+        if (!text) throw new Error('没有可用的剧情');
+        const chars = Array.from(text);
+        const plan = [];
+        let start = 0;
+        for (let k=0;k<n;k++) {
+            const span = Math.ceil((chars.length-start)/(n-k));
+            let end = start+span;
+            if (k<n-1) {
+                // Favor nearby sentence breaks without leaving a batch empty.
+                for (let i=end;i>start+span*0.65;i--) {
+                    if (/[\n。！？.!?]/.test(chars[i-1])) { end=i; break; }
                 }
-                commit(); sdraw();
             }
-            slog(`画好了 ${sd.pages.filter(p => p.url).length}/${sd.pages.length} 页`);
-        } catch (e) { slog('没画成：' + (e?.message || e)); (deps.notifyError || notify)('漫画没画成：' + (e?.message || e)); }
-        finally { sui.busy = ''; sdraw(); }
+            const part=chars.slice(start,end).join('').trim();
+            plan.push({text:part||text,pages:Math.floor(total/n)+(k<total%n?1:0)});
+            start=end;
+        }
+        return plan;
+    }
+    async function storyToComic(resume = false) {
+        const sd = studioData(), story = String(sd.story || '').trim();
+        if (sui.busy || stopped) return;
+        if (!resume && !story) { notify('先写一段剧情'); return; }
+        const chat = chatKey(getContext());
+        const changed = () => stopped || chat !== chatKey(getContext()) || studioData() !== sd;
+        const halt = () => {
+            if (changed() || sui.halt) {
+                if (sui.halt === 'cancel') { delete sd.planning; commit(); }
+                slog(changed() ? '聊天已切换，任务已暂停' : sui.halt === 'cancel' ? '已取消后续请求' : '已暂停，可继续生成');
+                return true;
+            }
+            return false;
+        };
+        sui.busy = 'story'; sui.take = false; sui.halt = ''; sui.clear = false;
+        try {
+            if (!resume) sd.planning = { story, total:Number(opts().comicPages)||0, next:0, blocks:[], chat };
+            if (sd.planning) {
+                const plan = sd.planning;
+                if (plan.chat !== chat) { slog('请回原聊天继续改编，或取消任务'); return; }
+                const chunks = studioPlan(plan.story,plan.total), n = chunks.length;
+                const common = { panels: opts().comicPanels || '', cast: deps.castText?.() || '', color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '', layout: opts().comicLayout || 'vary', boards: comicBoardsText(getData(), { full: opts().comicLayout === 'art' }) };
+                for (let k=plan.next;k<n;k++) {
+                    if (halt()) return;
+                    const {text,pages} = chunks[k];
+                    slog(`AI 写分镜 · 第 ${k+1} / ${n} 批`); sdraw();
+                    const {system,user} = adaptRequest(text,{...common,pages,before:requestPage(plan.blocks.at(-1)||''),extra:[common.extra,n>1?`这是第 ${k+1}/${n} 批，接着 <previous> 的最后一页往下画。`:''].filter(Boolean).join('\n')});
+                    const got = parseAdapt(await askLLM(system,user,{maxTokens:Math.min(16000,3000+1800*(pages||6))}));
+                    if (changed()) { halt(); return; }
+                    plan.blocks.push(...comicBlocks(got).map(b=>b.inner)); plan.next=k+1;
+                    commit();
+                    if (halt()) return;
+                }
+                if (!plan.blocks.length) throw new Error('没有可用的分镜');
+                delete sd.planning;
+                replacePages(sd,plan.blocks.map(inner=>({inner})),plan.story);
+            }
+            for (const [i,p] of sd.pages.entries()) {
+                if (p.url) continue;
+                if (halt()) return;
+                slog(`画第 ${i+1} / ${sd.pages.length} 页…`); sdraw();
+                try {
+                    const result = await drawInner(p.inner,p.aspect);
+                    if (changed()) { halt(); return; }
+                    Object.assign(p,result,{err:''});
+                } catch (e) {
+                    p.err = e?.message || String(e); commit();
+                    slog(`第 ${i+1} 页失败，已保留进度`); return;
+                }
+                commit();
+                if (halt()) return;
+            }
+            slog(`已画好 ${sd.pages.length} 页`);
+        } catch (e) {
+            if (sui.halt === 'cancel') { halt(); return; }
+            slog('改编失败：'+(e?.message||e)); commit();
+        } finally { sui.busy=''; sui.halt=''; sdraw(); }
     }
     async function redrawStudioPage(i) {
         const p = studioData().pages[i]; if (!p || sui.busy) return;
-        sui.busy = 'page'; slog(`重画第 ${i + 1} 页…`); sdraw();
-        try { Object.assign(p, await drawInner(p.inner), { err: '' }); slog(`第 ${i + 1} 页画好了`); }
+        sui.busy = 'page'; slog(`重画第 ${i+1} 页…`); sdraw();
+        try { Object.assign(p, await drawInner(p.inner,p.aspect), { err: '' }); slog(`第 ${i+1} 页画好了`); }
         catch (e) { p.err = e?.message || String(e); slog('没画成：' + p.err); }
         finally { sui.busy = ''; commit(); sdraw(); }
     }
@@ -264,14 +331,35 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
     function shtml() {
         const sd = studioData(), b = sui.busy, o = opts();
         const seg = (key, list, def) => { const cur = String(o[key] ?? def); return `<div class="pc-seg" style="grid-template-columns:repeat(${list.length},minmax(0,1fr))">${list.map(([v, t]) => `<button class="${cur === String(v) ? 'on' : ''}" data-ss="${key}" data-v="${esc(String(v))}">${esc(t)}</button>`).join('')}</div>`; };
-        const pagesHtml = sd.pages.map((p, i) => p.url
-            ? `<figure class="pc-comic-page${p.mono ? ' mono' : ''}" style="margin:0"><img data-s-src="${esc(p.url)}" data-s-view="${i}" alt="第 ${i + 1} 页">${p.captions ? captionsHtml(p.captions, esc, o.comicCapSize || 's', capOpts()) : ''}<span class="pc-comic-tag">第 ${i + 1} / ${sd.pages.length} 页${p.style ? `<span class="sty">· ${esc(p.style)}</span>` : ''}</span></figure><div class="pc-chips wrap" style="margin:4px 0 10px"><button class="pc-pill dashed tiny" data-s-redo="${i}" ${b ? 'disabled' : ''}>重画这页</button></div>`
-            : `<div class="pc-comic-wait"><div>第 ${i + 1} / ${sd.pages.length} 页 · ${p.err ? '没出来<small>' + esc(p.err) + '</small>' : b ? '等着画' : '还没画'}<br><button data-s-redo="${i}" ${b ? 'disabled' : ''}>画这一页</button></div></div>`).join('');
-        return `<div class="pc-dim small" data-s-log style="min-height:1.2em;margin-bottom:6px">${esc(sui.log || '')}</div>
+        const total = Number(o.comicPages)||0, missing = missingPages(sd);
+        const btn = (act,label,main=false,disabled=false) => `<button type="button" data-s-${act} class="${main?'pc-btn dark':'pc-pill dashed'}" ${disabled?'disabled':''}>${label}</button>`;
+        const pagesHtml = sd.pages.map((p,i)=>`
+          <div style="margin:16px 0 8px"><b>第 ${i+1} / ${sd.pages.length} 页</b>　${p.err ? esc(p.err) : p.url?'已生成':'待生成'}</div>
+          ${p.url?`<figure class="pc-comic-page${p.mono?' mono':''}" style="margin:0"><img data-s-src="${esc(p.url)}" data-s-view="${i}" alt="第 ${i+1} 页">${p.captions?captionsHtml(p.captions,esc,o.comicCapSize||'s',capOpts()):''}</figure>`:''}
+          <div class="pc-actions wrap" style="margin:8px 0 16px">
+           <select class="pc-input" style="width:auto;flex:1;min-height:44px" data-s-aspect="${i}" aria-label="第 ${i+1} 页画幅" ${b?'disabled':''}>
+           ${[['','跟随设置'],['portrait','竖图 832 × 1216'],['landscape','横图 1216 × 832'],['square','方图 1024 × 1024']].map(([v,t])=>`<option value="${v}" ${v===p.aspect?'selected':''}>${t}</option>`).join('')}</select>
+           <button class="pc-pill dashed" data-s-redo="${i}" ${b?'disabled':''}>${p.url?'重画这页':p.err?'重试':'画这一页'}</button>
+          </div>`).join('');
+        const progress = sd.planning ? `已完成 ${sd.planning.next} 批分镜` : sd.pages.length ?
+            `已画 ${sd.pages.length-missing} / ${sd.pages.length} 页${missing?' · 还需生图 '+missing+' 次':''}` : '';
+        const estimate = total ? `目标 ${total} 页 · 分镜最多 ${Math.ceil(total/8)} 次 · 每页生图 1 次` : '分镜 1 次 · 页数由 AI 决定，每页生图 1 次';
+        return `<div class="pc-dim small" data-s-log role="status">${esc(sui.log || '')}</div>
           <h3 class="pc-h3">自己写剧情 → 漫画</h3>
-          <div class="pc-dim small">写一段剧情（或者贴一段小说），AI 改编成分镜再一页页画出来。页数、格数、画风、颜色、对白都跟上面的漫画设置走，不用在聊天里。</div>
-          <textarea class="pc-textarea" data-s-story style="min-height:120px;margin-top:6px" placeholder="比如：放学后的天台，他把耳机分我一只。风很大，我听不清歌，只听见他说……">${esc(sd.story || '')}</textarea>
-          <div class="pc-actions wrap"><button class="pc-btn dark" data-s-go ${b ? 'disabled' : ''}>${b === 'story' ? '<span class="pc-busy">画漫画中</span>' : '生成漫画'}</button>${sd.pages.some(p => p.url) ? `<button class="pc-btn" data-s-book>翻看</button>` : ''}${sd.pages.length ? `<button class="pc-btn" data-s-clear ${b ? 'disabled' : ''}>清空</button>` : ''}</div>
+          <div class="pc-dim story9" style="display:flex;align-items:center;justify-content:space-between">剧情 ${btn('take','取当前楼层',false,b)}</div>
+          ${sui.take?`<div class="pc-actions wrap">${btn('append','追加')}${btn('replace','替换')}${btn('cancel-take','取消')}</div>`:''}
+          <textarea class="pc-textarea" data-s-story aria-label="漫画剧情" style="min-height:120px;margin-top:6px" placeholder="输入剧情或粘贴酒馆原文" ${b?'readonly':''}>${esc(sd.story || '')}</textarea>
+          <div class="pc-dim small" style="margin:8px 0">${progress||estimate}</div>
+          <div class="pc-actions wrap">
+          ${b==='story' ? btn('pause','暂停',false,sui.halt)+btn('cancel','取消后续',false,sui.halt==='cancel') :
+            (sd.planning||missing?btn('resume',sd.planning?'继续改编':`继续生成剩余 ${missing} 页`,true,b):'')+
+            btn('go',sd.pages.length||sd.planning?'重新改编':'生成漫画',!missing&&!sd.planning,b)+
+            (sd.planning?btn('cancel','取消改编',false,b):'')+
+            (sd.pages.some(p=>p.url)?btn('book','翻看'):'')+
+            (sd.pages.length?btn('clear',sui.clear?'确认清空':'清空',false,b||sd.planning):'')+
+            (sui.clear?btn('keep','取消'):'')+
+            (sd.previous?.pages?.length?btn('restore','恢复上一版',false,b||sd.planning):'')}
+          </div>
           <div class="pc-comic" style="margin-top:8px">${pagesHtml}</div>
           <h3 class="pc-h3 pc-mt">用自己的图排版</h3>
           <div class="pc-dim small">放几张图（按选的顺序当一格一格），插件自动排成漫画分格、画上气泡；对白可以让 AI 看图写，也可以自己写。不用 NAI 重画，不扣 Anlas。</div>
@@ -288,14 +376,17 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
           ${boardsHtml()}`;
     }
     function shydrate(root) { for (const img of root.querySelectorAll('img[data-s-src]')) resolveUrl(img.dataset.sSrc).then(u => { if (u) img.src = u; }).catch(() => {}); }
-    function sdraw() { if (!sui.mount?.isConnected) return; const y = sui.mount.closest('.pc-overlay, #pc-root')?.scrollTop; sui.mount.innerHTML = shtml(); shydrate(sui.mount); }
+    function sdraw() { if (!sui.mount?.isConnected) return; const y = sui.mount.closest('.pc-overlay, #pc-root')?.scrollTop; sui.mount.innerHTML = shtml(); sui.mount.paintActions?.(sui.mount); shydrate(sui.mount); }
     function openStudio(mount) {
         if (stopped || !mount) return;
         sui.mount = mount; sdraw();
         if (mount.dataset.sBound) return; mount.dataset.sBound = '1';
         mount.addEventListener('input', ev => {
             const t = ev.target, sd = studioData();
-            if (t.matches('[data-s-story]')) { sd.story = t.value; commit({ silent: true }); }
+            if (t.matches('[data-s-aspect]')) {
+                const p=sd.pages[Number(t.dataset.sAspect)];
+                if(p&&!sui.busy){p.aspect=t.value;commit({silent:true});}
+            } else if (t.matches('[data-s-story]')) { sd.story = t.value; commit({ silent: true }); }
             else if (t.matches('[data-s-hint]')) { sd.hint = t.value; commit({ silent: true }); }
             else if (t.dataset.sLine != null) sui.lines[Number(t.dataset.sLine)] = t.value;
         });
@@ -324,13 +415,33 @@ ${hint ? '用户说这几张图讲的是：' + hint + '\n' : ''}给每一格写 
             const t = ev.target.closest('button, img, a'); if (!t || !mount.contains(t)) return;
             const sd = studioData(), ds = t.dataset;
             if (ds.ss) { const v = ds.v; opts()[ds.ss] = /^\d+$/.test(v) ? Number(v) : v; commit(); sdraw(); return; }
-            if (ds.sGo != null) { storyToComic(); return; }
+            if (ds.sPause != null || ds.sCancel != null) {
+                if (sui.busy==='story') {
+                    sui.halt = ds.sPause!=null?'pause':'cancel';
+                    slog('当前请求结束后'+(sui.halt==='pause'?'暂停':'停止')); sdraw();
+                } else { delete sd.planning; commit(); slog('已取消改编'); sdraw(); }
+                return;
+            }
+            if (ds.sTake!=null || ds.sAppend!=null || ds.sReplace!=null || ds.sCancelTake!=null) {
+                if (!sui.busy) takeStory(ds.sAppend!=null?'append':ds.sReplace!=null?'replace':ds.sCancelTake!=null?'cancel':'');
+                return;
+            }
+            if (ds.sGo != null || ds.sResume != null) { storyToComic(ds.sResume!=null); return; }
             if (ds.sBopen != null) { sui.boardOpen = sui.boardOpen === ds.sBopen ? '' : ds.sBopen; sdraw(); return; }
             if (ds.sBtoggle != null) { const o = opts(), list = new Set(o.comicBoardsOff || []); list.has(ds.sBtoggle) ? list.delete(ds.sBtoggle) : list.add(ds.sBtoggle); o.comicBoardsOff = [...list]; commit(); sdraw(); return; }
             if (ds.sBdel != null) { const d = getData(); d.comicBoards = (d.comicBoards || []).filter(x => x.id !== ds.sBdel); commit(); sdraw(); return; }
             if (ds.sRedo != null) { redrawStudioPage(Number(ds.sRedo)); return; }
-            if (ds.sClear != null) { sd.pages = []; commit(); sui.log = ''; sdraw(); return; }
-            if (ds.sBook != null || ds.sView != null) { const items = sd.pages.filter(p => p.url).map((p, i) => ({ src: () => resolveUrl(p.url), caps: p.captions ? captionsHtml(p.captions, esc, opts().comicCapSize || 's', capOpts()) : '', label: `第 ${i + 1} 页${p.style ? ' · ' + p.style : ''}` })); pcGallery(doc, items, ds.sView != null ? sd.pages.slice(0, Number(ds.sView)).filter(p => p.url).length : 0); return; }
+            if (ds.sClear!=null || ds.sKeep!=null || ds.sRestore!=null) {
+                if (sui.busy || sd.planning) return;
+                if (ds.sRestore!=null && sd.previous?.pages?.length) {
+                    const old = sd.previous; delete sd.previous;
+                    replacePages(sd,old.pages,old.story); slog('已恢复上一版分镜和图片，保留当前剧情草稿');
+                } else if (ds.sClear!=null && sui.clear) {
+                    replacePages(sd,[],null); slog('已清空，可恢复上一版');
+                } else { sui.clear = ds.sClear!=null; sdraw(); return; }
+                sui.clear=false; sdraw(); return;
+            }
+            if (ds.sBook != null || ds.sView != null) { const items = sd.pages.map((p,i)=>({p,i})).filter(({p})=>p.url).map(({p,i}) => ({ src: () => resolveUrl(p.url), caps: p.captions ? captionsHtml(p.captions, esc, opts().comicCapSize || 's', capOpts()) : '', label: `第 ${i + 1} 页${p.style ? ' · ' + p.style : ''}` })); pcGallery(doc, items, ds.sView != null ? sd.pages.slice(0, Number(ds.sView)).filter(p => p.url).length : 0); return; }
             if (ds.sOutview != null) { pcGallery(doc, sui.out.map((u, i) => ({ src: () => u, label: `排好的第 ${i + 1} 页` })), Number(ds.sOutview)); return; }
             if (ds.sImgclear != null) { sui.imgs = []; sui.lines = []; sui.out = []; sdraw(); return; }
             if (ds.sImgdel != null) { const i = Number(ds.sImgdel); sui.imgs.splice(i, 1); sui.lines.splice(i, 1); sdraw(); return; }

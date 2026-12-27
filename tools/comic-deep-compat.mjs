@@ -70,17 +70,12 @@ export function applyComicDeepCompatibility(s) {
             const common = { panels: opts().comicPanels || '', cast: deps.castText?.() || '', color: opts().comicColor === 'mono' ? 'mono' : 'color', extra: opts().comicExtra || '' };
             let out;
             if (total > BATCH) {
-                // 正文按段落分成几份，每份分到的页数按字数比例
-                const n = Math.ceil(total / BATCH), paras = story.slice(0, 60000).split(/\\n+/).filter(x => x.trim());
-                const all = paras.join('\\n').length || 1, chunks = Array.from({ length: n }, () => []);
-                let acc = 0; for (const p of paras) { const k = Math.min(n - 1, Math.floor(acc / all * n)); chunks[k].push(p); acc += p.length + 1; }
-                const per = Array.from({ length: n }, (_, k) => Math.floor(total / n) + (k < total % n ? 1 : 0));
+                const chunks = studioPlan(story,total), n = chunks.length;
                 const parts = []; let prev = before;
                 for (let k = 0; k < n; k++) {
-                    if (!chunks[k].length) continue;
-                    task.text = \`AI 正在改编第 \${k + 1}/\${n} 批（共 \${total} 页，这批 \${per[k]} 页）…\`; render(id);
-                    const { system, user } = adaptRequest(chunks[k].join('\\n'), { ...common, pages: per[k], before: requestPage(prev), extra: [common.extra, \`这是整段漫画的第 \${k + 1}/\${n} 批，接着 <previous> 的最后一页往下画，别重复已经画过的剧情\${k < n - 1 ? '，这批结尾不用收尾' : '，这批要把剧情画完'}。\`].filter(Boolean).join('\\n') });
-                    const got = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * per[k]) }));
+                    task.text = \`AI 正在改编第 \${k + 1}/\${n} 批（共 \${total} 页，这批 \${chunks[k].pages} 页）…\`; render(id);
+                    const { system, user } = adaptRequest(chunks[k].text, { ...common, pages: chunks[k].pages, before: requestPage(prev), extra: [common.extra, \`这是整段漫画的第 \${k + 1}/\${n} 批，接着 <previous> 的最后一页往下画，别重复已经画过的剧情\${k < n - 1 ? '，这批结尾不用收尾' : '，这批要把剧情画完'}。\`].filter(Boolean).join('\\n') });
+                    const got = parseAdapt(await askLLM(system, user, { maxTokens: Math.min(16000, 3000 + 1800 * chunks[k].pages) }));
                     if (!snap.current()) return;
                     parts.push(got); prev = comicBlocks(got).slice(-1).map(b => b.inner).join('');
                 }

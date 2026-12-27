@@ -1,4 +1,11 @@
 const iconPaths={
+ search58:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6',
+ portrait58:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z',
+ landscape58:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
+ square58:'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
+ pause58:'M8 5v14M16 5v14',play58:'M6 4v16l13-8Z',stop58:'M5 5h14v14H5Z',
+ off58:'M3 3l18 18M6 6Q4 7 2 12q6 11 15 6M10 5q7-2 12 7l-2 3M10 10q-3 5 4 4',
+ take58:'M9 4H5v17h14V4h-4M9 2h6v4H9zM8 12h8M8 16h6',
  refresh:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
  close:'M6 6l12 12M18 6L6 18',copy:'M8 8h13v13H8ZM4 16H3V3h13v1',
  heart:'M12 21 3 12C-3 4 7 0 12 6C17 0 27 4 21 12Z',
@@ -141,13 +148,6 @@ function comic9(page){
   })
   function choose(){parts.forEach((part,i)=>{const b=sub.children[i];part.hidden=b.textContent!==comicMode9;b.classList.toggle('on',!part.hidden)})}
   choose()
-  const input=studio.querySelector('[data-s-story]')
-  if(input){
-   input.placeholder='输入剧情或粘贴酒馆原文';input.setAttribute('aria-label','漫画剧情')
-   const use=document.createElement('button');use.className='pc-pill dashed';use.textContent='取当前楼层'
-   use.onclick=()=>{const msg=SillyTavern.getContext().chat?.at(-1)?.mes;if(!msg)return;input.value=msg;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()}
-   const hint=parts[0].querySelector('.pc-dim');hint.textContent='剧情';hint.classList.add('story9');hint.append(use)
-  }
   const hint=parts[1].querySelector('.pc-dim');if(hint)hint.textContent='按选图顺序排版，可添加对白。'
   cleanStyles(studio)
  }

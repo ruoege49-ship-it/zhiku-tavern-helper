@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 export function applyMarkers(source) {
     function presentation(s) {
+        // Older bundled input already includes the startup default. Preserve explicit choices.
+        s=s.replace('getData().options.markerAuto = true;', 'getData().options.markerAuto = false;');
         // 标记生图：出场角色绑定的角色参考优先；生成后处理「只用一次 / 每张换一个」
         s=s.replace("generate:prompt=>{const d=__mod_store.getData();return __mod_engine.generate({pos:__mod_model.mergeTags(d.active?__mod_model.ticketString(d,d.active):'',prompt),neg:[d.active?__mod_model.ticketNeg(d,d.active):'',d.options.chatNegative||''].filter(Boolean).join(', ')});},",()=>"generate:async prompt=>{const d=__mod_store.getData();const {positive,negative}=__mod_engine.composeStudio({pos:__mod_model.mergeTags(d.active?__mod_model.ticketString(d,d.active):'',prompt),neg:[d.active?__mod_model.ticketNeg(d,d.active):'',d.options.chatNegative||''].filter(Boolean).join(', ')});const bound=[...new Set(__mod_chars.currentCast().filter(x=>x.on).map(x=>x.char.charRef).filter(id=>id&&d.charRefGroups?.[id]))];const image=await __mod_engine.generateFull({positive,negative,director:bound.length?await __mod_engine.charRefs(bound):undefined});__mod_engine.afterChatImage();return image;},");
         if(!s.includes('const __naiGate=')){
@@ -26,7 +28,7 @@ export function applyMarkers(source) {
         s=s.replace("<h2 class=\"pc-pagetitle\">设置</h2>${nai}${ai}${tpl}${chat}", "<h2 class=\"pc-pagetitle\">设置</h2><div class=\"pc-marker-primary\" style=\"padding:16px;margin-bottom:16px;border-radius:14px;background:var(--SmartThemeBlurTintColor,rgba(128,128,128,.12))\">${sw('markerAuto', '开启标记自动生图', '默认开启 · 回复出现完整生图标记时自动生成，提示词默认折叠')}</div>${chat}${nai}${ai}${tpl}");
 
         if(!s.includes('__mod_marker.decorateAll();'))s=s.replace('function addMesButtons() {','function addMesButtons() {\n    __mod_marker.decorateAll();');
-        if(!s.includes('__mod_marker.refresh();'))s=s.replace('    __mod_marker.syncRegex();','    __mod_marker.syncRegex();\n    setTimeout(() => __mod_marker.refresh(), 0);');
+        if(!s.includes('__mod_marker.refresh()'))s=s.replace('    __mod_marker.syncRegex();','    __mod_marker.syncRegex();\n    setTimeout(() => __mod_marker.refresh(), 0);');
         s=s.replace('<span class="pc-menu-seal"></span><span>智库</span>', '<i class="fa-solid fa-image fa-fw" aria-hidden="true"></i><span>智库</span>');
         if(!s.includes('pc-marker-ui-style'))s=s.replace('    injectCss();',`    injectCss();
     const markerStyle=DOC.createElement('style');markerStyle.id='pc-marker-ui-style';
@@ -74,7 +76,7 @@ export function applyMarkers(source) {
 `);
     patch("if (el.dataset.optstr) { d.options[el.dataset.optstr] = el.value.trim(); commit({ silent: true }); return; }", "if (el.dataset.optstr) { d.options[el.dataset.optstr] = el.value.trim(); if (['imageStartTag','imageEndTag'].includes(el.dataset.optstr)) __mod_marker.syncRegex(); commit({ silent: true }); return; }");
     // Migrate only the trigger preference; never infer per-floor generation from legacy autoChatGen.
-    patch('    await loadData();','    await loadData();\n    if (getData().options.markerAuto === undefined) getData().options.markerAuto = true;\n    __mod_marker.syncRegex();\n    cleanups.push(() => __mod_marker.stop());');
+    patch('    await loadData();','    await loadData();\n    if (getData().options.markerAuto === undefined) getData().options.markerAuto = false;\n    __mod_marker.syncRegex();\n    cleanups.push(() => __mod_marker.stop());');
     const genStart=s.indexOf('async function genFor(mesId) {');
     const genEnd=s.indexOf('\nfunction onChatClick',genStart);
     patch(s.slice(genStart,genEnd),'async function genFor(mesId) { await __mod_marker.process(mesId, { manual: true }); }\n');

@@ -7,11 +7,11 @@ const simplePlans=[
 ]
 const baseline={markerAuto:false,illustMode:'off',comicOn:false,comicAuto:false,storyLookAuto:false}
 function activePlan(o){
- const actual={illustMode:'off',markerAuto:true,comicOn:false,comicAuto:true,storyLookAuto:false,illustMax:1,comicPages:0,comicSrc:'ai',...o}
+ const actual={illustMode:'off',markerAuto:false,comicOn:false,comicAuto:true,storyLookAuto:false,illustMax:1,comicPages:0,comicSrc:'ai',...o}
  return simplePlans.findIndex(p=>Object.entries({...baseline,...p[4]}).every(([k,v])=>actual[k]===v))
 }
 function currentCalls(o){
- const parts=[],n=Math.max(1,Number(o.illustMax)||1),draw=o.markerAuto!==false
+ const parts=[],n=Math.max(1,Number(o.illustMax)||1),draw=o.markerAuto===true
  if(o.illustMode==='inline')parts.push('随文标记不额外调用文本 AI，'+(draw?'最多生图 '+n+' 次。':'点标记才生图。'))
  else if(o.illustMode==='after')parts.push('回复后通常调用文本 AI 1 次，'+(draw?'目标生图 '+n+' 次。':'只写标记，不自动画。')+(draw?'已有标记时直接按标记画。':''))
  else if(draw)parts.push('已有插图标记时，每个标记生图 1 次。')

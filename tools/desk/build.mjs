@@ -102,6 +102,8 @@ return {
         toolbar11(root,d,M,E,save);
         if(ui.view==='settings') simpleSetup(root.querySelector('.pc-page'),d,save);
     },
+    svg:svg9, tool:tool9,
+    settingsTab:key=>settingGroups.findIndex(group=>group.slice(1).includes(key)),
     comic:comic9
 };
 })();
@@ -118,6 +120,7 @@ return {
     replace(style, `    style.textContent += '#pc-root,#pc-root *,.pc-modal-backdrop *,.pc-sheet-backdrop *{scrollbar-width:none!important}#pc-root::-webkit-scrollbar,#pc-root *::-webkit-scrollbar,.pc-modal-backdrop *::-webkit-scrollbar,.pc-sheet-backdrop *::-webkit-scrollbar{display:none!important}';
 ${style}
     style.textContent += '#pc-root.pc-classic .pc-nav{display:flex!important;overflow-x:auto;gap:6px;flex-wrap:nowrap}#pc-root.pc-classic .pc-nav .pc-pill{min-width:56px;width:auto;flex:1 0 auto;padding:0 12px;white-space:nowrap}#pc-root.pc-classic .pc-nav .pc-nav-ind{display:none}#pc-root.pc-classic .pc-nav .pc-pill.on{background:var(--pc-ink)!important;color:var(--pc-paper)!important}#pc-root.pc-classic .pc-row-between:has([data-act=ideapose]){flex-wrap:wrap}';
+    style.textContent+=${JSON.stringify(read('readability.css'))};
     DOC.getElementById('pc-desk-layout')?.remove();
     const deskStyle=DOC.createElement('style');
     deskStyle.id='pc-desk-layout';

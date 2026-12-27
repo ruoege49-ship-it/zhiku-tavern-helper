@@ -76,6 +76,7 @@ const sandbox={structuredClone,console,readIllustrationPlan,compileIllustrationP
 const chars=vm.runInNewContext(helperSource+'\n'+between('const __mod_chars =','// Marker-triggered generation')+'\n__mod_chars',sandbox);
 sandbox.__mod_chars=chars;
 const adapter=vm.runInNewContext(between("let pcMarkerRaw = ''",'const __mod_ui =')+'\n__mod_marker',sandbox);
+d.options.markerAuto=true;
 d.options.chatPositive='cinematic lighting, detailed background';
 // Same floor, three different casts, with five names in an unrelated status panel.
 context.chat=[{mes:`<content>小红和小蓝交谈。image###2girls, garden, $小红-sfw-upperbody$, smiling, $小蓝-sfw-upperbody$, waving###\n小绿离开。image###$小绿-sfw-upperbody$, walking###\n湖面平静。image###no humans, lake###</content><details>${names.join('、')}</details>`,swipe_id:0}];

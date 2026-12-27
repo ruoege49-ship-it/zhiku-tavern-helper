@@ -369,9 +369,9 @@ patch(oldButtons,`    // Native settings entry; no Tavern Helper globals.
         panel.querySelector('[data-zhiku="open"]').addEventListener('click', () => UI.openWindow());
         panel.querySelector('[data-zhiku="switch"]').addEventListener('click', () => UI.openSwitcher());
         const autoToggle=panel.querySelector('[data-zhiku="auto"]');
-        const syncAuto=()=>{autoToggle.checked=getData().options.markerAuto !== false;};
+        const syncAuto=()=>{autoToggle.checked=getData().options.markerAuto === true;};
         syncAuto();
-        autoToggle.addEventListener('change',()=>{getData().options.markerAuto=autoToggle.checked;__mod_store.commit({silent:true});});
+        autoToggle.addEventListener('change',()=>{getData().options.markerAuto=autoToggle.checked;__mod_store.commit();});
         cleanups.push(onChange(syncAuto));
         settingsRoot.appendChild(panel);
         cleanups.push(() => panel.remove());
@@ -4541,7 +4541,7 @@ patch(`            case 'diagstore': {`,`            case 'zklog': {
                 const head = [
                     \`智库 \${globalThis.__PC_VERSION || ''} · \${new Date().toLocaleString()}\`,
                     \`生图通道：\${{ key: 'NovelAI 自己的 key', tavern: '酒馆里的 key', site: '第三方站点', gpt: 'OpenAI 兼容' }[s.naiMode] || s.naiMode} · 模型 \${s.novelaimode} · 正文出图用 \${N.chatBackend?.() === 'comfy' ? 'ComfyUI' : 'NovelAI'}\`,
-                    \`正文插图：\${{ off: '关', inline: '正文自己写标记', after: '回复后让 AI 选画面' }[o.illustMode || 'off'] || o.illustMode} · 最多 \${o.illustMax ?? 1} 张 · 识别标记自动生成 \${o.markerAuto === false ? '关' : '开'}\`,
+                    \`正文插图：\${{ off: '关', inline: '正文自己写标记', after: '回复后让 AI 选画面' }[o.illustMode || 'off'] || o.illustMode} · 最多 \${o.illustMax ?? 1} 张 · 识别标记自动生成 \${o.markerAuto === true ? '开' : '关'}\`,
                     \`正文画师串：\${d.active ? M.ticketName(d, d.active) : '没选'} · 角色参考能用 \${N.charRefSupported() ? '是' : '否'} · 画师库 画师 \${Object.keys(d.artists).length} / 串 \${Object.keys(d.groups).length}\`,
                 ].join('\\n');
                 const fmtT = t => new Date(t).toLocaleString();
@@ -5690,7 +5690,7 @@ patch("onChange(() => { if (root?.classList.contains('open')) render(); });", "o
 patch('d.options.illustMax = illustrationCount(el.value); commit();', 'd.options.illustMax = illustrationCount(el.value); commitControl(el);');
 patch('__mod_marker.applyImageDefault(); commit(); return;', '__mod_marker.applyImageDefault(); commitControl(el); return;');
 patch('d.options.storyLookAuto = el.checked; commit();', 'd.options.storyLookAuto = el.checked; commitControl(el);');
-patch("case 'illmode': { getData().options.illustMode = el.dataset.mode; commit(); render(); break; }", "case 'illmode': { ui.setOpen.chat = true; getData().options.illustMode = el.dataset.mode; commit(); break; }");
+patch("case 'illmode': { getData().options.illustMode = el.dataset.mode; commit(); render(); break; }", "case 'illmode': { ui.setOpen.chat = true; getData().options.illustMode = el.dataset.mode; if(el.dataset.mode==='off')getData().options.markerAuto=false; commit(); break; }");
 patch('function currentCast() {','function currentCast(forIllustration = false) {');
 patch("const persona = group==='user' && d.options.illustPersona", "const blockPlayer = forIllustration === true && group==='user' && d.options.illustPlayer === false;\n        const persona = !blockPlayer && group==='user' && d.options.illustPersona");
 patch('const on = flags[key] ?? !!(lookTags(ch) || persona);','const on = !blockPlayer && (flags[key] ?? (forIllustration === true && group==="user" || !!(lookTags(ch) || persona)));');
@@ -5784,6 +5784,30 @@ assert.equal(s.split(batchCast).length,3);
 s=s.replaceAll(batchCast,"const common = { panels: opts().comicPanels || '', get cast(){ return deps.castText?.() || ''; },");
 s=s.replaceAll('没在角色页登记（或这次聊天没开）','没在角色页登记');
 s=applyImageChannels(s,releaseSource);
+// Preserve comic drafts, page checkpoints and custom storyboard presets on reload.
+patch("        studio: null,\n        history: [],", "        studio: null,\n        comicStudio: {}, comicBoards: [],\n        history: [],");
+patch("    d.history = Array.isArray(d.history) ? d.history : [];",`    d.history = Array.isArray(d.history) ? d.history : [];
+    if (!d.comicStudio || typeof d.comicStudio!=='object' || Array.isArray(d.comicStudio)) d.comicStudio={};
+    if (!Array.isArray(d.comicStudio.pages)) d.comicStudio.pages=[];
+    if (!Array.isArray(d.comicBoards)) d.comicBoards=[];`);
+// Search handlers belong to the new page, so restore the query without reattaching stale listeners.
+patch('    n.replaceWith(k.node); n = k.node;',`    if (n.hasAttribute('data-workflow-search')) { n.value=k.value; n.oninput?.(); }
+    else { n.replaceWith(k.node); n = k.node; }`);
+patch('<em class="pc-badge-s">卡里的配角</em>', '<em class="pc-badge-s">配角</em>');
+// Shared workflow controls for both the desk and classic layouts.
+patch('function openWindow(view) {',fs.readFileSync('tools/workflow-ui.js','utf8').replace(/\r\n/g,'\n')+'\nfunction openWindow(view) {');
+patch('    if (!classic) desk.mount(root,ui,d,M,E,()=>commit());',`    if (!classic) desk.mount(root,ui,d,M,E,()=>commit());
+    mountWorkflows(root.querySelector('.pc-page'),d);`);
+patch('    const cast = C.currentCast();\n    const users = cast.filter', '    const cast = C.currentCast().sort((a,b)=>Number(b.on)-Number(a.on));\n    const users = cast.filter');
+patch("默认开启 · 回复出现完整生图标记时自动生成，提示词默认折叠","开启后每个完整标记会请求一张图");
+patch("if (backend==='nai' && !N.isReady()) { toastr.warning('先到设置里填 NovelAI key', '生成图片'); ui.view = 'settings'; render(); return; }",
+      "if (backend==='nai' && !N.isReady()) { openConnection(); return; }");
+patch("${external?'':pcAnlasLine('text-align:center;margin-top:6px')}", "${external||!N.isReady()?'':pcAnlasLine('text-align:center;margin-top:6px')}");
+patch("        st.result = await E.generateFull({ backend, i2i,", "        const reuse=rememberStudioInputs(st);\n        st.result = await E.generateFull({ backend, i2i,");
+patch("        st.sent = E.runtime.lastSent;\n        rememberScene", "        st.sent = E.runtime.lastSent;\n        st.retry=false;st.reuse={...reuse,image:st.result};\n        if(st.sent?.seed!=null)st.reuse.settings.novelai_seed=st.sent.seed;\n        rememberScene");
+patch("        toastr.error(e.message, '生成失败', { timeOut: 8000 });\n    } finally {\n        st.busy", "        st.retry=true;\n        toastr.error(e.message, '生成失败', { timeOut: 8000 });\n    } finally {\n        st.busy");
+patch("case 'clearresult': ui.studio.result = null;", "case 'clearresult': ui.studio.reuse=null; ui.studio.result = null;");
+patch("            st.pos = x.raw || x.prompt || st.pos;", "            st.pos = x.raw || x.prompt || st.pos;\n            if(typeof x.negative==='string')st.neg=x.negative;");
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

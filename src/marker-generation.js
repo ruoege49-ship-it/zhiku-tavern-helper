@@ -126,7 +126,7 @@ export function createMarkerController({context,getData,generate,upload,notify,d
         return {
             start: String(opts.imageStartTag ?? old.startTag ?? 'image###'),
             end: String(opts.imageEndTag ?? old.endTag ?? '###'),
-            auto: opts.markerAuto !== false,
+            auto: opts.markerAuto === true,
             imageExpanded: opts.imageExpanded !== false,
         };
     }
@@ -357,7 +357,7 @@ export function createMarkerController({context,getData,generate,upload,notify,d
             // 别的脚本改了这一楼其他地方（状态栏、正则）不算变：只要这个标记还在原位置，结果照样存
             const current=()=>!stopped&&!msg.is_system&&chatKey(context())===chat&&context().chat?.[id]===msg&&msg.swipe_id===swipe&&String(msg.mes||'').slice(token.index,token.index+token.raw.length)===token.raw;
             const job=queue.then(async()=>{
-                if(!current())return 0;
+                if(!current()||(!manual&&!settings().auto))return 0;
                 entry.state='生成中…';decorate(id);
                 try {
                     const prompt=promptOverride??findRecord(msg,token)?.prompt??token.prompt;

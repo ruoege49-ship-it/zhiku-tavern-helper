@@ -1,3 +1,4 @@
+const settingGroups=[['正文','chat','illprompt','aip','comic'],['连接','nai','ai'],['偏好','look','entry','dl','tpl'],['管理','data','share','ban','deleted','about']]
 const layoutState={tab:0,library:false,folds:new Set(),seen:new WeakSet()}
 function neutralStyle(style){
  for(const key of Array.from(style)){
@@ -40,7 +41,7 @@ function refine(root,ui,d){
  label(root.querySelector('[data-navk=comfy]:not(.ed)'),'ComfyUI')
  if(view==='settings'){
   q('[data-sfold=comic] [data-view=comic]')?.addEventListener('click',()=>comicPage9='漫画设置')
-  const groups=[['正文','chat','illprompt','aip','comic'],['连接','nai','ai'],['偏好','look','entry','dl','tpl'],['管理','data','share','ban','deleted','about']]
+  const groups=settingGroups
   const names={chat:'聊天插图',illprompt:'场景词与提示词',aip:'AI 预设',comic:'漫画',nai:'生图接口与模型',ai:'翻译与 AI 接口',dl:'下载与水印',entry:'快捷入口',tpl:'画师例图提示词',data:'存储与备份',deleted:'已删除的画师',share:'共享大厅',about:'版本与日志'}
   const rows=all('[data-sfold]'),nav=box('div','pc-seg four categories')
   const heading=q('.pc-pagetitle'),bar=box('div','pc-version-bar'),status=box('div','pc-version-status')
@@ -103,10 +104,10 @@ function refine(root,ui,d){
   })
   const chat=find('chat'),body=q('.pc-fold-in',chat),nodes=[...body.children].filter(el=>!el.hasAttribute('data-channel-group'))
   const modes=q('[data-act=illmode]',body).parentElement,mode=q('.on',modes)?.dataset.mode
-  label(q('summary i',chat),{off:'手动选段',inline:'跟正文一起写',after:'写完再请求'}[mode])
+  label(q('summary i',chat),imageModeStatus(d.options))
   modes.previousElementSibling.querySelector('span')?.remove()
   label(modes.nextElementSibling,mode==='after'?'回复结束后额外请求一次 AI。':mode==='inline'?'聊天模型在回复中写入插图标记。':'选中正文后仍可手动生图。')
-  label(q('[data-mode=off]',modes),'关闭')
+  label(q('[data-mode=off]',modes),'手动')
   label(q('[data-illmax]',body)?.previousElementSibling,'每条回复的插图数')
   shorten(nodes[0],'识别标记后自动生图')
   label(q('small',nodes[0]),'关闭后，点标记手动生成。')
