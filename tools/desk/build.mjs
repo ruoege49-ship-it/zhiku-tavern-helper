@@ -127,7 +127,14 @@ ${style}
     deskStyle.textContent=${JSON.stringify('\n'+read('desk.css'))};
     DOC.head.appendChild(deskStyle);
     deskStyle.disabled=N.settings().classicLayout===true;
-    cleanups.push(()=>deskStyle.remove());`);
+    cleanups.push(()=>deskStyle.remove());
+    // Keep the warm palette separate from the grayscale pass and available in classic mode.
+    DOC.getElementById('pc-day-style')?.remove();
+    const dayStyle=DOC.createElement('style');
+    dayStyle.id='pc-day-style';
+    dayStyle.textContent=${JSON.stringify(read('day.css'))};
+    DOC.head.appendChild(dayStyle);
+    cleanups.push(()=>dayStyle.remove());`);
     replace("    if (el.dataset.stCheck) {",`    if (el.hasAttribute('data-classic-layout')) {
         const cfg=N.settings(), old=cfg.classicLayout;
         try { cfg.classicLayout=el.checked; N.save(); ui.setOpen.look=true; render(); }
@@ -201,6 +208,26 @@ ${listener}`);
     replace("['mono', 'sea'].includes(d.options.nightTheme)", JSON.stringify(Object.keys(palettes)) + '.includes(d.options.nightTheme)');
     // Keep explicit day/night settings. New installs follow the host.
     replace("d.options.nightMode || 'day'", "d.options.nightMode || 'auto'");
+    const nightPicker = "${nightMode !== 'day' ?";
+    replace(nightPicker, [
+        "${nightMode !== 'night' ? `<div class=\"pc-dim small pc-mt-s\">日间配色</div>",
+        '<div class="pc-day-options" role="group" aria-label="日间配色">',
+        "${[['default','默认'],['claude','Claude 暖纸']].map(([key,label])=>{",
+        "const selected = (d.options.dayTheme === 'claude' ? 'claude' : 'default') === key;",
+        "return `<button type=\"button\" class=\"pc-pill ${selected?'on':'dashed'}\" data-act=\"daytheme\" data-theme=\"${key}\" aria-pressed=\"${selected}\">${label}</button>`;",
+        "}).join('')}</div>` : ''}\n      ",
+        nightPicker
+    ].join(''));
+    replace("            case 'nighttheme': {", `            case 'daytheme': {
+                const theme = el.dataset.theme === 'claude' ? 'claude' : 'default';
+                getData().options.dayTheme = theme;
+                ui.setOpen.look = true;
+                commit();
+                root.querySelector('[data-act="daytheme"][data-theme="' + theme + '"]')?.focus({preventScroll:true});
+                break;
+            }
+            case 'nighttheme': {`);
+    replace('「跟随酒馆」：酒馆用深色主题时自动换成夜间，每次打开智库时检查一次。', '跟随酒馆时，浅色界面用日间配色，深色界面用夜间配色。');
     const start = source.indexOf('    const tavernDark =');
     const end = source.indexOf('    // 第一次用：装过智绘姬', start);
     assert(start >= 0 && end > start);

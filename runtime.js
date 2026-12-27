@@ -4731,7 +4731,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.58（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.59（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4897,7 +4897,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.58';
+globalThis.__PC_VERSION = '0.9.59';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -12077,7 +12077,7 @@ function settingsTools(page,d) {
     const input=bar.firstElementChild, results=bar.lastElementChild;
     decorateSearch(input);
     // Index labels only. Do not copy credentials, prompts or user-entered values into results.
-    const aliases={nai:'接口 模型 密钥 key novelai nai',ai:'工具调用 api 翻译',chat:'标记 自动生图 插图',look:'经典布局 旧版 外观',about:'日志 更新 版本'};
+    const aliases={nai:'接口 模型 密钥 key novelai nai',ai:'工具调用 api 翻译',chat:'标记 自动生图 插图',look:'经典布局 旧版 外观 日间配色 Claude 暖纸 护眼 夜间配色',about:'日志 更新 版本'};
     input.oninput=()=>{
         results.replaceChildren();
         const key=input.value.trim().toLowerCase();
@@ -15830,8 +15830,9 @@ function viewSettings(d) {
     const look = setFold('look', '外观', { day: '日间', night: '夜间', auto: '跟随酒馆' }[nightMode] || '日间', `
       <label class="pc-switch"><input type="checkbox" data-classic-layout ${N.settings().classicLayout===true?"checked":""}><span></span>经典布局</label>
       <div class="pc-seg three">${[['day', '日间'], ['night', '夜间'], ['auto', '跟随酒馆']].map(([v, t]) => `<button class="${nightMode === v ? 'on' : ''}" data-act="nightmode" data-mode="${v}">${t}</button>`).join('')}</div>
+      ${nightMode !== 'night' ? `<div class="pc-dim small pc-mt-s">日间配色</div><div class="pc-day-options" role="group" aria-label="日间配色">${[['default','默认'],['claude','Claude 暖纸']].map(([key,label])=>{const selected = (d.options.dayTheme === 'claude' ? 'claude' : 'default') === key;return `<button type="button" class="pc-pill ${selected?'on':'dashed'}" data-act="daytheme" data-theme="${key}" aria-pressed="${selected}">${label}</button>`;}).join('')}</div>` : ''}
       ${nightMode !== 'day' ? `<div class="pc-dim small pc-mt-s">夜间配色</div><div class="pc-chips wrap">${[["mono","黑与白","#212121","#f1f1f1"],["sea","黑蓝深海","#0b2140","#8fb0dc"],["nature","Nature","#232b29","#b1d2b2"],["claude","Claude","#1a1918","#faf9f5"]].map(([v, t, bg, ac]) => `<button class="pc-pill ${(["mono","sea","nature","claude"].includes(d.options.nightTheme) ? d.options.nightTheme : 'mono') === v ? 'on' : 'dashed'}" data-act="nighttheme" data-theme="${v}"><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${bg};box-shadow:inset 0 0 0 4px ${ac};margin-right:6px;vertical-align:-2px"></span>${t}</button>`).join('')}</div>` : ''}
-      <div class="pc-hint">「跟随酒馆」：酒馆用深色主题时自动换成夜间，每次打开智库时检查一次。</div>
+      <div class="pc-hint">跟随酒馆时，浅色界面用日间配色，深色界面用夜间配色。</div>
       <div class="pc-dim small pc-mt">顶部标签</div>
       ${PC_NAV_ALL.filter(([k]) => k !== 'studio').map(([k, t]) => `<label class="pc-switch"><input type="checkbox" data-act="navshow" data-k="${k}" ${pcNavHidden(d).includes(k) ? '' : 'checked'}><span></span>${t}</label>`).join('')}
       <div class="pc-hint">关掉的标签不显示，页面和里面的东西都还在。也可以点顶部标签最后的「✎」或长按标签，直接点 × 收起。「生图」一直留着。</div>`);
@@ -16031,6 +16032,14 @@ async function onClick(ev, outside = false) {
             case 'comicbook': globalThis.__zhikuComic?.openBook(); break;
             case 'comicsettings': globalThis.__zhikuComic?.openSettings(); break;
             case 'imgstore': { getData().options.imageStore = el.dataset.mode; commit(); render(); break; }
+            case 'daytheme': {
+                const theme = el.dataset.theme === 'claude' ? 'claude' : 'default';
+                getData().options.dayTheme = theme;
+                ui.setOpen.look = true;
+                commit();
+                root.querySelector('[data-act="daytheme"][data-theme="' + theme + '"]')?.focus({preventScroll:true});
+                break;
+            }
             case 'nighttheme': { getData().options.nightTheme = el.dataset.theme; commit(); render(); break; }
             case 'togglekey': ui.showKey = !ui.showKey; render(); break;
             case 'naitest': {
@@ -19590,6 +19599,13 @@ function injectCss() {
     DOC.head.appendChild(deskStyle);
     deskStyle.disabled=N.settings().classicLayout===true;
     cleanups.push(()=>deskStyle.remove());
+    // Keep the warm palette separate from the grayscale pass and available in classic mode.
+    DOC.getElementById('pc-day-style')?.remove();
+    const dayStyle=DOC.createElement('style');
+    dayStyle.id='pc-day-style';
+    dayStyle.textContent="/* Light palette. Swatches use the same values as the selected theme. */\n#pc-root {\n  --pc-warm-paper:#faf9f5;\n  --pc-warm-accent:#a84c32;\n}\n#pc-root .pc-day-options {\n  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0;\n}\n#pc-root .pc-day-options button {\n  display:flex; align-items:center; justify-content:center; gap:6px; min-width:0; min-height:44px;\n  padding:4px; white-space:normal; word-break:keep-all; line-height:1.5; font-size:max(14px,.9375rem);\n}\n@media(max-width:360px){\n  #pc-root .pc-day-options {grid-template-columns:minmax(0,2fr) minmax(0,3fr)}\n}\n#pc-root .pc-day-options button::before {\n  content:\"\"; width:16px; height:16px; flex:none; border-radius:50%; background:#fff;\n  box-shadow:inset 0 0 0 5px #222,0 0 0 1px currentColor;\n}\n#pc-root .pc-day-options [data-theme=claude]::before {\n  background:var(--pc-warm-paper);\n  box-shadow:inset 0 0 0 5px var(--pc-warm-accent),0 0 0 1px currentColor;\n}\nhtml.pc-day-claude:not(.pc-night) :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11,.pc-image-dialog,#pc-stub,#pc-chip) {\n  color-scheme:light;\n  --pc-mist:#f1efe8!important;\n  --pc-paper:var(--pc-warm-paper,#faf9f5)!important;\n  --pc-paper-2:#ebe8df!important;\n  --pc-paper-user:#e6e2d8!important;\n  --pc-ink:#332f2a!important;\n  --pc-ink-soft:#635d54!important;\n  --pc-gold:var(--pc-warm-accent,#a84c32)!important;\n  --pc-wax:var(--pc-gold)!important;\n  --pc-dash:#d4cfc3!important;\n  --pc-danger:#982f25!important;\n  --zk-base:var(--pc-mist);\n  --zk-surface:var(--pc-paper);\n  --zk-panel:var(--pc-paper-2);\n  --zk-text:var(--pc-ink);\n  --zk-muted:var(--pc-ink-soft);\n  --zk-active:var(--pc-gold);\n  --zk-selected:var(--pc-paper);\n  --zk-line:var(--pc-dash);\n  --pc-warm-tint:#f2dbcf;\n  --pc-warm-label:#823f29;\n  accent-color:var(--pc-gold);\n}\nhtml.pc-day-claude #pc-root.pc-classic {background:var(--pc-mist)!important}\nhtml.pc-day-claude #pc-root :is(.pc-btn.dark,.pc-switch input:checked + span),\nhtml.pc-day-claude #pc-root.pc-classic :is(.pc-pill.on,.pc-seg button.on),\nhtml.pc-day-claude :is(.pc-modal-backdrop,.pc-sheet-backdrop) .pc-btn.dark {\n  background:var(--zk-active)!important; color:var(--zk-selected)!important; border-color:transparent!important;\n}\nhtml.pc-day-claude #pc-root .pc-switch input:not(:checked) + span {background:#d6d0c5!important}\nhtml.pc-day-claude #pc-root .pc-switch input:not(:checked) + span::after {background:var(--pc-ink-soft)!important}\nhtml.pc-day-claude #pc-root .pc-switch input:checked + span::after {background:var(--pc-paper)!important}\nhtml.pc-day-claude #pc-root :is(input,textarea)::placeholder {color:var(--zk-muted)!important;opacity:1}\nhtml.pc-day-claude #pc-root :is(button,input,textarea,select,summary):focus-visible,\nhtml.pc-day-claude #pc-root .pc-switch input:focus-visible + span {outline:2px solid var(--pc-gold)!important;outline-offset:2px}\n\n/* Keep strong fills for primary actions and switches. */\nhtml.pc-day-claude #pc-root:not(.pc-classic) :is(.pc-nav .pc-pill.on,.pc-icon-btn.on,.comicnav9 button.active,.pc-seg button.on,.pc-day-options button.on,[data-act=nighttheme].on) {\n  background:var(--pc-warm-tint)!important; color:var(--pc-warm-label)!important;\n  border-color:transparent!important; font-weight:600;\n}\nhtml.pc-day-claude #pc-root:not(.pc-classic) .pc-seg button.on .small {color:var(--pc-warm-label)!important}\nhtml.pc-day-claude #pc-root .pc-page .comicnav9 [data-act=comicbook] {\n  background:var(--pc-paper)!important; color:var(--pc-ink)!important;\n}\nhtml.pc-day-claude #pc-root .pc-badge-s {background:var(--pc-paper-2);color:var(--pc-ink-soft)}\nhtml.pc-day-claude #pc-root.pc-classic :is(.pc-who-main small,.pc-dim,.pc-hint) {\n  color:var(--pc-ink-soft);opacity:1;\n}\nhtml.pc-day-claude #pc-root.pc-classic .pc-av:empty {background:var(--pc-paper-2)}\n";
+    DOC.head.appendChild(dayStyle);
+    cleanups.push(()=>dayStyle.remove());
     cleanups.push(() => style.remove());
 }
 
@@ -19947,7 +19963,9 @@ async function start() {
     const applyNight = () => {
         const o = getData().options, mode = o.nightMode || 'auto';
         const theme = Object.hasOwn(NIGHT_THEMES, o.nightTheme) ? o.nightTheme : 'mono';
-        html.classList.toggle('pc-night', mode === 'night' || (mode === 'auto' && tavernDark()));
+        const dark = mode === 'night' || (mode === 'auto' && tavernDark());
+        html.classList.toggle('pc-night', dark);
+        html.classList.toggle('pc-day-claude', !dark && o.dayTheme === 'claude');
         for (const k of Object.keys(NIGHT_THEMES)) html.classList.toggle('pc-nt-' + k, k === theme);
     };
     applyNight();
@@ -19959,6 +19977,7 @@ async function start() {
     for (const node of [html, DOC.body]) followHost.observe(node, { attributes:true, attributeFilter:['class','style'] });
     cleanups.push(() => {
         followHost.disconnect();
+        html.classList.remove('pc-day-claude');
         DOC.removeEventListener('zhiku:before-open', applyNight);
     });
 

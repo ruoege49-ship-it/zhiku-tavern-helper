@@ -13,7 +13,9 @@
     const applyNight = () => {
         const o = getData().options, mode = o.nightMode || 'auto';
         const theme = Object.hasOwn(NIGHT_THEMES, o.nightTheme) ? o.nightTheme : 'mono';
-        html.classList.toggle('pc-night', mode === 'night' || (mode === 'auto' && tavernDark()));
+        const dark = mode === 'night' || (mode === 'auto' && tavernDark());
+        html.classList.toggle('pc-night', dark);
+        html.classList.toggle('pc-day-claude', !dark && o.dayTheme === 'claude');
         for (const k of Object.keys(NIGHT_THEMES)) html.classList.toggle('pc-nt-' + k, k === theme);
     };
     applyNight();
@@ -25,5 +27,6 @@
     for (const node of [html, DOC.body]) followHost.observe(node, { attributes:true, attributeFilter:['class','style'] });
     cleanups.push(() => {
         followHost.disconnect();
+        html.classList.remove('pc-day-claude');
         DOC.removeEventListener('zhiku:before-open', applyNight);
     });

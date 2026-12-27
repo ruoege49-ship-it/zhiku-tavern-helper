@@ -68,7 +68,7 @@ function settingsTools(page,d) {
     const input=bar.firstElementChild, results=bar.lastElementChild;
     decorateSearch(input);
     // Index labels only. Do not copy credentials, prompts or user-entered values into results.
-    const aliases={nai:'接口 模型 密钥 key novelai nai',ai:'工具调用 api 翻译',chat:'标记 自动生图 插图',look:'经典布局 旧版 外观',about:'日志 更新 版本'};
+    const aliases={nai:'接口 模型 密钥 key novelai nai',ai:'工具调用 api 翻译',chat:'标记 自动生图 插图',look:'经典布局 旧版 外观 日间配色 Claude 暖纸 护眼 夜间配色',about:'日志 更新 版本'};
     input.oninput=()=>{
         results.replaceChildren();
         const key=input.value.trim().toLowerCase();

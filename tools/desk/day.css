@@ -1,0 +1,74 @@
+/* Light palette. Swatches use the same values as the selected theme. */
+#pc-root {
+  --pc-warm-paper:#faf9f5;
+  --pc-warm-accent:#a84c32;
+}
+#pc-root .pc-day-options {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0;
+}
+#pc-root .pc-day-options button {
+  display:flex; align-items:center; justify-content:center; gap:6px; min-width:0; min-height:44px;
+  padding:4px; white-space:normal; word-break:keep-all; line-height:1.5; font-size:max(14px,.9375rem);
+}
+@media(max-width:360px){
+  #pc-root .pc-day-options {grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+}
+#pc-root .pc-day-options button::before {
+  content:""; width:16px; height:16px; flex:none; border-radius:50%; background:#fff;
+  box-shadow:inset 0 0 0 5px #222,0 0 0 1px currentColor;
+}
+#pc-root .pc-day-options [data-theme=claude]::before {
+  background:var(--pc-warm-paper);
+  box-shadow:inset 0 0 0 5px var(--pc-warm-accent),0 0 0 1px currentColor;
+}
+html.pc-day-claude:not(.pc-night) :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11,.pc-image-dialog,#pc-stub,#pc-chip) {
+  color-scheme:light;
+  --pc-mist:#f1efe8!important;
+  --pc-paper:var(--pc-warm-paper,#faf9f5)!important;
+  --pc-paper-2:#ebe8df!important;
+  --pc-paper-user:#e6e2d8!important;
+  --pc-ink:#332f2a!important;
+  --pc-ink-soft:#635d54!important;
+  --pc-gold:var(--pc-warm-accent,#a84c32)!important;
+  --pc-wax:var(--pc-gold)!important;
+  --pc-dash:#d4cfc3!important;
+  --pc-danger:#982f25!important;
+  --zk-base:var(--pc-mist);
+  --zk-surface:var(--pc-paper);
+  --zk-panel:var(--pc-paper-2);
+  --zk-text:var(--pc-ink);
+  --zk-muted:var(--pc-ink-soft);
+  --zk-active:var(--pc-gold);
+  --zk-selected:var(--pc-paper);
+  --zk-line:var(--pc-dash);
+  --pc-warm-tint:#f2dbcf;
+  --pc-warm-label:#823f29;
+  accent-color:var(--pc-gold);
+}
+html.pc-day-claude #pc-root.pc-classic {background:var(--pc-mist)!important}
+html.pc-day-claude #pc-root :is(.pc-btn.dark,.pc-switch input:checked + span),
+html.pc-day-claude #pc-root.pc-classic :is(.pc-pill.on,.pc-seg button.on),
+html.pc-day-claude :is(.pc-modal-backdrop,.pc-sheet-backdrop) .pc-btn.dark {
+  background:var(--zk-active)!important; color:var(--zk-selected)!important; border-color:transparent!important;
+}
+html.pc-day-claude #pc-root .pc-switch input:not(:checked) + span {background:#d6d0c5!important}
+html.pc-day-claude #pc-root .pc-switch input:not(:checked) + span::after {background:var(--pc-ink-soft)!important}
+html.pc-day-claude #pc-root .pc-switch input:checked + span::after {background:var(--pc-paper)!important}
+html.pc-day-claude #pc-root :is(input,textarea)::placeholder {color:var(--zk-muted)!important;opacity:1}
+html.pc-day-claude #pc-root :is(button,input,textarea,select,summary):focus-visible,
+html.pc-day-claude #pc-root .pc-switch input:focus-visible + span {outline:2px solid var(--pc-gold)!important;outline-offset:2px}
+
+/* Keep strong fills for primary actions and switches. */
+html.pc-day-claude #pc-root:not(.pc-classic) :is(.pc-nav .pc-pill.on,.pc-icon-btn.on,.comicnav9 button.active,.pc-seg button.on,.pc-day-options button.on,[data-act=nighttheme].on) {
+  background:var(--pc-warm-tint)!important; color:var(--pc-warm-label)!important;
+  border-color:transparent!important; font-weight:600;
+}
+html.pc-day-claude #pc-root:not(.pc-classic) .pc-seg button.on .small {color:var(--pc-warm-label)!important}
+html.pc-day-claude #pc-root .pc-page .comicnav9 [data-act=comicbook] {
+  background:var(--pc-paper)!important; color:var(--pc-ink)!important;
+}
+html.pc-day-claude #pc-root .pc-badge-s {background:var(--pc-paper-2);color:var(--pc-ink-soft)}
+html.pc-day-claude #pc-root.pc-classic :is(.pc-who-main small,.pc-dim,.pc-hint) {
+  color:var(--pc-ink-soft);opacity:1;
+}
+html.pc-day-claude #pc-root.pc-classic .pc-av:empty {background:var(--pc-paper-2)}
