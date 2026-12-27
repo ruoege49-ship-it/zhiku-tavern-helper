@@ -212,7 +212,7 @@ function comic9(page){
   shorten('comicText','对白显示')
   shorten('comicLayout','分格方式')
   const size=set.querySelector('[data-cs=comicSize]')?.parentElement.nextElementSibling
-  if(size?.matches('.pc-hint'))size.textContent=provider?.dataset.v==='baibai'?'跨页请求横图，实际尺寸和方向以柏宝绘为准。':'跨页自动使用横图。'
+  if(size?.matches('.pc-hint'))size.textContent='跨页自动使用横图。'
   const count=set.querySelector('[data-cpages]')
   if(count){count.placeholder='自定义页数';count.setAttribute('aria-label','自定义页数')}
   const lines=set.querySelector('[data-cs=comicText].on')

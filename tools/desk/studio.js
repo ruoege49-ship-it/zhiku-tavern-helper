@@ -14,7 +14,7 @@ function studio44(page,ui){
  const tools=q('.prompt-tools'),options=q('.pc-cfg').parentElement,actions=q('.compact16')
  panel.classList.add('studio44')
  const selectedChannel=panel.querySelector('[data-scope=studio].on')?.dataset.v
- if(selectedChannel==='baibai'){
+ if(selectedChannel && !['nai','comfy'].includes(selectedChannel)){
   options.querySelector('.pc-cfg')?.remove()
   options.querySelector('[data-size="1024x1024"]')?.remove()
  }

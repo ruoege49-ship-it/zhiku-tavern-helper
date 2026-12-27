@@ -263,7 +263,8 @@ function createVideoController(deps) {
         let director = null;
         if (opts().videoSheetRef !== false && deps.charRefSupported?.()) {
             const p = proj(), refs = [];
-            for (const n of sh.cast || []) { const b = await blobOf(p.sheets[n]); if (b) refs.push({ key: uid('k'), data: (await deps.blobToDataUrl(b)).split(',')[1], type: 'character', strength: 0.6 }); if (refs.length >= 3) break; }
+            const enabled = new Set(deps.castList().map(row=>row.name));
+            for (const n of sh.cast || []) { if (!enabled.has(n)) continue; const b = await blobOf(p.sheets[n]); if (b) refs.push({ key: uid('k'), data: (await deps.blobToDataUrl(b)).split(',')[1], type: 'character', strength: 0.6 }); if (refs.length >= 3) break; }
             director = refs.length ? refs : null;
         }
         const r = await deps.generateImage({ positive: [s.pos, sh.frame].filter(Boolean).join(', '), negative: [s.neg, PCV_NEG].filter(Boolean).join(', '), width: w, height: h, director });

@@ -26,7 +26,7 @@ const VIEWS = { comfy: viewComfy, aipreset: viewAiPreset, comic: viewComic, vide
         document: DOC, getContext: () => SillyTavern.getContext(), getData, commit: () => __mod_store.commit({ silent: true }), model: __mod_model, esc: UI.esc,
         generateImage: req => N.generate({ ...req, src: '视频' }),
         askLLM: (s, u) => __mod_translate.askLLM(s, u, { fn: 'video' }),
-        castList: () => __mod_chars.currentCast().filter(x => x.on || (x.char.appearance || []).length).map(x => ({ name: x.char.name, tags: __mod_chars.fixedTags(x.char) || '' })),
+        castList: () => __mod_chars.currentCast().filter(x => x.on).map(x => ({ name: x.char.name, tags: __mod_chars.fixedTags(x.char) || '' })),
         charRefSupported: () => N.charRefSupported(),
         blobToDataUrl: b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); }),
         comfyUrl: () => N.settings().comfyUrl, uiToApi: N.uiToApi, comfyObjectInfo: N.comfyObjectInfo,

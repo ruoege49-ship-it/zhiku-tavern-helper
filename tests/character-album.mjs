@@ -37,6 +37,14 @@ for (const negative of ['', 'custom negative, watermark']) for (const rating of 
     data.characters.a.negative = negative; ui.charTestRating = rating;
     await action('chartest', el({})); assert.equal(sent.negative, negative);
 }
+data.active=M.createFromString(data,{name:'test',forceGroup:true,text:'artist:fixture',neg:'ticket_neg, 1.2::ticket_weight::'});
+assert.match(M.ticketNeg(data,data.active),/ticket_neg/);
+data.characters.a.negative='role_neg, 1.3::role_weight::';
+for(const act of ['chartest','outtest']){
+    await action(act,el({}));
+    for(const word of ['ticket_neg','1.2::ticket_weight::','role_neg','1.3::role_weight::'])assert(sent.negative.includes(word),act+' missing '+word);
+}
+reset();ui.charTestRating='nsfw';await action('chartest',el({}));
 // All destinations persist through the model's real save/load path.
 await action('charkeep', el({ w: 'photo' }));
 await action('charkeep', el({ w: 'avatar' }));

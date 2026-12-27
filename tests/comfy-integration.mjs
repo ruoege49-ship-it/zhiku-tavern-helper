@@ -23,6 +23,12 @@ const data=M.emptyData();data.vibeActive='v';data.vibeGroups.v={vibes:[{path:'ne
 const E=vm.runInNewContext(between('const __mod_engine =','// ───── translate.js')+'\n__mod_engine',{
  __mod_model:M,__mod_nai:N,__mod_store:{getData:()=>data,commit(){},urlToDataUrl:async()=>assert.fail('Comfy should not load NAI references')},crypto:webcrypto,toastr:{warning(){}}});
 try {
+ assert.doesNotMatch(src,/STBaiBaiImage|柏宝绘/);
+ config.comfyChat='baibai';
+ assert.equal(N.chatBackend(),'removed');
+ await assert.rejects(E.generateFull({backend:N.chatBackend(),positive:'fixture'}),/已移除/);
+ await assert.rejects(N.generate({backend:'baibai',comic:true,positive:'fixture'}),/已移除/);
+ assert.equal(requests.length,0);
  // An explicit Comfy selection must never become a paid NAI request just because its URL is missing.
  for (const enabled of [true,'true']) {
   config.comfyChat=enabled;

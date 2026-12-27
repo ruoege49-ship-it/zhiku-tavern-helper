@@ -38,14 +38,14 @@ export function resolveImageCharacters(prompt, roster) {
     const matchCharacter = name => {
         const found = roster.filter(row => imageCharacterNames(row.char).some(n => normalize(n) === normalize(name)));
         const enabled = found.filter(row => row.on);
-        if (!enabled.length && found.some(row=>row.group==='user' || row.char.kind==='user')) return null;
+        if (!enabled.length && found.some(row=>row.disabled !== false || row.group==='user' || row.char.kind==='user')) return null;
         if (enabled.length > 1) throw new Error(`角色「${name}」匹配到多人，请在角色页设置不同的名字或别名`);
-        // 没登记或没开的人照样画：不带外貌和参考图，按这张图里写的标签画
+        // 未登记或未配置外貌的人按临时角色画：不带外貌和参考图，按这张图里写的标签画
         if (!enabled.length) { unknown.push(name); return { name, appearance: [], outfits: [], outfitMode: 'story', negative: '', unregistered: true }; }
         return enabled[0].char;
     };
     const picks = [], cast = [], unknown = [];
-    let nsfw = false, droppedPlayer = false;
+    let nsfw = false, droppedCharacter = false;
     function parsePart(text, uc = '', center = null) {
         text = dropBadCharacterTokens(text);
         const tokens = [...text.matchAll(/\$([^$]+)\$/g)];
@@ -54,9 +54,9 @@ export function resolveImageCharacters(prompt, roster) {
         if (!tokens.length) return clean(text);
         for (let i = 0; i < tokens.length; i++) {
             const token = parseCharacterToken(tokens[i][1]);
-            nsfw ||= token.nsfw;
             const char = matchCharacter(token.name);
-            if (!char) { droppedPlayer = true; continue; }
+            if (!char) { droppedCharacter = true; continue; }
+            nsfw ||= token.nsfw;
             const tags = [token.angle, clean(text.slice(tokens[i].index + tokens[i][0].length, tokens[i + 1]?.index ?? text.length))].filter(Boolean).join(', ');
             const existing = picks.find(p => p.char === char || (char.unregistered && p.char.unregistered && p.char.name === char.name));
             if (existing) {
@@ -94,7 +94,7 @@ export function resolveImageCharacters(prompt, roster) {
         scene = ['nsfw', withoutRating(scene)].filter(Boolean).join(', ');
         picks.forEach(p => { p.tags = withoutRating(p.tags); });
     }
-    if (droppedPlayer) {
+    if (droppedCharacter) {
         scene = scene.split(',').map(t=>t.trim()).filter(t=>t && !/^(?:\d+\s*(?:girls?|boys?|others?|people|persons?)|couple|duo|multiple (?:girls|boys))$/i.test(t)).join(', ');
         if (!picks.length) scene += ', no humans';
     }

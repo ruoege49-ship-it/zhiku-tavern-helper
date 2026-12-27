@@ -38,7 +38,12 @@ assert.deepEqual(resolveImageCharacters('$未登记-sfw-fullbody$',roster).unkno
 assert.equal(resolveImageCharacters('$小红-sfw-upperbody, smile', roster).picks.length, 0);
 { const r = resolveImageCharacters('1girl, $\{"upperBody":"白衬衫","lowerBody":"短裙"\}$, smile', roster); assert.equal(r.picks.length, 0); assert.ok(!r.scene.includes('$') && !r.scene.includes('白衬衫')); }
 { const r = resolveImageCharacters('$\{"name":"小红"\}$ sitting', roster); assert.equal(r.picks[0].char.name, '小红'); }
-assert.equal(resolveImageCharacters('$小红-sfw-upperbody$', [{char:people[0],on:false}]).cast.length, 0, 'disabled character draws without appearance');
+const disabled=resolveImageCharacters('street, $小红-sfw-upperbody$, red_fixture, $小蓝-sfw-upperbody$, blue_fixture', [{char:people[0],on:false},{char:people[1],on:true}]);
+assert.equal(disabled.picks.length,1);
+assert(!JSON.stringify(disabled).includes('red_fixture'));
+assert.doesNotMatch(resolveImageCharacters('street, $小红-nsfw-upperbody$, foo, $小蓝-sfw-upperbody$, bar',[{char:people[0],on:false},{char:people[1],on:true}]).scene,/nsfw/);
+assert.match(resolveImageCharacters('$小红-sfw-upperbody$, green coat',[{char:people[0],on:false,disabled:false}]).picks[0].tags,/green coat/);
+assert(!(fs.readFileSync(new URL('../runtime.js',import.meta.url),'utf8')).includes("if (!picked.size) cast.filter(x => x.group === 'char')"));
 assert.throws(() => resolveImageCharacters('$小红-sfw-upperbody$', [...roster, {char:{...people[1],aliases:'小红'},on:true}]), /匹配到多人/);
 assert.equal(resolveImageCharacters(names.map(n=>`$${n}-sfw-upperbody$`).join(', '),roster).cast.length,5,'no hidden four-character truncation');
 result=resolveImageCharacters('Scene Composition: 2girls, garden; Character 1 Prompt: $小红-sfw-upperbody$, smiling|centers:0.1,0.5; Character 1 UC: angry; Character 2 Prompt: $小蓝-sfw-upperbody$, waving|centers:0.9,0.5; Character 2 UC: sad;',roster);
@@ -149,9 +154,5 @@ await adapter.generate('$小红-sfw-fullbody$, standing, $小蓝-sfw-fullbody$, 
 sandbox.__mod_nai.chatBackend=()=> 'comfy';
 const originalRefs=engine.charRefs;engine.charRefs=async()=>assert.fail('Comfy should skip reference file loads');
 await adapter.generate('$小红-sfw-fullbody$, standing');assert.equal(requests.at(-1).backend,'comfy');assert.equal(requests.at(-1).director,null);
-sandbox.__mod_nai.chatBackend=()=> 'baibai';
-await adapter.generate('$小红-sfw-fullbody$, standing, $小蓝-sfw-fullbody$, waving');
-assert.equal(requests.at(-1).backend,'baibai');assert.equal(requests.at(-1).director,null);
-assert.equal(requests.at(-1).chars.length,2);
 engine.charRefs=originalRefs;
 console.log('Per-image cast, payload, references, story boundary, editing and reload checks passed.');

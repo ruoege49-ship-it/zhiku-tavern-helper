@@ -59,5 +59,11 @@ output.choices=[{finish_reason:'stop',message:{content:'<think>'+page+'</think>'
 assert.equal(await api.askLLM('task','input',{fn:'comic'}),wrapper);
 assert.equal(await api.askLLM('task','input',{fn:'ill'}),'<think></think><recorder_body></recorder_body>');
 assert.equal(host,4);
+output.choices=[{message:{content:'<think>planning</think>',tool_calls:[{function:{name:'submit_story_output',arguments:'{"response":"forest"}'}}]}}];
+assert.equal(await api.askLLM('task','input',{fn:'ill'}),'forest');
+assert.equal(host,5);
+output.choices=[{message:{content:[{type:'reasoning',text:'private'},{type:'tool_use',name:'submit_story_output',input:{response:'river'}}]}}];
+assert.equal(await api.askLLM('task','input',{fn:'ill'}),'river');
+assert.equal(host,6);
 assert.equal(listeners.size,0);
 console.log('PASS host tool-only output, request isolation and no resend on failure');

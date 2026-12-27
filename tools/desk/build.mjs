@@ -107,11 +107,34 @@ return {
 })();
 `);
     const body = "    const nb = root.querySelector('.pc-body');";
-    replace(body,"    desk.mount(root,ui,d,M,E,()=>commit());\n"+body);
+    replace(body,`    const classic = N.settings().classicLayout === true;
+    const layoutCss = DOC.getElementById('pc-desk-layout');
+    if (layoutCss) layoutCss.disabled = classic;
+    root.classList.toggle('pc-classic',classic);
+    if (!classic) desk.mount(root,ui,d,M,E,()=>commit());\n`+body);
     const comic = 'if (cs) globalThis.__zhikuComic?.openStudio?.(cs);';
-    replace(comic,comic+" desk.comic(root.querySelector('.pc-page'));");
+    replace(comic,comic+" if (!classic) desk.comic(root.querySelector('.pc-page'));");
     const style = '    DOC.head.appendChild(style);';
-    replace(style,'    style.textContent += '+JSON.stringify('\n'+read('desk.css'))+';\n'+style);
+    replace(style, `    style.textContent += '#pc-root,#pc-root *,.pc-modal-backdrop *,.pc-sheet-backdrop *{scrollbar-width:none!important}#pc-root::-webkit-scrollbar,#pc-root *::-webkit-scrollbar,.pc-modal-backdrop *::-webkit-scrollbar,.pc-sheet-backdrop *::-webkit-scrollbar{display:none!important}';
+${style}
+    style.textContent += '#pc-root.pc-classic .pc-nav{display:flex!important;overflow-x:auto;gap:6px;flex-wrap:nowrap}#pc-root.pc-classic .pc-nav .pc-pill{min-width:56px;width:auto;flex:1 0 auto;padding:0 12px;white-space:nowrap}#pc-root.pc-classic .pc-nav .pc-nav-ind{display:none}#pc-root.pc-classic .pc-nav .pc-pill.on{background:var(--pc-ink)!important;color:var(--pc-paper)!important}#pc-root.pc-classic .pc-row-between:has([data-act=ideapose]){flex-wrap:wrap}';
+    DOC.getElementById('pc-desk-layout')?.remove();
+    const deskStyle=DOC.createElement('style');
+    deskStyle.id='pc-desk-layout';
+    deskStyle.textContent=${JSON.stringify('\n'+read('desk.css'))};
+    DOC.head.appendChild(deskStyle);
+    deskStyle.disabled=N.settings().classicLayout===true;
+    cleanups.push(()=>deskStyle.remove());`);
+    replace("    if (el.dataset.stCheck) {",`    if (el.hasAttribute('data-classic-layout')) {
+        const cfg=N.settings(), old=cfg.classicLayout;
+        try { cfg.classicLayout=el.checked; N.save(); ui.setOpen.look=true; render(); }
+        catch(e){cfg.classicLayout=old;el.checked=!!old;render();toastr.error('切换布局失败，请重试');}
+        return;
+    }
+    if (el.dataset.stCheck) {`);
+    replace("    if (ind && on) {", "    if (ind && on) {\n        if (classic && on.parentElement.scrollWidth > on.parentElement.clientWidth) on.parentElement.scrollLeft = Math.max(0,on.offsetLeft-(on.parentElement.clientWidth-on.offsetWidth)/2);");
+    const appearance = '<div class="pc-seg three">${[[\'day\', \'日间\']';
+    replace(appearance, '<label class="pc-switch"><input type="checkbox" data-classic-layout ${N.settings().classicLayout===true?"checked":""}><span></span>经典布局</label>\n      '+appearance);
     const stop = 'try { __mod_lobby.stopThumbs();';
     replace(stop,"DOC.querySelector('.editor11')?.remove();\n        "+stop);
     replace('<span class="pc-dim small">正文也在用这串 ✓</span>','<span class="pc-sr">正文也在用这串</span>');

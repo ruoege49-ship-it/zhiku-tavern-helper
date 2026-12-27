@@ -1,4 +1,4 @@
-import {applyBaiBai} from './baibai-compat.mjs';
+import {applyImageChannels} from './image-channels.mjs';
 import { buildDesk } from './desk/build.mjs';
 import {applyStudioFakeArtistCompatibility} from './studio-fake-artist-compat.mjs';
 import {applyBatchArtistFixCompatibility} from './batch-artist-fix-compat.mjs';
@@ -863,7 +863,7 @@ patch(`            case 'castopen': openCastPicker(); break;`,`            case 
             }`);
 // 漫画：楼层按钮「画成漫画」——没用漫画台预设也能把已有的楼层改编成漫画
 patch(`recordImage: shot => pcRecordImage(shot), askLLM: (...a) => __mod_translate.askLLM(...a),`,`recordImage: shot => pcRecordImage(shot), askLLM: (...a) => __mod_translate.askLLM(...a),
-        castText: () => __mod_chars.currentCast().filter(x => x.on || (x.char.appearance || []).length).map(x => \`\${x.char.name}：\${__mod_chars.fixedTags(x.char) || '（还没写外貌，按正文描写画）'}\`).join('\\n'),`);
+        castText: () => __mod_chars.currentCast().filter(x => x.on).map(x => \`\${x.char.name}：\${__mod_chars.fixedTags(x.char) || '（还没写外貌，按正文描写画）'}\`).join('\\n'),`);
 patch(`        if (!box || box.querySelector('.pc-mes-gen')) return;`,`        if (!box || box.querySelector('.pc-mes-gen')) return;
         const cm = DOC.createElement('div');
         cm.className = 'mes_button pc-mes-comic fa-solid fa-book-open interactable';
@@ -5761,7 +5761,28 @@ patch('function buildChatPrompt(scene, picks,', `function chatRoleScale(options)
 }
 function buildChatPrompt(scene, picks,`);
 patch('fixedTags, canSplit, buildChatPrompt,','fixedTags, canSplit, chatRoleScale, buildChatPrompt,');
-s=applyBaiBai(s,releaseSource);
+// Default artist samples target a male model. Only add user edits to named character shots.
+patch('async function makeBatchImage(job) {', `function characterTemplateNegative(tpl) {
+    const defaults = M.DEFAULT_TEMPLATES?.[tpl.id]?.negative || '';
+    const standard = new Set(defaults.split(',').map(t=>t.trim().toLowerCase()));
+    return String(tpl.negative || '').split(',').filter(t=>!standard.has(t.trim().toLowerCase())).join(',').trim();
+}
+async function makeBatchImage(job) {`);
+// Keep all character preview paths in sync with the active ticket.
+const sampleNeg = "E.composeStudio({ pos, neg: c.negative })";
+assert.equal(s.split(sampleNeg).length, 3);
+s=s.replaceAll(sampleNeg,"E.composeStudio({ pos, neg: [d.active ? M.ticketNeg(d,d.active) : '', c.negative].filter(Boolean).join(', ') })");
+patch("builtIn ? '' : tpl.negative, frame && frame.chibi","builtIn ? characterTemplateNegative(tpl) : tpl.negative, frame && frame.chibi");
+patch('return { key, char: ch, on, group,', 'return { key, char: ch, on, group, disabled: blockPlayer || flags[key] === false,');
+patch("    if (!picked.size) cast.filter(x => x.group === 'char').forEach(x => picked.add(x.key));", '');
+// Cast switches affect injected prompts immediately and must be read again between batches.
+patch('(d.chatCast[chatId()] ||= {})[key] = !!on;\n    commit({ silent: true });','(d.chatCast[chatId()] ||= {})[key] = !!on;\n    commit();');
+patch('delete d.chatCast[chatId()][key];\n    commit({ silent: true });','delete d.chatCast[chatId()][key];\n    commit();');
+const batchCast="const common = { panels: opts().comicPanels || '', cast: deps.castText?.() || '',";
+assert.equal(s.split(batchCast).length,3);
+s=s.replaceAll(batchCast,"const common = { panels: opts().comicPanels || '', get cast(){ return deps.castText?.() || ''; },");
+s=s.replaceAll('没在角色页登记（或这次聊天没开）','没在角色页登记');
+s=applyImageChannels(s,releaseSource);
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

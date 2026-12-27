@@ -69,6 +69,11 @@ for (const name of ['submit_story_part','read_turn_input','fetch_manuscript_refe
 assert.throws(()=>api.zkToolText(response([output('submit_story_output',{response:' '})])),/缺少正文/);
 const good=output('submit_story_output',{content:'forest'});
 assert.equal(api.zkToolText(response([good])),'forest');
+assert.throws(()=>api.zkToolText(response([],'<think>planning</think>')),/请求调用工具/);
+for(const type of ['reasoning','thinking']) assert.equal(api.zkToolText({content:[{type,text:'hidden'},{type:'tool_use',name:'submit_story_output',input:{response:'forest'}}]}),'forest');
+assert.equal(api.zkToolText(response([good],'<think>planning</think>')),'forest');
+assert.equal(api.zkToolText({choices:[{message:{tool_calls:[],function_call:good.function}}]}),'forest');
+assert.equal(api.zkToolText({choices:[{message:{content:[{type:'tool_use',name:'submit_story_output',input:{response:'forest'}}]}}]}),'forest');
 assert.equal(api.zkToolText(response([good],'normal')),'normal');
 assert.equal(api.zkToolText({content:[{type:'tool_use',name:'submit_story_output',input:{story:'ink'}}]}),'ink');
 assert.throws(()=>api.zkToolText(response([good,good])),/请求调用工具/);

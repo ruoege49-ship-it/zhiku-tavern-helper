@@ -34,9 +34,11 @@ function zkToolText(json) {
     const msg = choice?.message;
     const blocks = Array.isArray(json.content) ? json.content : [];
     const content = msg?.content ?? choice?.text ?? blocks;
-    const plain = Array.isArray(content) ? content.map(x => x?.text || '').join('') : String(content);
-    if (plain.trim()) return plain;
-    const calls = msg?.tool_calls ?? (msg?.function_call ? [{function:msg.function_call}] : blocks.filter(x=>x?.type === 'tool_use'));
+    const plain = Array.isArray(content) ? content.filter(x=>!['reasoning','thinking','redacted_thinking'].includes(x?.type)).map(x => x?.text || '').join('') : String(content);
+    const calls = msg?.tool_calls?.length ? msg.tool_calls : msg?.function_call ? [{function:msg.function_call}]
+        : (Array.isArray(content) ? content : blocks).filter(x=>x?.type === 'tool_use');
+    // Some adapters put only a reasoning envelope in content alongside the final call.
+    if (plain.trim() && (plain.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi,'').trim())) return plain;
     if (!calls.length && !['tool_calls','function_call'].includes(choice?.finish_reason)) return '';
     const call = calls[0]?.function || calls[0];
     const name = String(call?.name || '').trim().split(/[:/.]/).pop();
