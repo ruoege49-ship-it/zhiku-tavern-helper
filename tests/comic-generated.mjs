@@ -70,3 +70,16 @@ console.log('PASS: generated comic backend and follow-size requests');
  assert.equal(h.saves,6);
  h.ctrl.stop();
 }
+
+{
+ let requests=0,draws=0;
+ const h=harness({askLLM:async()=>{requests++;return requests===1?body:body.replace('rainy street','sunny street')+'<image>@page\ncut';},
+ generatePage:async()=>{draws++;return {image:'data:image/png;base64,AA',sent:{}}}});
+ h.msg.mes=story;
+ await h.ctrl.adapt(0);
+ const before=JSON.stringify(h.msg),saves=h.saves;
+ await h.ctrl.adapt(0,{redo:true});
+ assert.equal(requests,2);assert.equal(draws,1);assert.equal(h.saves,saves);
+ assert.equal(JSON.stringify(h.msg),before);assert.deepEqual(h.dropped,[]);
+ h.ctrl.stop();
+}

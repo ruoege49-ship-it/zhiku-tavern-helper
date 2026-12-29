@@ -337,9 +337,53 @@ function rewriteRequest(message, page, requirement, requestPage = x => x) {
     const user = `<comic_reference readonly="true">\n${plan ? `<thinking>\n${plan}\n</thinking>\n\n` : ''}${refs}\n</comic_reference>\n\n只重写第 ${page} 页。要求：${String(requirement || '').trim() || '保持人物、衣着、场景和剧情连续，优化这一页的分镜构图与提示词。'}`;
     return { system, user };
 }
+// Only canonicalize dedicated comic responses, never mutate a chat message or stored page.
+function protectedComicReply(text, single = false) {
+    let t = String(text ?? '').replace(/<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
+        .replace(/(?:&lt;|＜|<)\s*([/／]?)\s*(image|comic_plan)\s*(?:&gt;|＞|>)/gi, (_,slash,name)=>'<'+(slash?'/':'')+name.toLowerCase()+'>')
+        .replace(/<br\s*\/?>/gi, '\n').trim();
+    const fail = (n, why) => { throw new Error('漫画格式错误，第 ' + n + ' 页' + why + '。请重试。'); };
+    if (!/<\/?image\b/i.test(t)) {
+        const bare = t.replace(/^\s*(?:`{3,}|~{3,})[\w-]*\s*$/gm,'').trim();
+        if (/^[@＠](?:page|position)\b/i.test(bare) && !/<\/?[a-z]/i.test(bare)) {
+            const parts = bare.split(/\n(?=\s*[@＠]page\b)/i);
+            if (/^[@＠]position\b/i.test(parts[0]) && parts.length>1) parts.splice(0,2,parts[0]+'\n'+parts[1]);
+            t = parts.map(p=>'<image>\n'+p+'\n</image>').join('\n');
+        } else if (/^\{/.test(bare) && /"format"\s*:\s*"nai5-comic"/.test(bare)) t='<image>'+bare+'</image>';
+    }
+    let open=false, count=0, plan=false, waiting=false;
+    for(const m of t.matchAll(/<(\/?)(image|comic_plan)\b[^>]*>/gi)){
+        const closing=!!m[1];
+        if(m[2].toLowerCase()==='comic_plan'){
+            if(open || waiting || closing!==plan) fail(count+1,'的规划标签不配对');
+            plan=!closing; waiting=closing;
+        } else {
+            if(plan || closing!==open) fail(count+1,open?'缺少 </image>':'缺少 <image>');
+            open=!closing; waiting=false;
+            if(closing) count++;
+        }
+    }
+    if(open || plan || waiting) fail(count+1,'的分镜未写完');
+    if(single && count>1) fail(1,'重写返回了多页');
+    let index=0;
+    return t.replace(COMIC_BLOCK, (_,body)=>{
+        index++;
+        let inner=body.trim();
+        if(typeof pcComicClean==='function')inner=pcComicClean(inner);
+        if(!inner.startsWith('{')){
+            inner=inner.replace(/^@page[ \t]+([^\n]+)$/gim,'@page\n$1')
+                .replace(/^@(panel|character)[ \t]+([\w-]+)[ \t]*[:：][ \t]*(.+)$/gim,'@$1 $2\n$3');
+            if(/^@(panel|character)\b[^\n]*\n?\s*$/i.test(inner.slice(inner.lastIndexOf('\n@')+1)))fail(index,'末尾只有标题');
+        }
+        const parsed=parseComicPage(inner);
+        if(!parsed.ok)fail(index,'：'+parsed.reason);
+        return '<image>\n'+inner+'\n</image>';
+    });
+}
+
 /** AI 的回复里取出新的一页 */
 function parseRewrite(text) {
-    const t = String(text || '');
+    const t = protectedComicReply(text, true);
     const image = [...t.matchAll(COMIC_BLOCK)].map(m => pcComicClean(m[1])).find(x => parseComicPage(x).ok);
     if (!image) throw new Error('AI 没有按格式写出这一页（缺少 <image>@page …</image>）');
     const plan = /<comic_plan\b[^>]*>([\s\S]*?)<\/comic_plan>/i.exec(t);
@@ -664,7 +708,7 @@ function adaptRequest(story, { pages = 0, panels = '', cast = '', before = '', c
 }
 /** AI 改编出来的几页：只留能用的 <comic_plan> + <image> */
 function parseAdapt(text) {
-    const t = String(text || '');
+    const t = protectedComicReply(text);
     const out = [];
     let last = 0;
     for (const m of t.matchAll(COMIC_BLOCK)) {
@@ -4731,7 +4775,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.62（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.63（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4897,7 +4941,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.62';
+globalThis.__PC_VERSION = '0.9.63';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -8289,7 +8333,7 @@ function zkToolCompat() {
 // TwinTail 5.5.22 final-text carriers. Input helpers and incomplete parts are not final answers.
 const zkFinalTools = new Set(['submit_story_output','transam_content','hulu_content','output_everything_here']);
 const zkOtherFields = ['game_content','text','output','body','reply','story','narrative'];
-const zkComicPage = /<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i;
+const zkComicPage = /(?:(?:<image\b[^>]*>|&lt;image&gt;|＜image＞)[\s\S]*?(?:[@＠](?:page|position)\b|"format"\s*:\s*"nai5-comic")[\s\S]*?(?:<\/image>|&lt;\/image&gt;|＜[/／]image＞)|^\s*[@＠](?:position|page)\b[\s\S]*?[@＠]panel\b)/i;
 const zkVisibleOutput = text => text.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
 function zkToolText(json, fn = '') {
     const choice = json.choices?.[0];
@@ -20158,7 +20202,7 @@ async function start() {
         generatePage: async (req, o = {}) => { let director = null; if (!o.backend || o.backend === 'nai') { try { director = await pcComicRefs(req); } catch (e) { console.warn('[智库] 漫画角色参考', e); } } return N.generate({ ...req, comic: true, ...(director ? { director } : {}), backend:o.backend || 'nai', src:'漫画' }); }, naiSize: () => { const s = N.settings(); return [Number(s.novelai_width) || 832, Number(s.novelai_height) || 1216]; },
         naiLists: () => ({ samplers: N.SAMPLERS, schedules: N.SCHEDULES }),
         naiNow: () => { const s = N.settings(); return { steps: Number(s.novelai_steps) || 28, cfg: Number(s.nai3Scale) || 5, rescale: Number(s.cfg_rescale) || 0, sampler: (N.SAMPLERS.find(x => x[0] === s.novelai_sampler) || [0, s.novelai_sampler || ''])[1], schedule: s.Schedule || 'karras' }; }, storeImage: pcStoreImage, resolveUrl: u => pcLocal.url(u), dropImage: pcDropImage,
-        recordImage: shot => pcRecordImage(shot), askVision: (s, u, img, o) => __mod_translate.askVision(s, u, img, o), askLLM: (s, u, o) => { const n = Math.round(Number(getData().options.comicMaxTokens)); return __mod_translate.askLLM(s, u, { ...o, fn: 'comic', ...(n >= 256 ? { exactTokens: n } : {}) }); },
+        recordImage: shot => pcRecordImage(shot), askVision: (s, u, img, o) => __mod_translate.askVision(s, u, img, o), askLLM: (s, u, o) => { const n = Math.round(Number(getData().options.comicMaxTokens)); return __mod_translate.askLLM(s + '\n输出前检查每页各有一对 <image> 和 </image>，每页一个 @page，分格、人物标题与内容分行。只返回完整分镜，勿附解释。', u, { ...o, fn: 'comic', ...(n >= 256 ? { exactTokens: n } : {}) }); },
         castRows: () => __mod_chars.currentCast().map(({char, disabled}) => ({ disabled, name: char.name, aliases: char.aliases, tags: __mod_chars.fixedTags(char) })),
         castText: () => __mod_chars.currentCast().filter(x => x.on).map(x => `${x.char.name}：${__mod_chars.fixedTags(x.char) || '（还没写外貌，按正文描写画）'}`).join('\n'),
         notify: m => toastr.info(m, '智库 · 漫画', { timeOut: 1500 }), notifyError: m => toastr.error(m, '智库 · 漫画', { timeOut: 9000 }), naiMode: () => N.settings().naiMode, modal: UI.modal, esc: UI.esc,

@@ -110,3 +110,15 @@ assert.throws(()=>illustrations('{"images":[bad]}'),/images/);
 assert.equal(pickJson('prefix {{tag}} {"tags":["a,}", "b",],} tail {note}').tags[0],'a,}');
 assert.equal(illustrations('prefix [{"source":"river","tags":"water",},] end')[0].source,'river');
 assert.equal(illustrations('{"images":[{"scene":"sky",},],}')[0].scene,'sky');
+
+// Protect the full batch before any generated pages are saved.
+const firstPage='<image>'+good+'</image>';
+assert.equal(C.comicBlocks(C.parseAdapt(firstPage+firstPage)).length,2);
+assert.equal(C.comicBlocks(C.parseAdapt(good+'\n'+good)).length,2);
+assert.equal(C.comicBlocks(C.parseAdapt('&lt;image&gt;'+good+'&lt;/image&gt;'))[0].key,okKey);
+assert.equal(C.parseRewrite('＜image＞'+good+'＜／image＞').image,good);
+assert.equal(C.parseRewrite('<think>'+firstPage+'</think>'+firstPage).image,good);
+assert.throws(()=>C.parseAdapt(firstPage+'<image>@page\ncut'),/第 2 页/);
+assert.throws(()=>C.parseAdapt(firstPage+'<image>@page\nstreet\n@panel P2</image>'),/第 2 页/);
+assert.throws(()=>C.parseAdapt(firstPage+'<image>@panel P2\nwrong</image>'),/第 2 页/);
+assert.throws(()=>C.parseRewrite(firstPage+firstPage),/多页/);

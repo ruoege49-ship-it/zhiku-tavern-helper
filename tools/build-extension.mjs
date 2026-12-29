@@ -5833,6 +5833,7 @@ patch("    const reason = payload ? blockedResponse(payload) : blockedReplyReaso
 patch("        if (Array.isArray(payload?.images)) return payload;", `        if (Array.isArray(payload?.images)) return payload;
         if (Array.isArray(payload) && payload.some(x=>x?.source)) return {images:payload};`);
 patch("    if (a < 0) throw new Error('AI 没按格式回答", "    if (payload && typeof payload === 'object' && !Array.isArray(payload)) return payload;\n    if (a < 0) throw new Error('AI 没按格式回答");
+patch("return __mod_translate.askLLM(s, u, { ...o, fn: 'comic',", "return __mod_translate.askLLM(s + '\\n输出前检查每页各有一对 <image> 和 </image>，每页一个 @page，分格、人物标题与内容分行。只返回完整分镜，勿附解释。', u, { ...o, fn: 'comic',");
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

@@ -29,7 +29,7 @@ function zkToolCompat() {
 // TwinTail 5.5.22 final-text carriers. Input helpers and incomplete parts are not final answers.
 const zkFinalTools = new Set(['submit_story_output','transam_content','hulu_content','output_everything_here']);
 const zkOtherFields = ['game_content','text','output','body','reply','story','narrative'];
-const zkComicPage = /<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i;
+const zkComicPage = /(?:(?:<image\b[^>]*>|&lt;image&gt;|＜image＞)[\s\S]*?(?:[@＠](?:page|position)\b|"format"\s*:\s*"nai5-comic")[\s\S]*?(?:<\/image>|&lt;\/image&gt;|＜[/／]image＞)|^\s*[@＠](?:position|page)\b[\s\S]*?[@＠]panel\b)/i;
 const zkVisibleOutput = text => text.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
 function zkToolText(json, fn = '') {
     const choice = json.choices?.[0];

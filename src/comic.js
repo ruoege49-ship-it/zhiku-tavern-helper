@@ -262,9 +262,53 @@ export function rewriteRequest(message, page, requirement, requestPage = x => x)
     const user = `<comic_reference readonly="true">\n${plan ? `<thinking>\n${plan}\n</thinking>\n\n` : ''}${refs}\n</comic_reference>\n\n只重写第 ${page} 页。要求：${String(requirement || '').trim() || '保持人物、衣着、场景和剧情连续，优化这一页的分镜构图与提示词。'}`;
     return { system, user };
 }
+// Only canonicalize dedicated comic responses, never mutate a chat message or stored page.
+function protectedComicReply(text, single = false) {
+    let t = String(text ?? '').replace(/<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
+        .replace(/(?:&lt;|＜|<)\s*([/／]?)\s*(image|comic_plan)\s*(?:&gt;|＞|>)/gi, (_,slash,name)=>'<'+(slash?'/':'')+name.toLowerCase()+'>')
+        .replace(/<br\s*\/?>/gi, '\n').trim();
+    const fail = (n, why) => { throw new Error('漫画格式错误，第 ' + n + ' 页' + why + '。请重试。'); };
+    if (!/<\/?image\b/i.test(t)) {
+        const bare = t.replace(/^\s*(?:`{3,}|~{3,})[\w-]*\s*$/gm,'').trim();
+        if (/^[@＠](?:page|position)\b/i.test(bare) && !/<\/?[a-z]/i.test(bare)) {
+            const parts = bare.split(/\n(?=\s*[@＠]page\b)/i);
+            if (/^[@＠]position\b/i.test(parts[0]) && parts.length>1) parts.splice(0,2,parts[0]+'\n'+parts[1]);
+            t = parts.map(p=>'<image>\n'+p+'\n</image>').join('\n');
+        } else if (/^\{/.test(bare) && /"format"\s*:\s*"nai5-comic"/.test(bare)) t='<image>'+bare+'</image>';
+    }
+    let open=false, count=0, plan=false, waiting=false;
+    for(const m of t.matchAll(/<(\/?)(image|comic_plan)\b[^>]*>/gi)){
+        const closing=!!m[1];
+        if(m[2].toLowerCase()==='comic_plan'){
+            if(open || waiting || closing!==plan) fail(count+1,'的规划标签不配对');
+            plan=!closing; waiting=closing;
+        } else {
+            if(plan || closing!==open) fail(count+1,open?'缺少 </image>':'缺少 <image>');
+            open=!closing; waiting=false;
+            if(closing) count++;
+        }
+    }
+    if(open || plan || waiting) fail(count+1,'的分镜未写完');
+    if(single && count>1) fail(1,'重写返回了多页');
+    let index=0;
+    return t.replace(COMIC_BLOCK, (_,body)=>{
+        index++;
+        let inner=body.trim();
+        if(typeof pcComicClean==='function')inner=pcComicClean(inner);
+        if(!inner.startsWith('{')){
+            inner=inner.replace(/^@page[ \t]+([^\n]+)$/gim,'@page\n$1')
+                .replace(/^@(panel|character)[ \t]+([\w-]+)[ \t]*[:：][ \t]*(.+)$/gim,'@$1 $2\n$3');
+            if(/^@(panel|character)\b[^\n]*\n?\s*$/i.test(inner.slice(inner.lastIndexOf('\n@')+1)))fail(index,'末尾只有标题');
+        }
+        const parsed=parseComicPage(inner);
+        if(!parsed.ok)fail(index,'：'+parsed.reason);
+        return '<image>\n'+inner+'\n</image>';
+    });
+}
+
 /** AI 的回复里取出新的一页 */
 export function parseRewrite(text) {
-    const t = String(text || '');
+    const t = protectedComicReply(text, true);
     const image = [...t.matchAll(COMIC_BLOCK)].map(m => m[1].trim()).find(x => parseComicPage(x).ok);
     if (!image) throw new Error('AI 没有按格式写出这一页（缺少 <image>@page …</image>）');
     const plan = /<comic_plan\b[^>]*>([\s\S]*?)<\/comic_plan>/i.exec(t);
@@ -295,7 +339,7 @@ export function adaptRequest(story, { pages = 0, panels = '', cast = '', before 
 }
 /** AI 改编出来的几页：只留能用的 <comic_plan> + <image> */
 export function parseAdapt(text) {
-    const t = String(text || '');
+    const t = protectedComicReply(text);
     const out = [];
     let last = 0;
     for (const m of t.matchAll(COMIC_BLOCK)) {
