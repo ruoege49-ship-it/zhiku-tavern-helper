@@ -58,7 +58,7 @@ export function createSelectedImageController({document:doc,getContext,settings,
       @media(hover:hover){.pc-selection-image button:hover{background:#8882}}
     `;mount(style);
     const button=doc.createElement('div');button.className='pc-selection-image';
-    button.setAttribute('role','group');button.setAttribute('aria-label','段落生图');
+    button.setAttribute('role','group');button.setAttribute('aria-label','选段生图画幅');
     const action=doc.createElement('button');action.type='button';action.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 17l6-6 5 5 3-3 4 4"/><circle cx="16" cy="8" r="1.5"/></svg><span aria-live="polite">生图</span>';
     const label=action.lastElementChild;button.hidden=true;button.appendChild(action);
     for(const [aspect,name,w,h] of [['portrait','竖图',18,26],['landscape','横图',26,18],['square','方图',22,22]]){
@@ -94,7 +94,7 @@ export function createSelectedImageController({document:doc,getContext,settings,
         if(snapshot&&anchor&&button.hasAttribute('data-choose')&&current(snapshot)
             &&range.startContainer===anchor.startContainer&&range.startOffset===anchor.startOffset
             &&range.endContainer===anchor.endContainer&&range.endOffset===anchor.endOffset)return;
-        remember(range,selection.toString().trim());
+        remember(range,selection.toString().trim(),true);
     }
     // 滚动、拖选、多指或切换聊天均取消计时。松开手指不会直接出图。
     let press=null,held=null;

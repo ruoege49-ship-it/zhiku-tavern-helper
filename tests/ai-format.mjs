@@ -106,3 +106,7 @@ assert.equal(illustrations('{"images":[{"scene":"sky"},{"scene":"cut').length,1)
 assert.throws(()=>illustrations('{{sample}}'),/images/);
 assert.throws(()=>illustrations('{"images":[{"scene":"cut'),/\u6ca1\u6709\u5199\u5b8c/);
 assert.throws(()=>illustrations('{"images":[bad]}'),/images/);
+
+assert.equal(pickJson('prefix {{tag}} {"tags":["a,}", "b",],} tail {note}').tags[0],'a,}');
+assert.equal(illustrations('prefix [{"source":"river","tags":"water",},] end')[0].source,'river');
+assert.equal(illustrations('{"images":[{"scene":"sky",},],}')[0].scene,'sky');

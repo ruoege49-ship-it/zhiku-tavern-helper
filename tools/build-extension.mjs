@@ -5800,6 +5800,39 @@ patch("        st.sent = E.runtime.lastSent;\n        rememberScene", "        s
 patch("        toastr.error(e.message, '生成失败', { timeOut: 8000 });\n    } finally {\n        st.busy", "        st.retry=true;\n        toastr.error(e.message, '生成失败', { timeOut: 8000 });\n    } finally {\n        st.busy");
 patch("case 'clearresult': ui.studio.result = null;", "case 'clearresult': ui.studio.reuse=null; ui.studio.result = null;");
 patch("            st.pos = x.raw || x.prompt || st.pos;", "            st.pos = x.raw || x.prompt || st.pos;\n            if(typeof x.negative==='string')st.neg=x.negative;");
+patch("    const reason = payload ? blockedResponse(payload) : blockedReplyReason(t);", String.raw`    // Decode complete objects separately from surrounding prose. Preserve punctuation in strings.
+    const decode = value => {
+        try { return JSON.parse(value); } catch {}
+        const clean = value.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, part => part === ',' ? '' : part);
+        try { return JSON.parse(clean); } catch { return null; }
+    };
+    if (!payload || typeof payload !== 'object') {
+        const candidates = [];
+        let start = -1, depth = 0, quoted = false, escaped = false;
+        for (let i = 0; i < t.length; i++) {
+            const c = t[i];
+            if (start < 0) {
+                if (c === '{' || c === '[') { start = i; depth = 1; }
+            } else if (quoted) {
+                if (escaped) escaped = false;
+                else if (c === '\\') escaped = true;
+                else if (c === '"') quoted = false;
+            } else if (c === '"') quoted = true;
+            else if (c === '{' || c === '[') depth++;
+            else if ((c === '}' || c === ']') && --depth === 0) {
+                const item = decode(t.slice(start,i+1));
+                if (item && typeof item === 'object') candidates.push(item);
+                start = -1;
+            }
+        }
+        payload = candidates.reverse().find(v => expected === 'images'
+            ? Array.isArray(v.images) || Array.isArray(v) && v.some(x=>x?.source)
+            : !Array.isArray(v) && Object.keys(v).length);
+    }
+    const reason = payload ? blockedResponse(payload) : blockedReplyReason(t);`);
+patch("        if (Array.isArray(payload?.images)) return payload;", `        if (Array.isArray(payload?.images)) return payload;
+        if (Array.isArray(payload) && payload.some(x=>x?.source)) return {images:payload};`);
+patch("    if (a < 0) throw new Error('AI 没按格式回答", "    if (payload && typeof payload === 'object' && !Array.isArray(payload)) return payload;\n    if (a < 0) throw new Error('AI 没按格式回答");
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.
 export function createRuntime() {
 let stopped = false;

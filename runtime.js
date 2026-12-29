@@ -4348,7 +4348,7 @@ function createSelectedImageController({document:doc,getContext,settings,generat
       @media(hover:hover){.pc-selection-image button:hover{background:#8882}}
     `;mount(style);
     const button=doc.createElement('div');button.className='pc-selection-image';
-    button.setAttribute('role','group');button.setAttribute('aria-label','段落生图');
+    button.setAttribute('role','group');button.setAttribute('aria-label','选段生图画幅');
     const action=doc.createElement('button');action.type='button';action.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 17l6-6 5 5 3-3 4 4"/><circle cx="16" cy="8" r="1.5"/></svg><span aria-live="polite">生图</span>';
     const label=action.lastElementChild;button.hidden=true;button.appendChild(action);
     for(const [aspect,name,w,h] of [['portrait','竖图',18,26],['landscape','横图',26,18],['square','方图',22,22]]){
@@ -4395,7 +4395,7 @@ function createSelectedImageController({document:doc,getContext,settings,generat
         if(snapshot&&anchor&&button.hasAttribute('data-choose')&&current(snapshot)
             &&range.startContainer===anchor.startContainer&&range.startOffset===anchor.startOffset
             &&range.endContainer===anchor.endContainer&&range.endOffset===anchor.endOffset)return;
-        remember(range,selection.toString().trim());
+        remember(range,selection.toString().trim(),true);
     }
     // 滚动、拖选、多指或切换聊天均取消计时。松开手指不会直接出图。
     let press=null,held=null;
@@ -4731,7 +4731,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.61（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.62（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4897,7 +4897,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.61';
+globalThis.__PC_VERSION = '0.9.62';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -8639,11 +8639,41 @@ function pickJson(raw, expected = '') {
     const t = String(raw || '').replace(/<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1>/gi, '').replace(/^[\s\S]*<\/(?:think|thinking|reasoning)>/i, '').replace(/```(?:json)?/g, '');
     const a = t.indexOf('{'), b = t.lastIndexOf('}');
     let payload; try { payload = JSON.parse(t); } catch {}
+    // Decode complete objects separately from surrounding prose. Preserve punctuation in strings.
+    const decode = value => {
+        try { return JSON.parse(value); } catch {}
+        const clean = value.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, part => part === ',' ? '' : part);
+        try { return JSON.parse(clean); } catch { return null; }
+    };
+    if (!payload || typeof payload !== 'object') {
+        const candidates = [];
+        let start = -1, depth = 0, quoted = false, escaped = false;
+        for (let i = 0; i < t.length; i++) {
+            const c = t[i];
+            if (start < 0) {
+                if (c === '{' || c === '[') { start = i; depth = 1; }
+            } else if (quoted) {
+                if (escaped) escaped = false;
+                else if (c === '\\') escaped = true;
+                else if (c === '"') quoted = false;
+            } else if (c === '"') quoted = true;
+            else if (c === '{' || c === '[') depth++;
+            else if ((c === '}' || c === ']') && --depth === 0) {
+                const item = decode(t.slice(start,i+1));
+                if (item && typeof item === 'object') candidates.push(item);
+                start = -1;
+            }
+        }
+        payload = candidates.reverse().find(v => expected === 'images'
+            ? Array.isArray(v.images) || Array.isArray(v) && v.some(x=>x?.source)
+            : !Array.isArray(v) && Object.keys(v).length);
+    }
     const reason = payload ? blockedResponse(payload) : blockedReplyReason(t);
     if (reason) throw blockedError(reason);
     if (!t.trim()) throw new Error('AI 回复是空的。带思考的模型可能把长度都用在思考上了：换不带思考的模型，或者在模型设置里关掉思考（推理）再试');
     if (expected === 'images') {
         if (Array.isArray(payload?.images)) return payload;
+        if (Array.isArray(payload) && payload.some(x=>x?.source)) return {images:payload};
         // Ignore unrelated template braces. Parse complete arrays first, even with surrounding prose.
         const starts = [...t.matchAll(/"images"\s*:\s*\[/g)].slice(-32).reverse();
         let partial = null, incomplete = false;
@@ -8674,6 +8704,7 @@ function pickJson(raw, expected = '') {
         if (partial) return partial;
         throw new Error(incomplete ? '画面方案没有写完，可能达到输出上限。请减少插图数量或调高回复长度。' : '未找到有效的 images 数组，请检查插图指令或预设的输出格式。');
     }
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) return payload;
     if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));
     try { if (b > a) return JSON.parse(t.slice(a, b + 1)); } catch { /* 下面试着修 */ }
     const fixed = repairJson(t.slice(a));
