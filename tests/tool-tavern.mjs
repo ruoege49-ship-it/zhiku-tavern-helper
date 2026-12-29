@@ -65,5 +65,30 @@ assert.equal(host,5);
 output.choices=[{message:{content:[{type:'reasoning',text:'private'},{type:'tool_use',name:'submit_story_output',input:{response:'river'}}]}}];
 assert.equal(await api.askLLM('task','input',{fn:'ill'}),'river');
 assert.equal(host,6);
+// Some adapters send a short preface, then the actual page in one final tool.
+const caption = page.replace('rain', 'rain, Text: PROHIBITED_CONTENT');
+const final = response => ({function:{name:'submit_story_output',arguments:JSON.stringify({response})}});
+for (const active of ['st','test']) {
+    data.options.apiActive=active;
+    const request = async (choice,fn='comic') => {
+        data.options.toolPluginCompat=true;
+        output.choices=[choice];
+        const n = host + custom;
+        try { return await api.askLLM('task','input',{fn}); }
+        finally { assert.equal(host + custom,n+1,'read the existing response once'); }
+    };
+    const mixed = {message:{content:'Here is your result.',tool_calls:[final(caption)]}};
+    assert.equal(await request(mixed),caption);
+    assert.equal(await request(mixed,'ill'),'Here is your result.');
+    assert.equal(await request({message:{content:caption}}),caption);
+    assert.equal(await request({message:{content:'safety'}},'ill'),'safety');
+    assert.equal(await request({message:{content:'Note',tool_calls:[{function:{name:'hulu_content',arguments:{content:'Here',response:page}}}]}}),page);
+    await assert.rejects(request({message:{content:'Note',tool_calls:[final(caption),final(page)]}}),/请求调用工具/);
+    await assert.rejects(request({message:{content:'Note',tool_calls:[{function:{name:'submit_story_output',arguments:'{'}}]}}),/JSON/);
+    assert.equal(await request({message:{content:page,tool_calls:[final(caption)]}}),page);
+    assert.equal(await request({message:{content:'<think>'+page+'</think>OK',tool_calls:[final(caption)]}}),caption);
+    await assert.rejects(request({finish_reason:'content_filter',...mixed}),/content_filter/);
+    await assert.rejects(request({message:{content:'PROHIBITED_CONTENT',tool_calls:[final(page)]}}),/PROHIBITED_CONTENT/);
+}
 assert.equal(listeners.size,0);
 console.log('PASS host tool-only output, request isolation and no resend on failure');

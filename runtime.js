@@ -4731,7 +4731,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.60（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.61（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4897,7 +4897,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.60';
+globalThis.__PC_VERSION = '0.9.61';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -8289,7 +8289,9 @@ function zkToolCompat() {
 // TwinTail 5.5.22 final-text carriers. Input helpers and incomplete parts are not final answers.
 const zkFinalTools = new Set(['submit_story_output','transam_content','hulu_content','output_everything_here']);
 const zkOtherFields = ['game_content','text','output','body','reply','story','narrative'];
-function zkToolText(json) {
+const zkComicPage = /<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i;
+const zkVisibleOutput = text => text.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+function zkToolText(json, fn = '') {
     const choice = json.choices?.[0];
     const msg = choice?.message;
     const blocks = Array.isArray(json.content) ? json.content : [];
@@ -8298,7 +8300,10 @@ function zkToolText(json) {
     const calls = msg?.tool_calls?.length ? msg.tool_calls : msg?.function_call ? [{function:msg.function_call}]
         : (Array.isArray(content) ? content : blocks).filter(x=>x?.type === 'tool_use');
     // Some adapters put only a reasoning envelope in content alongside the final call.
-    if (plain.trim() && (plain.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi,'').trim())) return plain;
+    const visible = zkVisibleOutput(plain);
+    const hasText = !!visible.trim();
+    if (hasText && fn !== 'comic') return plain;
+    if (hasText && (zkComicPage.test(visible) || !calls.length || blockedReplyReason(visible))) return visible;
     if (!calls.length && !['tool_calls','function_call'].includes(choice?.finish_reason)) return '';
     const call = calls[0]?.function || calls[0];
     const name = String(call?.name || '').trim().split(/[:/.]/).pop();
@@ -8311,9 +8316,15 @@ function zkToolText(json) {
         catch { throw new Error('工具输出不是完整的 JSON，请检查插件返回格式。'); }
     }
     const fields = name === 'transam_content' || name === 'hulu_content' ? ['content','response'] : ['response','content'];
-    for (const key of [...fields, ...zkOtherFields]) {
-        if (typeof args?.[key] === 'string' && args[key].trim()) return args[key];
-    }
+    const values = [...fields, ...zkOtherFields].map(key => args?.[key]).filter(v => typeof v === 'string' && v.trim());
+    if (fn === 'comic') {
+        const results = values.map(zkVisibleOutput);
+        if (blockedReplyReason(results[0])) return results[0];
+        const page = results.find(v => zkComicPage.test(v));
+        if (page) return page;
+        if (hasText) return visible;
+        if (results[0]?.trim()) return results[0];
+    } else if (values.length) return values[0];
     throw new Error('工具输出缺少正文，请检查插件返回格式。');
 }
 /** Read the raw quiet response before generateRaw discards tool-only turns.
@@ -8348,16 +8359,17 @@ async function zkTavernToolText(ctx, messages, maxTokens, fn) {
         bus.on(events.CHAT_COMPLETION_SETTINGS_READY, applyLength);
         const data = await chat.sendOpenAIRequest('quiet', event.chat, abort.signal);
         abort.signal.throwIfAborted();
-        if (blockedResponse(data)) throw blockedError();
+        const reason = blockedResponse(data);
+        if (reason) throw blockedError(reason);
         // Comic tags are structured input. Host display regexes can remove them.
         if (fn === 'comic') {
-            const raw = zkToolText(data).replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-            if (/<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i.test(raw)) return raw;
+            const raw = zkToolText(data, fn);
+            if (zkComicPage.test(raw) || blockedReplyReason(raw)) return raw;
         }
         const blocks = data.choices?.[0]?.message?.content ?? data.content;
-        if (Array.isArray(blocks) && blocks.some(b=>['thinking','reasoning','redacted_thinking','tool_use'].includes(b?.type))) return zkToolText(data);
+        if (Array.isArray(blocks) && blocks.some(b=>['thinking','reasoning','redacted_thinking','tool_use'].includes(b?.type))) return zkToolText(data, fn);
         const text = host.extractMessageFromData(data, 'openai');
-        if (typeof text !== 'string' || !text.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi,'').trim()) return zkToolText(data);
+        if (typeof text !== 'string' || !zkVisibleOutput(text).trim()) return zkToolText(data, fn);
         return host.cleanUpMessage({getMessage:text, isImpersonate:false, isContinue:false,
             displayIncompleteSentences:true, includeUserPromptBias:false, trimNames:false, trimWrongNames:false});
     } finally {
@@ -8494,23 +8506,41 @@ async function withTokenFallback(once, opts) {
 // One content-block retry with reduced system requirements. Transport failures never retry here.
 const EXPLICIT_LINE = /NSFW|乳头|乳晕|阴毛|阴茎|私处|性行为|体液|裸露|露出的部位|体位|pussy|penis|nipple|\bcum\b|\bsex\b|vaginal|\banal\b|fellatio|cunnilingus|creampie|ahegao|paizuri|handjob|footjob|masturbation|testicles|clitoris|areolae|\bnude\b|naked/i;
 const softenSystem = sys => String(sys || '').split('\n').filter(l => /^只输出 JSON/.test(l.trim()) || !EXPLICIT_LINE.test(l)).join('\n');
-function isBlockedReply(out) {
-    const t = String(out || '');
-    let json; try { json = JSON.parse(t); } catch {}
-    const error = json?.error;
-    const reason = typeof error === 'string' ? error : [error?.code, error?.message].filter(Boolean).join(' ');
-    return blockedResponse(json) || BLOCKED.test(reason) || (t.indexOf('{') < 0 && BLOCKED.test(t));
+// Only inspect status fields or a standalone error. Ordinary prose and captions can quote these codes.
+function blockedResponse(json) {
+    const codes = [json?.promptFeedback?.blockReason, json?.error?.code];
+    if (Array.isArray(json?.candidates)) for (const c of json.candidates) codes.push(c?.finishReason);
+    if (Array.isArray(json?.choices)) for (const c of json.choices) codes.push(c?.finish_reason);
+    for (const code of codes) {
+        if (typeof code === 'string' && /^(?:SAFETY|PROHIBITED_CONTENT|BLOCKLIST|IMAGE_SAFETY|content_filter)$/i.test(code)) return code;
+    }
+    const err = json?.error;
+    const detail = typeof err === 'string' ? err : [err?.code, err?.message].filter(Boolean).join(' ');
+    return detail.match(/\b(?:PROHIBITED_CONTENT|IMAGE_SAFETY|BLOCKLIST|content_filter)\b|内容被拦截?/i)?.[0] || '';
+}
+function blockedReplyReason(out) {
+    const t = String(out || '').trim();
+    if (!t) return '';
+    if (t.startsWith('{') || t.startsWith('[')) {
+        try { return blockedResponse(JSON.parse(t)); } catch { return ''; }
+    }
+    const labelled = t.match(/^(?:finishReason|blockReason|finish_reason|error)["'\s:]+(SAFETY|BLOCKLIST|IMAGE_SAFETY|PROHIBITED_CONTENT|content_filter)["']?$/i);
+    return labelled?.[1] || t.match(/^["']?(PROHIBITED_CONTENT|content_filter|IMAGE_SAFETY|内容被拦截?)["']?[。.!]?$/i)?.[1] || '';
+}
+function blockedError(blockReason) {
+    return Object.assign(new Error('模型拦截了这次内容（' + blockReason + '）。请检查模型的内容限制。'), {blockReason});
 }
 function isBlockedFailure(error) {
     if (error?.silentEmpty) return false;
     if (error?.name === 'AbortError' || error?.name === 'TypeError' || error?.emptyLength) return false;
     if (error?.status && ![400,403,422].includes(error.status)) return false;
-    return isBlockedReply(error?.providerMessage || error?.message || error);
+    return !!(error?.blockReason || blockedReplyReason(error?.providerMessage || error?.message || error));
 }
 async function retryIfBlocked(system, run, opts = {}) {
     const once = async sys => {
         const out = await run(sys);
-        if (isBlockedReply(out)) throw blockedError();
+        const reason = blockedReplyReason(out);
+        if (reason) throw blockedError(reason);
         return out;
     };
     try { return await once(system); }
@@ -8584,10 +8614,11 @@ async function askLLMOnce(system, user, { maxTokens = 800, fn = '' } = {}) {
     if (!res.ok) throw aiRequestError(`AI 请求失败（${res.status}）：${raw.slice(0, 160)}`, res.status, raw);
     let json;
     try { json = JSON.parse(raw); } catch { throw new Error(/^\s*<(?:!doctype|html)/i.test(raw) ? 'AI 请求拿回来的是一张网页，不是 AI 的回复：多半是请求没到后端（客户端或别的插件拦了），或者 AI 地址填成了网页地址（OpenAI 兼容的地址一般以 /v1 结尾）' : 'AI 返回的不是正常格式：' + raw.slice(0, 120)); }
-    if (blockedResponse(json)) throw blockedError();
+    const blockReason = blockedResponse(json);
+    if (blockReason) throw blockedError(blockReason);
     if (json.error) throw new Error('AI 报错：' + (json.error.message || JSON.stringify(json.error)).slice(0, 160));
     const ch = json.choices?.[0] || {};
-    const content = compat ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');
+    const content = compat ? zkToolText(json, fn) : String(ch.message?.content ?? ch.text ?? '');
     if (content.trim()) return content;
     const think = String(ch.message?.reasoning_content ?? ch.message?.reasoning ?? '');
     if (think.includes('{') && ch.finish_reason !== 'length') return think;
@@ -8604,19 +8635,12 @@ async function translateToTags(text, { expand = false } = {}) {
 }
 
 /** 从 AI 的回复里挖出 JSON */
-const BLOCKED = /PROHIBITED_CONTENT|(?:finishReason|blockReason)["'\s:]+SAFETY|content_filter|内容被拦/i;
-function blockedResponse(j) {
-    return /^(?:SAFETY|PROHIBITED_CONTENT|BLOCKLIST|IMAGE_SAFETY)$/i.test(String(j?.promptFeedback?.blockReason || ''))
-        || (Array.isArray(j?.candidates) && j.candidates.some(c => /^(?:SAFETY|PROHIBITED_CONTENT)$/i.test(String(c?.finishReason || ''))))
-        || (Array.isArray(j?.choices) && j.choices.some(c => c?.finish_reason === 'content_filter'));
-}
-const blockedError = () => new Error('模型拦截了这次内容（PROHIBITED_CONTENT）：请检查模型的内容限制。');
 function pickJson(raw, expected = '') {
     const t = String(raw || '').replace(/<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1>/gi, '').replace(/^[\s\S]*<\/(?:think|thinking|reasoning)>/i, '').replace(/```(?:json)?/g, '');
     const a = t.indexOf('{'), b = t.lastIndexOf('}');
     let payload; try { payload = JSON.parse(t); } catch {}
-    if (blockedResponse(payload)) throw blockedError();
-    if (a < 0 && BLOCKED.test(t)) throw blockedError();
+    const reason = payload ? blockedResponse(payload) : blockedReplyReason(t);
+    if (reason) throw blockedError(reason);
     if (!t.trim()) throw new Error('AI 回复是空的。带思考的模型可能把长度都用在思考上了：换不带思考的模型，或者在模型设置里关掉思考（推理）再试');
     if (expected === 'images') {
         if (Array.isArray(payload?.images)) return payload;
@@ -8714,7 +8738,7 @@ async function askCastSafe(sys, cardName, label, text, fromEnd) {
     // This path already has its own bounded, ordinary-appearance-only fallback.
     try { return await askShrinking(sys, userFor, { maxTokens: 8000, fn: 'look', skipBlockedRetry: true }); }
     catch (e) {
-        if (!BLOCKED.test(String(e?.providerMessage || e?.message || e))) throw e;
+        if (!isBlockedFailure(e)) throw e;
         const sys2 = sys.replace(/NSFW 身体单独放进 nsfw：[^\n]*/, 'nsfw 一律写 []。');
         const parts = (fromEnd ? text.slice(-60000) : text.slice(0,60000)).split(/\n(?=【)/);
         const chunks = []; let cur = '';
@@ -8731,7 +8755,7 @@ async function askCastSafe(sys, cardName, label, text, fromEnd) {
             let raw;
             try { raw = await askRoomy(sys2, `卡名：${cardName}\n${label}（其中一段）：\n${ch}`, { maxTokens:8000, fn:'look', skipBlockedRetry: true }); }
             catch (error) {
-                if (!BLOCKED.test(String(error?.providerMessage || error?.message || error))) throw error;
+                if (!isBlockedFailure(error)) throw error;
                 blocked++; continue;
             }
             try {
@@ -8740,7 +8764,7 @@ async function askCastSafe(sys, cardName, label, text, fromEnd) {
                 if (!list) { failed++; continue; }
                 read++;
                 people.push(...list.filter(p => p && typeof p === 'object').map(p => ({...p,nsfw:[]})));
-            } catch (error) { if (BLOCKED.test(String(error?.message || error))) blocked++; else failed++; }
+            } catch (error) { if (isBlockedFailure(error)) blocked++; else failed++; }
         }
         const summary = `分段读取 ${selected.length} 段：${read} 段成功、${blocked} 段被模型拦截、${failed} 段格式不正确${chunks.length > 12 ? `；仅处理${fromEnd ? '最近' : '前'} 12 段` : ''}。这次只提取普通外貌，NSFW 身体留空。`;
         globalThis.__zkLog?.('读人物', summary);
@@ -8961,7 +8985,8 @@ async function readChat(r, compat) {
     if (!r.ok) throw aiRequestError(`AI 请求失败（${r.status}）：${raw.slice(0, 160)}。如果这个模型不能看图，到设置 → 翻译和 AI 换一个`, r.status, raw);
     let json;
     try { json = JSON.parse(raw); } catch { throw new Error(/^\s*<(?:!doctype|html)/i.test(raw) ? 'AI 请求拿回来的是一张网页，不是 AI 的回复：多半是请求没到后端（客户端或别的插件拦了），或者 AI 地址填成了网页地址（OpenAI 兼容的地址一般以 /v1 结尾）' : 'AI 返回的不是正常格式：' + raw.slice(0, 120)); }
-    if (blockedResponse(json)) throw blockedError();
+    const blockReason = blockedResponse(json);
+    if (blockReason) throw blockedError(blockReason);
     if (json.error) throw new Error('AI 报错：' + (json.error.message || JSON.stringify(json.error)).slice(0, 160) + '。可能这个模型不能看图');
     if (compat) return zkToolText(json);
     const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';

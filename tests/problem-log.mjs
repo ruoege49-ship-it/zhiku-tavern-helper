@@ -48,8 +48,10 @@ console.log('PASS: log migration, reload, bounds, clear/read race, failed migrat
  const factory=vm.runInNewContext(runtime.slice(a,b)+'\ncreateMarkerController',context);
  let finish,uploaded=0,where;
  const msg={mes:'image###sunset###',swipe_id:0,extra:{}},host={chat:[msg],chatId:'one',extensionSettings:{},async saveChat(){},updateMessageBlock(){}};
- const controller=factory({context:()=>host,getData:()=>({options:{}}),generate:async(p,w)=>{where=w;return await new Promise(r=>finish=r)},upload:async()=>{uploaded++;return {url:'saved.png'}},notify(){}});
- const task=controller.process(0);while(!finish)await new Promise(r=>setImmediate(r));
+ const controller=factory({context:()=>host,getData:()=>({options:{markerAuto:true}}),generate:async(p,w)=>{where=w;return await new Promise(r=>finish=r)},upload:async()=>{uploaded++;return {url:'saved.png'}},notify(){}});
+ const task=controller.process(0);
+ for(let i=0;!finish&&i<100;i++)await new Promise(r=>setImmediate(r));
+ assert.ok(finish,'automatic marker generation must have started');
  assert.match(where.src,/第 1 个标记（自动）/);assert.equal(context.__zkSrc,undefined);
  host.chatId='two';finish('image');await task;
  assert.equal(uploaded,1,'completed stale-floor image reaches history upload');assert(records.some(r=>r[0]==='正文图没放进去'));assert(!msg.extra.zhikuImages);

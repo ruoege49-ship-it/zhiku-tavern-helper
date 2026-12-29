@@ -91,7 +91,7 @@ assert.equal(I.imageInsertionPoint(src, '这句话根本不存在于正文里面
 
 // ---------- 4/5. JSON ----------
 const T = rt.slice(rt.indexOf('function pickJson'), rt.indexOf('const PAIRS'));
-const pickJson = vm.runInNewContext(T + '\npickJson', { BLOCKED: /^$/, blockedResponse: () => false, blockedError: () => new Error('blocked') });
+const pickJson = vm.runInNewContext(cut('function blockedResponse(', 'function isBlockedFailure(') + T + '\npickJson');
 assert.deepEqual(JSON.parse(JSON.stringify(pickJson('<thinking>先想想 {乱写}</thinking>\n{"a":1}'))), { a: 1 });
 assert.deepEqual(JSON.parse(JSON.stringify(pickJson('想了一下 {x}</think>\n```json\n{"a":2}\n```'))), { a: 2 });
 const V = vm.runInNewContext(cut('const PCV_DB', 'function createVideoController(') + '\npcvParseShots', { console, JSON, Math, Number, String, Array, Object, URL });

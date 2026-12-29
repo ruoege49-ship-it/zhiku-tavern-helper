@@ -4681,11 +4681,12 @@ patch('const image=await __mod_engine.generateFull({positive,negative,', 'const 
 // 0.8.39：读卡里所有人被 Gemini 拦（PROHIBITED_CONTENT）时，去掉 NSFW 要求分段读、同名合并；被拦的报错说人话
 patch(`function pickJson(raw) {
     const t = String(raw || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '').replace(/\`\`\`(?:json)?/g, '');
-    const a = t.indexOf('{'), b = t.lastIndexOf('}');`,`const BLOCKED = /PROHIBITED_CONTENT|blockReason|finishReason:\\s*SAFETY|content_filter|内容被拦/i;
-function pickJson(raw) {
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');`,`function pickJson(raw) {
     const t = String(raw || '').replace(/<think>[\\s\\S]*?<\\/think>/g, '').replace(/\`\`\`(?:json)?/g, '');
     const a = t.indexOf('{'), b = t.lastIndexOf('}');
-    if (a < 0 && BLOCKED.test(t)) throw new Error('模型拦掉了这次发的内容（PROHIBITED_CONTENT，Gemini 常见）：卡里或世界书有它不让发的东西，换 DeepSeek 这类不拦的模型再试');`);
+    let payload; try { payload = JSON.parse(t); } catch {}
+    const reason = payload ? blockedResponse(payload) : blockedReplyReason(t);
+    if (reason) throw blockedError(reason);`);
 patch(`async function askShrinking(sys, userFor, opts) {`,`/** 读人物：被模型拦了（Gemini 的 PROHIBITED_CONTENT）就去掉 NSFW 要求、把设定切成几段分开读，读到的同名合并 */
 async function askCastSafe(sys, cardName, label, text, fromEnd) {
     text = String(text || '');
@@ -4779,16 +4780,7 @@ patch(`                if (!people.length) { toastr.warning('AI 没在设定里�
     const a=s.indexOf('async function askCastSafe('),b=s.indexOf('async function askShrinking(',a); assert(a>=0&&b>a);
     s=s.slice(0,a)+fs.readFileSync('src/cast-reading.js','utf8')+s.slice(b);
 }
-patch('const BLOCKED = /PROHIBITED_CONTENT|blockReason|finishReason:\\s*SAFETY|content_filter|内容被拦/i;', `const BLOCKED = /PROHIBITED_CONTENT|(?:finishReason|blockReason)["'\\s:]+SAFETY|content_filter|内容被拦/i;
-function blockedResponse(j) {
-    return /^(?:SAFETY|PROHIBITED_CONTENT|BLOCKLIST|IMAGE_SAFETY)$/i.test(String(j?.promptFeedback?.blockReason || ''))
-        || (Array.isArray(j?.candidates) && j.candidates.some(c => /^(?:SAFETY|PROHIBITED_CONTENT)$/i.test(String(c?.finishReason || ''))))
-        || (Array.isArray(j?.choices) && j.choices.some(c => c?.finish_reason === 'content_filter'));
-}
-const blockedError = () => new Error('模型拦截了这次内容（PROHIBITED_CONTENT）：请检查模型的内容限制。');`);
-s=s.replaceAll('    if (json.error) throw new Error(\'AI 报错：\'', '    if (blockedResponse(json)) throw blockedError();\n    if (json.error) throw new Error(\'AI 报错：\'');
-patch('    const a = t.indexOf(\'{\'), b = t.lastIndexOf(\'}\');\n    if (a < 0 && BLOCKED.test(t))', "    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    let payload; try { payload = JSON.parse(t); } catch {}\n    if (blockedResponse(payload)) throw blockedError();\n    if (a < 0 && BLOCKED.test(t))");
-patch("throw new Error('模型拦掉了这次发的内容（PROHIBITED_CONTENT，Gemini 常见）：卡里或世界书有它不让发的东西，换 DeepSeek 这类不拦的模型再试');", 'throw blockedError();');
+s=s.replaceAll("    if (json.error) throw new Error('AI 报错：'", "    const blockReason = blockedResponse(json);\n    if (blockReason) throw blockedError(blockReason);\n    if (json.error) throw new Error('AI 报错：'");
 // Distinguish a failed lorebook load from an empty/disabled book in diagnostics.
 patch("const loadBook = async name => { try { return name ? (await cx.loadWorldInfo?.(name))?.entries : null; } catch { return null; } };", `const loadBook = async name => {
         if (!name) return null;
@@ -5671,7 +5663,7 @@ s=s.replaceAll('return readChat(r);','return readChat(r, compat);');
 patch('if (local && zkClientBridge(w)) return pageFetch(...args);',
     'if (compat || (local && zkClientBridge(w))) return pageFetch(...args);');
 patch("const content = String(ch.message?.content ?? ch.text ?? '');",
-    "const content = compat ? zkToolText(json) : String(ch.message?.content ?? ch.text ?? '');");
+    "const content = compat ? zkToolText(json, fn) : String(ch.message?.content ?? ch.text ?? '');");
 patch("    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';",
     "    if (compat) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
 patch('      ${apiChips()}', "      ${apiChips()}\n      ${T.zkTwinTailMode() === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。') : ''}");

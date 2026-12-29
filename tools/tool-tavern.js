@@ -30,16 +30,17 @@ async function zkTavernToolText(ctx, messages, maxTokens, fn) {
         bus.on(events.CHAT_COMPLETION_SETTINGS_READY, applyLength);
         const data = await chat.sendOpenAIRequest('quiet', event.chat, abort.signal);
         abort.signal.throwIfAborted();
-        if (blockedResponse(data)) throw blockedError();
+        const reason = blockedResponse(data);
+        if (reason) throw blockedError(reason);
         // Comic tags are structured input. Host display regexes can remove them.
         if (fn === 'comic') {
-            const raw = zkToolText(data).replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-            if (/<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i.test(raw)) return raw;
+            const raw = zkToolText(data, fn);
+            if (zkComicPage.test(raw) || blockedReplyReason(raw)) return raw;
         }
         const blocks = data.choices?.[0]?.message?.content ?? data.content;
-        if (Array.isArray(blocks) && blocks.some(b=>['thinking','reasoning','redacted_thinking','tool_use'].includes(b?.type))) return zkToolText(data);
+        if (Array.isArray(blocks) && blocks.some(b=>['thinking','reasoning','redacted_thinking','tool_use'].includes(b?.type))) return zkToolText(data, fn);
         const text = host.extractMessageFromData(data, 'openai');
-        if (typeof text !== 'string' || !text.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi,'').trim()) return zkToolText(data);
+        if (typeof text !== 'string' || !zkVisibleOutput(text).trim()) return zkToolText(data, fn);
         return host.cleanUpMessage({getMessage:text, isImpersonate:false, isContinue:false,
             displayIncompleteSentences:true, includeUserPromptBias:false, trimNames:false, trimWrongNames:false});
     } finally {

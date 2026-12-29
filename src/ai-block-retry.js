@@ -1,22 +1,40 @@
 // One content-block retry with reduced system requirements. Transport failures never retry here.
 const EXPLICIT_LINE = /NSFW|乳头|乳晕|阴毛|阴茎|私处|性行为|体液|裸露|露出的部位|体位|pussy|penis|nipple|\bcum\b|\bsex\b|vaginal|\banal\b|fellatio|cunnilingus|creampie|ahegao|paizuri|handjob|footjob|masturbation|testicles|clitoris|areolae|\bnude\b|naked/i;
 const softenSystem = sys => String(sys || '').split('\n').filter(l => /^只输出 JSON/.test(l.trim()) || !EXPLICIT_LINE.test(l)).join('\n');
-function isBlockedReply(out) {
-    const t = String(out || '');
-    let json; try { json = JSON.parse(t); } catch {}
-    const error = json?.error;
-    const reason = typeof error === 'string' ? error : [error?.code, error?.message].filter(Boolean).join(' ');
-    return blockedResponse(json) || BLOCKED.test(reason) || (t.indexOf('{') < 0 && BLOCKED.test(t));
+// Only inspect status fields or a standalone error. Ordinary prose and captions can quote these codes.
+function blockedResponse(json) {
+    const codes = [json?.promptFeedback?.blockReason, json?.error?.code];
+    if (Array.isArray(json?.candidates)) for (const c of json.candidates) codes.push(c?.finishReason);
+    if (Array.isArray(json?.choices)) for (const c of json.choices) codes.push(c?.finish_reason);
+    for (const code of codes) {
+        if (typeof code === 'string' && /^(?:SAFETY|PROHIBITED_CONTENT|BLOCKLIST|IMAGE_SAFETY|content_filter)$/i.test(code)) return code;
+    }
+    const err = json?.error;
+    const detail = typeof err === 'string' ? err : [err?.code, err?.message].filter(Boolean).join(' ');
+    return detail.match(/\b(?:PROHIBITED_CONTENT|IMAGE_SAFETY|BLOCKLIST|content_filter)\b|内容被拦截?/i)?.[0] || '';
+}
+function blockedReplyReason(out) {
+    const t = String(out || '').trim();
+    if (!t) return '';
+    if (t.startsWith('{') || t.startsWith('[')) {
+        try { return blockedResponse(JSON.parse(t)); } catch { return ''; }
+    }
+    const labelled = t.match(/^(?:finishReason|blockReason|finish_reason|error)["'\s:]+(SAFETY|BLOCKLIST|IMAGE_SAFETY|PROHIBITED_CONTENT|content_filter)["']?$/i);
+    return labelled?.[1] || t.match(/^["']?(PROHIBITED_CONTENT|content_filter|IMAGE_SAFETY|内容被拦截?)["']?[。.!]?$/i)?.[1] || '';
+}
+function blockedError(blockReason) {
+    return Object.assign(new Error('模型拦截了这次内容（' + blockReason + '）。请检查模型的内容限制。'), {blockReason});
 }
 function isBlockedFailure(error) {
     if (error?.name === 'AbortError' || error?.name === 'TypeError' || error?.emptyLength) return false;
     if (error?.status && ![400,403,422].includes(error.status)) return false;
-    return isBlockedReply(error?.providerMessage || error?.message || error);
+    return !!(error?.blockReason || blockedReplyReason(error?.providerMessage || error?.message || error));
 }
 async function retryIfBlocked(system, run, opts = {}) {
     const once = async sys => {
         const out = await run(sys);
-        if (isBlockedReply(out)) throw blockedError();
+        const reason = blockedReplyReason(out);
+        if (reason) throw blockedError(reason);
         return out;
     };
     try { return await once(system); }

@@ -29,7 +29,9 @@ function zkToolCompat() {
 // TwinTail 5.5.22 final-text carriers. Input helpers and incomplete parts are not final answers.
 const zkFinalTools = new Set(['submit_story_output','transam_content','hulu_content','output_everything_here']);
 const zkOtherFields = ['game_content','text','output','body','reply','story','narrative'];
-function zkToolText(json) {
+const zkComicPage = /<image\b[^>]*>\s*(?:@(?:page|position)\b|\{[^<]*"format"\s*:\s*"nai5-comic")[\s\S]*?<\/image>/i;
+const zkVisibleOutput = text => text.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+function zkToolText(json, fn = '') {
     const choice = json.choices?.[0];
     const msg = choice?.message;
     const blocks = Array.isArray(json.content) ? json.content : [];
@@ -38,7 +40,10 @@ function zkToolText(json) {
     const calls = msg?.tool_calls?.length ? msg.tool_calls : msg?.function_call ? [{function:msg.function_call}]
         : (Array.isArray(content) ? content : blocks).filter(x=>x?.type === 'tool_use');
     // Some adapters put only a reasoning envelope in content alongside the final call.
-    if (plain.trim() && (plain.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi,'').trim())) return plain;
+    const visible = zkVisibleOutput(plain);
+    const hasText = !!visible.trim();
+    if (hasText && fn !== 'comic') return plain;
+    if (hasText && (zkComicPage.test(visible) || !calls.length || blockedReplyReason(visible))) return visible;
     if (!calls.length && !['tool_calls','function_call'].includes(choice?.finish_reason)) return '';
     const call = calls[0]?.function || calls[0];
     const name = String(call?.name || '').trim().split(/[:/.]/).pop();
@@ -51,8 +56,14 @@ function zkToolText(json) {
         catch { throw new Error('工具输出不是完整的 JSON，请检查插件返回格式。'); }
     }
     const fields = name === 'transam_content' || name === 'hulu_content' ? ['content','response'] : ['response','content'];
-    for (const key of [...fields, ...zkOtherFields]) {
-        if (typeof args?.[key] === 'string' && args[key].trim()) return args[key];
-    }
+    const values = [...fields, ...zkOtherFields].map(key => args?.[key]).filter(v => typeof v === 'string' && v.trim());
+    if (fn === 'comic') {
+        const results = values.map(zkVisibleOutput);
+        if (blockedReplyReason(results[0])) return results[0];
+        const page = results.find(v => zkComicPage.test(v));
+        if (page) return page;
+        if (hasText) return visible;
+        if (results[0]?.trim()) return results[0];
+    } else if (values.length) return values[0];
     throw new Error('工具输出缺少正文，请检查插件返回格式。');
 }

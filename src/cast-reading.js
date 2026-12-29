@@ -5,7 +5,7 @@ async function askCastSafe(sys, cardName, label, text, fromEnd) {
     // This path already has its own bounded, ordinary-appearance-only fallback.
     try { return await askShrinking(sys, userFor, { maxTokens: 8000, fn: 'look', skipBlockedRetry: true }); }
     catch (e) {
-        if (!BLOCKED.test(String(e?.providerMessage || e?.message || e))) throw e;
+        if (!isBlockedFailure(e)) throw e;
         const sys2 = sys.replace(/NSFW 身体单独放进 nsfw：[^\n]*/, 'nsfw 一律写 []。');
         const parts = (fromEnd ? text.slice(-60000) : text.slice(0,60000)).split(/\n(?=【)/);
         const chunks = []; let cur = '';
@@ -22,7 +22,7 @@ async function askCastSafe(sys, cardName, label, text, fromEnd) {
             let raw;
             try { raw = await askRoomy(sys2, `卡名：${cardName}\n${label}（其中一段）：\n${ch}`, { maxTokens:8000, fn:'look', skipBlockedRetry: true }); }
             catch (error) {
-                if (!BLOCKED.test(String(error?.providerMessage || error?.message || error))) throw error;
+                if (!isBlockedFailure(error)) throw error;
                 blocked++; continue;
             }
             try {
@@ -31,7 +31,7 @@ async function askCastSafe(sys, cardName, label, text, fromEnd) {
                 if (!list) { failed++; continue; }
                 read++;
                 people.push(...list.filter(p => p && typeof p === 'object').map(p => ({...p,nsfw:[]})));
-            } catch (error) { if (BLOCKED.test(String(error?.message || error))) blocked++; else failed++; }
+            } catch (error) { if (isBlockedFailure(error)) blocked++; else failed++; }
         }
         const summary = `分段读取 ${selected.length} 段：${read} 段成功、${blocked} 段被模型拦截、${failed} 段格式不正确${chunks.length > 12 ? `；仅处理${fromEnd ? '最近' : '前'} 12 段` : ''}。这次只提取普通外貌，NSFW 身体留空。`;
         globalThis.__zkLog?.('读人物', summary);

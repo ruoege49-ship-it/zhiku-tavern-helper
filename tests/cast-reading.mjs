@@ -19,7 +19,14 @@ calls.length=0;responses=[blocked,ok({people:[one]}),ok({characters:[{name:'Alia
 people=await T.extractCast('card',text);assert.equal(calls.length,3);assert.equal(people.length,1);assert.equal(people[0].appearance.length,2);assert.equal(people[0].nsfw.length,0);
 assert(calls.slice(1).every(c=>c.messages[0].content.includes('nsfw 一律写 []。')));
 assert.throws(()=>T.pickJson(JSON.stringify(blocked)),/PROHIBITED_CONTENT/);
-assert.throws(()=>T.pickJson(JSON.stringify({candidates:[{finishReason:'SAFETY'}]})),/PROHIBITED_CONTENT/);
+assert.throws(()=>T.pickJson(JSON.stringify({candidates:[{finishReason:'SAFETY'}]})),/（SAFETY）/);
+for (const code of ['PROHIBITED_CONTENT','IMAGE_SAFETY','BLOCKLIST','SAFETY']) {
+    const rejection={promptFeedback:{blockReason:code}};
+    assert.throws(()=>T.pickJson(JSON.stringify(rejection)),new RegExp('（'+code+'）'));
+    responses=[rejection];
+    await assert.rejects(T.askLLM('task','input',{fn:'comic'}),new RegExp('（'+code+'）'));
+}
+assert.throws(()=>T.pickJson('The sign reads PROHIBITED_CONTENT'),e=>!e.blockReason);
 assert.equal(T.pickJson('{"people":[],"blockReason":null}').people.length,0);
 for(const failure of [new TypeError('network failed'),Object.assign(Error('cancelled'),{name:'AbortError'}),{status:503,body:{error:{message:'service unavailable'}}}]){
  calls.length=0;responses=[blocked,failure];await assert.rejects(()=>T.extractCast('card',text));assert.equal(calls.length,2,'stop after non-content failure');
