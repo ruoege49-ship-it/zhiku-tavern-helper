@@ -1,0 +1,24 @@
+[Unit]
+Description=Zhiku private forms
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=zhiku-forms
+StateDirectoryMode=0700
+WorkingDirectory=/opt/zhiku-forms
+ExecStart=/usr/bin/python3 -I -B /opt/zhiku-forms/inbox.py --db /var/lib/zhiku-forms/private.sqlite --origin https://soundbox.192-255-236-219.sslip.io:8443
+Restart=on-failure
+RestartSec=4
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=96M
+TasksMax=40
+
+[Install]
+WantedBy=multi-user.target

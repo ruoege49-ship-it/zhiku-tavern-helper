@@ -33,3 +33,13 @@
   #pc-root.pc-classic .pc-head-card .pc-head-lab{flex:none}
   #pc-root.pc-classic .pc-head-card .pc-head-ticket span:not(.pc-seal){max-width:none;flex:1}
 }
+
+#pc-root .pc-contact{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+#pc-root .pc-contact a{
+  display:flex;flex:1 1 7em;align-items:center;justify-content:center;gap:8px;
+  color:var(--pc-ink);background:var(--pc-paper);text-decoration:none;min-height:44px;
+  font:500 max(15px,.9375rem)/1.5 var(--pc-font);padding:4px 8px;border-radius:8px;
+}
+#pc-root .pc-contact a:is(:active,:hover){background:var(--pc-paper-2)}
+#pc-root .pc-contact a:focus-visible{outline:2px solid var(--pc-gold);outline-offset:2px}
+#pc-root.pc-classic .pc-contact a{border-radius:24px;border:1px solid var(--pc-dash)}

@@ -46,6 +46,7 @@ html.pc-day-claude:not(.pc-night) :is(#pc-root,.pc-sheet-backdrop,.pc-modal-back
   accent-color:var(--pc-gold);
 }
 html.pc-day-claude #pc-root.pc-classic {background:var(--pc-mist)!important}
+html.pc-day-claude #pc-root.pc-classic .pc-pagetitle {color:var(--pc-ink);text-shadow:none}
 html.pc-day-claude #pc-root :is(.pc-btn.dark,.pc-switch input:checked + span),
 html.pc-day-claude #pc-root.pc-classic :is(.pc-pill.on,.pc-seg button.on),
 html.pc-day-claude :is(.pc-modal-backdrop,.pc-sheet-backdrop) .pc-btn.dark {

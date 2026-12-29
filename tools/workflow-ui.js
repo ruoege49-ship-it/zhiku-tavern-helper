@@ -67,12 +67,29 @@ function settingsTools(page,d) {
     heading.after(bar);
     const input=bar.firstElementChild, results=bar.lastElementChild;
     decorateSearch(input);
+    // External forms only open on demand. Do not put host data or credentials in the URL.
+    const links=DOC.createElement('nav');
+    links.className='pc-contact';
+    links.setAttribute('aria-label','反馈与问卷');
+    for (const [key,label] of [['feedback','问题反馈'],['survey','调查问卷']]) {
+        const link=DOC.createElement('a');
+        link.href='https://soundbox.192-255-236-219.sslip.io:8443/zhiku/forms/'+key;
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        link.referrerPolicy='no-referrer';
+        link.setAttribute('aria-label',label+'（新窗口打开，仅管理员可见）');
+        link.innerHTML=desk.svg(key);
+        link.append(label);
+        links.append(link);
+    }
+    bar.after(links);
     // Index labels only. Do not copy credentials, prompts or user-entered values into results.
     const aliases={nai:'接口 模型 密钥 key novelai nai',ai:'工具调用 api 翻译',chat:'标记 自动生图 插图',look:'经典布局 旧版 外观 日间配色 Claude 暖纸 护眼 夜间配色',about:'日志 更新 版本'};
     input.oninput=()=>{
         results.replaceChildren();
         const key=input.value.trim().toLowerCase();
         if (!key) return;
+        const contactMatch=['问题反馈','调查问卷','意见反馈','问卷调查'].some(label=>label.includes(key));
         for (const row of rows) {
             const title=row.querySelector('summary b')?.textContent || row.dataset.sfold;
             const field=[...row.querySelectorAll('label,.pc-label,summary b,button')].find(e=>e.textContent.toLowerCase().includes(key));
@@ -85,9 +102,16 @@ function settingsTools(page,d) {
             btn.onclick=()=>{input.value='';results.replaceChildren();revealSetting(row,field);};
             results.append(btn);
         }
-        if(!results.children.length) results.textContent='没有匹配的设置';
+        if(!results.children.length && !contactMatch) results.textContent='没有匹配的设置';
     };
-    input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();results.querySelector('button')?.click();}};
+    input.onkeydown=e=>{
+        if(e.key!=='Enter'||e.isComposing)return;
+        e.preventDefault();
+        const match=results.querySelector('button');
+        if(match)match.click();
+        else if(/问卷|调查/.test(input.value))links.lastElementChild.focus();
+        else if(/问题|反馈/.test(input.value))links.firstElementChild.focus();
+    };
 }
 function chatCastTools(page) {
     const inputs=[...page.querySelectorAll('[data-cast]')];
