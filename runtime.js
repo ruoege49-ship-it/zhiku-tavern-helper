@@ -12,8 +12,26 @@ function clearTimeout(id) { window.clearTimeout(id); timers.delete(id); }
 // 按页调用 NovelAI V5 Full 出整页漫画，存在这一楼的消息里；楼层下面按页显示，智库漫画页像漫画书一样翻。
 // 协议与思路来自「漫画台」预设（作者允许署名后使用，见 README「来源与署名」）；代码为智库自写。
 
-const COMIC_BLOCK = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
-const PLAN_BLOCK = /<comic_plan\b[^>]*>([\s\S]*?)<\/comic_plan>/gi;
+const COMIC_BLOCK = comicPattern('image');
+const PLAN_BLOCK = comicPattern('comic_plan');
+
+// 在原文上取偏移。流式隐藏可在下一块前停止，提取必须等到同一块闭合。
+function comicPattern(tag, hide = false) {
+    const left = /(?:[<＜]|&lt;)\s*/.source;
+    const right = /(?:[>＞]|&gt;)/.source;
+    const boundary = left + /[\/／]?\s*(?:image|comic_plan)(?=\s|[>＞]|&gt;)/.source;
+    const body = '(?:(?!' + boundary + ')[\\s\\S])*?';
+    const open = left + tag + '(?:\\s+(?:(?!&[lg]t;)[^<>＜＞])*)?' + right;
+    const close = left + /[\/／]\s*/.source + tag + '\\s*' + right;
+    if (!hide) return new RegExp(open + '(' + body + ')' + close, 'gi');
+    const br = left + /br\s*[\/／]?\s*/.source + right;
+    const line = '(?:' + body + '(?:\\n|\\r|' + br + '))?';
+    const header = line + /[ \t　]*(?:(?:#{1,6}|[-*+>]|[0-9]+[.)、])[ \t　]*)?(?:(?:\*\*|__)[ \t　]*)?[@＠](?:page|position)\b/.source;
+    const json = line + '[ \\t　]*\\{' + body + /"format"\s*:\s*"nai5-comic"/.source;
+    const guard = tag === 'image' ? '(?=' + header + '|' + json + ')' : '';
+    return new RegExp(open + guard + body + '(?:' + close + '|(?=' + boundary + ')|$)', 'gi');
+}
+const comicHidden = new RegExp(comicPattern('comic_plan', true).source + '|' + comicPattern('image', true).source, 'gi');
 
 /** 给漫画默认用的负面：不含网点、分格、文字、留白这些漫画要用的东西 */
 const COMIC_DEFAULT_NEGATIVE = 'lowres, artistic error, worst quality, bad quality, jpeg artifacts, very displeasing, watermark, signature, logo, bad anatomy, bad hands';
@@ -52,7 +70,7 @@ function hashText(s) {
 /** 一条消息里的所有漫画页：按出现顺序，每页带上它前面的分镜规划 */
 /** AI 写的漫画页整理成标准写法：去掉代码块围栏和前言，全角 ＠，**@page** / - @panel / ### @page / @panel: P1 */
 function pcComicClean(v) {
-    let t = String(v ?? '').replace(/\r\n?/g, '\n').replace(/＠/g, '@');
+    let t = String(v ?? '').replace(/(?:[<＜]|&lt;)br\s*[\/／]?\s*(?:[>＞]|&gt;)/gi, '\n').replace(/\r\n?/g, '\n').replace(/＠/g, '@');
     t = t.split('\n').filter(l => !/^\s*(?:`{3,}|~{3,})[\w-]*\s*$/.test(l)).map(l => {
         const m = /^\s*(?:#{1,6}\s*|[-*+]\s+|>\s*|\d+[.)、]\s*)*(?:\*\*|__)?\s*@(page|panel|character|negative|non_character|position|center)\b\s*(?:\*\*|__)?\s*[:：]?\s*(.*?)\s*(?:\*\*|__)?\s*$/i.exec(l);
         return m ? '@' + m[1] + (m[2] ? ' ' + m[2] : '') : l;
@@ -391,7 +409,7 @@ function parseRewrite(text) {
 }
 /** 正文 → 给 AI 读的干净文字（去掉思考、标签、旧的生图标记） */
 function storyText(mes) {
-    return String(mes || '')
+    return String(mes || '').replace(comicHidden, '')
         .replace(/<(thinking|think|comic_plan|image|details|style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
         .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
         .replace(/\n{3,}/g, '\n\n').trim();
@@ -401,7 +419,7 @@ const COMIC_INLINE_KEY = 'zhiku_comic';
 const COMIC_INLINE_SHOW_ID = 'zhiku-comic-inline-hide';
 const COMIC_INLINE_SEND_ID = 'zhiku-comic-inline-nosend';
 // 没写完（流式输出中）的分镜也先藏起来，免得聊天里闪一大段英文
-const COMIC_INLINE_FIND = '/<comic_plan\\b[^>]*>[\\s\\S]*?(?:<\\/comic_plan>|$)|<image\\b[^>]*>\\s*@(?:page|position)\\b[\\s\\S]*?(?:<\\/image>|$)/gi';
+const COMIC_INLINE_FIND = comicHidden.toString();
 function comicInlineInjection({ pages = 0, panels = '', cast = '', before = '', color = 'color', extra = '' } = {}) {
     const fmt = adaptRequest('', {}).system
         .replace(/^你是漫画分镜导演[^。]*。/, '')
@@ -4775,7 +4793,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.63（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.64（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4941,7 +4959,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.63';
+globalThis.__PC_VERSION = '0.9.64';
 
 // ───── model.js ─────
 const __mod_model = (() => {

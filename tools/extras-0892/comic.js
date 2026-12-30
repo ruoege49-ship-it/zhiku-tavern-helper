@@ -3,7 +3,7 @@ const COMIC_INLINE_KEY = 'zhiku_comic';
 const COMIC_INLINE_SHOW_ID = 'zhiku-comic-inline-hide';
 const COMIC_INLINE_SEND_ID = 'zhiku-comic-inline-nosend';
 // 没写完（流式输出中）的分镜也先藏起来，免得聊天里闪一大段英文
-const COMIC_INLINE_FIND = '/<comic_plan\\b[^>]*>[\\s\\S]*?(?:<\\/comic_plan>|$)|<image\\b[^>]*>\\s*@(?:page|position)\\b[\\s\\S]*?(?:<\\/image>|$)/gi';
+const COMIC_INLINE_FIND = comicHidden.toString();
 function comicInlineInjection({ pages = 0, panels = '', cast = '', before = '', color = 'color', extra = '' } = {}) {
     const fmt = adaptRequest('', {}).system
         .replace(/^你是漫画分镜导演[^。]*。/, '')

@@ -2,8 +2,26 @@
 // 按页调用 NovelAI V5 Full 出整页漫画，存在这一楼的消息里；楼层下面按页显示，智库漫画页像漫画书一样翻。
 // 协议与思路来自「漫画台」预设（作者允许署名后使用，见 README「来源与署名」）；代码为智库自写。
 
-const COMIC_BLOCK = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
-const PLAN_BLOCK = /<comic_plan\b[^>]*>([\s\S]*?)<\/comic_plan>/gi;
+const COMIC_BLOCK = comicPattern('image');
+const PLAN_BLOCK = comicPattern('comic_plan');
+
+// 在原文上取偏移。流式隐藏可在下一块前停止，提取必须等到同一块闭合。
+function comicPattern(tag, hide = false) {
+    const left = /(?:[<＜]|&lt;)\s*/.source;
+    const right = /(?:[>＞]|&gt;)/.source;
+    const boundary = left + /[\/／]?\s*(?:image|comic_plan)(?=\s|[>＞]|&gt;)/.source;
+    const body = '(?:(?!' + boundary + ')[\\s\\S])*?';
+    const open = left + tag + '(?:\\s+(?:(?!&[lg]t;)[^<>＜＞])*)?' + right;
+    const close = left + /[\/／]\s*/.source + tag + '\\s*' + right;
+    if (!hide) return new RegExp(open + '(' + body + ')' + close, 'gi');
+    const br = left + /br\s*[\/／]?\s*/.source + right;
+    const line = '(?:' + body + '(?:\\n|\\r|' + br + '))?';
+    const header = line + /[ \t　]*(?:(?:#{1,6}|[-*+>]|[0-9]+[.)、])[ \t　]*)?(?:(?:\*\*|__)[ \t　]*)?[@＠](?:page|position)\b/.source;
+    const json = line + '[ \\t　]*\\{' + body + /"format"\s*:\s*"nai5-comic"/.source;
+    const guard = tag === 'image' ? '(?=' + header + '|' + json + ')' : '';
+    return new RegExp(open + guard + body + '(?:' + close + '|(?=' + boundary + ')|$)', 'gi');
+}
+const comicHidden = new RegExp(comicPattern('comic_plan', true).source + '|' + comicPattern('image', true).source, 'gi');
 
 /** 给漫画默认用的负面：不含网点、分格、文字、留白这些漫画要用的东西 */
 export const COMIC_DEFAULT_NEGATIVE = 'lowres, artistic error, worst quality, bad quality, jpeg artifacts, very displeasing, watermark, signature, logo, bad anatomy, bad hands';
@@ -316,7 +334,7 @@ export function parseRewrite(text) {
 }
 /** 正文 → 给 AI 读的干净文字（去掉思考、标签、旧的生图标记） */
 export function storyText(mes) {
-    return String(mes || '')
+    return String(mes || '').replace(comicHidden, '')
         .replace(/<(thinking|think|comic_plan|image|details|style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
         .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
         .replace(/\n{3,}/g, '\n\n').trim();

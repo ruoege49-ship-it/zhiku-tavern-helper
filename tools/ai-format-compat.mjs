@@ -17,7 +17,7 @@ export function applyAiFormatCompatibility(s) {
     patch('function comicBlocks(text) {',
 `/** AI 写的漫画页整理成标准写法：去掉代码块围栏和前言，全角 ＠，**@page** / - @panel / ### @page / @panel: P1 */
 function pcComicClean(v) {
-    let t = String(v ?? '').replace(/\\r\\n?/g, '\\n').replace(/＠/g, '@');
+    let t = String(v ?? '').replace(/(?:[<＜]|&lt;)br\\s*[\\/／]?\\s*(?:[>＞]|&gt;)/gi, '\\n').replace(/\\r\\n?/g, '\\n').replace(/＠/g, '@');
     t = t.split('\\n').filter(l => !/^\\s*(?:\`{3,}|~{3,})[\\w-]*\\s*$/.test(l)).map(l => {
         const m = /^\\s*(?:#{1,6}\\s*|[-*+]\\s+|>\\s*|\\d+[.)、]\\s*)*(?:\\*\\*|__)?\\s*@(page|panel|character|negative|non_character|position|center)\\b\\s*(?:\\*\\*|__)?\\s*[:：]?\\s*(.*?)\\s*(?:\\*\\*|__)?\\s*$/i.exec(l);
         return m ? '@' + m[1] + (m[2] ? ' ' + m[2] : '') : l;
