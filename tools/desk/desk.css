@@ -1,4 +1,4 @@
-html:not(.pc-night) :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11){--pc-mist:#f5f5f5!important;--pc-paper:#fff!important;--pc-paper-2:#f3f3f3!important;--pc-paper-user:#eee!important;--pc-ink:#181818!important;--pc-ink-soft:#616161!important;--pc-gold:#222!important;--pc-wax:#222!important;--pc-shadow:none!important;--pc-dash:#ddd!important;--pc-danger:#444!important}
+html:not(.pc-night) :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11){--pc-mist:#f2f1ee!important;--pc-paper:#fcfbf9!important;--pc-paper-2:#e9e8e5!important;--pc-paper-user:#e3e2de!important;--pc-ink:#302f2d!important;--pc-ink-soft:#605f5c!important;--pc-gold:#41403e!important;--pc-wax:#41403e!important;--pc-shadow:none!important;--pc-dash:#d8d7d3!important;--pc-danger:#444!important}
 :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11){--pc-font:"Microsoft YaHei",sans-serif!important;--pc-font-name:var(--pc-font)!important;}
 html.pc-night :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11){
  color-scheme:dark;
@@ -627,3 +627,13 @@ html.pc-night.pc-nt-claude .editor11 .terms15 svg:first-child{color:var(--pc-gol
 #pc-root .pc-role-step button:disabled{opacity:.4;cursor:default}
 #pc-root .pc-role-step input[type=text]{width:4ch!important;min-width:0!important;height:40px!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;margin:0!important;font:inherit!important;text-align:center!important;color:inherit!important}
 #pc-root .pc-role-step input[type=text]:focus{outline:0!important;box-shadow:inset 0 -1px currentColor!important}
+
+/* Default neutral themes only. Keep alternate palettes independent. */
+html:not(.pc-night):not(.pc-day-claude) :is(#pc-root,.pc-sheet-backdrop,.pc-modal-backdrop,.editor11){
+ --zk-base:var(--pc-mist);--zk-surface:var(--pc-paper);--zk-panel:var(--pc-paper-2);
+ --zk-text:var(--pc-ink);--zk-muted:var(--pc-ink-soft);--zk-active:var(--pc-gold);--zk-selected:var(--pc-paper);--zk-line:var(--pc-dash);
+}
+html:not(.pc-night):not(.pc-day-claude) #pc-root .pc-btn.dark{background:var(--zk-active)!important;color:var(--zk-selected)!important}
+html:is(:not(.pc-night):not(.pc-day-claude),.pc-night.pc-nt-mono) #pc-root .pc-warn-card [data-view=settings]{
+ background:var(--zk-panel)!important;color:var(--zk-text)!important;box-shadow:none!important;
+}
