@@ -4793,7 +4793,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.65（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.66（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4959,7 +4959,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.65';
+globalThis.__PC_VERSION = '0.9.66';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -7010,14 +7010,24 @@ function uiToApi(wf, info) {
 function fillWorkflow(api, v, builtin) {
     if (!api || Array.isArray(api) || typeof api !== 'object' || !Object.values(api).every(n => n && typeof n.class_type === 'string' && n.inputs && typeof n.inputs === 'object')) throw new Error('请导入 ComfyUI 的 API 工作流，或可转换的界面工作流');
     const text = JSON.stringify(api);
-    if (builtin || text.includes('"%prompt%"')) {
+    // Inspect inputs only. Node titles can contain example placeholders.
+    const templated = Object.values(api).some(n => /%(?:prompt|提示词|正面提示词)%/.test(JSON.stringify(n.inputs)));
+    if (builtin || templated) {
         const fill = x => {
-            if (typeof x === 'string' && /^%[a-z_]+%$/.test(x)) { const k = x.slice(1,-1); if (!(k in v)) throw new Error('工作流占位符没有对应参数：' + x); return v[k]; }
+            if (typeof x === 'string') {
+                if (/^%[a-z_]+%$/.test(x)) {
+                    const k = x.slice(1,-1);
+                    if (!Object.hasOwn(v,k)) throw new Error('工作流占位符没有对应参数：' + x);
+                    return v[k];
+                }
+                return x.replace(/%(prompt|正面提示词|提示词|negative_prompt|负面提示词)%/g,
+                    (_, k) => k === 'negative_prompt' || k === '负面提示词' ? v.negative_prompt : v.prompt);
+            }
             if (Array.isArray(x)) return x.map(fill);
             if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k,val]) => [k,fill(val)]));
             return x;
         };
-        return JSON.stringify(fill(api));
+        return JSON.stringify(Object.fromEntries(Object.entries(api).map(([id,n]) => [id,{...n,inputs:fill(n.inputs)}])));
     }
     const wf = JSON.parse(text);
     const nodes = Object.values(wf);
@@ -13166,6 +13176,7 @@ function guessBareArtists(d, text) {
         const name = t.text.trim();
         if (M.fakeArtistName(name)) { lead = false; continue; }
         const known = !!M.findArtistByTag(d, 'artist:' + name);
+        if (!known && /[\p{Script=Han}]/u.test(name)) { lead = false; continue; }
         if (lead && (GENERAL.test(name) || !nameLike(name))) lead = false;
         if ((lead || known) && !GENERAL.test(name) && !name.includes(":") && /[\p{L}\p{N}]/u.test(name) && !out.includes(name)) out.push(name);
     }

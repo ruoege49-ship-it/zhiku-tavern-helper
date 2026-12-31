@@ -245,6 +245,7 @@ function guessBareArtists(d, text) {
         if (t.isArtist) continue;
         const name = t.text.trim();
         const known = !!M.findArtistByTag(d, 'artist:' + name);
+        if (!known && /[\\p{Script=Han}]/u.test(name)) { lead = false; continue; }
         if (lead && (GENERAL.test(name) || !nameLike(name))) lead = false;
         if ((lead || known) && !GENERAL.test(name) && !name.includes(":") && /[\\p{L}\\p{N}]/u.test(name) && !out.includes(name)) out.push(name);
     }

@@ -57,6 +57,14 @@ try {
  // Explicit linked primitives do not consume widget slots when forceInput is set.
  const force=N.uiToApi({nodes:[{id:1,type:'Test',widgets_values:['hi']}],links:[]},{Test:{input:{required:{linked:['INT',{forceInput:true}],text:['STRING',{}]}}}});assert.equal(force[1].inputs.text,'hi');assert.equal(force[1].inputs.linked,undefined);
  Object.assign(config,JSON.parse(persisted));await E.generateFull({backend:'comfy',positive:'forest',negative:'fog',width:1024,height:1024});assert.equal(JSON.parse(requests.at(-1).body.prompt).prompt[2].inputs.text,'forest');
+ const template={1:{class_type:'TextNode',inputs:{text:'scene: %提示词% / %正面提示词% / %prompt%',negative:'avoid %负面提示词% / %negative_prompt%',seed:'%seed%'},_meta:{title:'%prompt%'}}};
+ await N.comfyUseWorkflow('file','prompt.json',template);
+ await E.generateFull({backend:'comfy',positive:'港口 $& %seed%',negative:'blur'});
+ const actual=JSON.parse(requests.at(-1).body.prompt).prompt[1];
+ assert.equal(actual.inputs.text,'scene: 港口 $& %seed% / 港口 $& %seed% / 港口 $& %seed%');
+ assert.equal(actual.inputs.negative,'avoid blur / blur');
+ assert.equal(actual._meta.title,'%prompt%');assert.equal(typeof actual.inputs.seed,'number');
+ Object.assign(config,JSON.parse(persisted));
  const count=requests.length;responseData='';await assert.rejects(E.generateFull({backend:N.chatBackend(),positive:'forest',negative:''}),/没有返回图片/);assert.equal(requests.length,count+1);assert.equal(requests.at(-1).url,'/api/sd/comfy/generate');assert.equal(N.chatBackend(),'comfy');
  await N.comfyUseWorkflow('');assert.equal(config.comfyWf,'');assert.equal(config.comfyWfApi,'');
 } finally {N.stopQueue();}

@@ -33,3 +33,5 @@ assert.deepEqual([...guess({}, 'chibi, super deformed, incredibly absurdres, yea
 assert.deepEqual([...guess({}, 'liduke, chibi')],['liduke']);
 assert(s.includes("st.pos = M.cleanFakeArtists(saved.pos ?? (d.active ? M.ticketString(d, d.active) : ''))"));
 console.log('PASS: studio fake-artist cleanup preserves weights and real names');
+
+assert.deepEqual([...guess({}, '生成一张美女图片')],[]);
