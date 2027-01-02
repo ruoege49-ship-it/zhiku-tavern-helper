@@ -5735,7 +5735,7 @@ patch("    if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了�
             }
         }
         if (partial) return partial;
-        throw new Error(incomplete ? '画面方案没有写完，可能达到输出上限。请减少插图数量或调高回复长度。' : '未找到有效的 images 数组，请检查插图指令或预设的输出格式。');
+        throw new Error(incomplete ? '画面方案没有写完，可能达到输出上限。请减少插图数量或调高回复长度。' : '未找到有效的 images 数组。请检查插图预设是否返回含 source 和 tags 的画面方案。');
     }
     if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));`);
 patch('const fixedTags = (c, o) => frameTrim(fixedTagsAll(c, o), frame).text;', `const scale = chatRoleScale(d.options);
@@ -5807,6 +5807,23 @@ patch("    const reason = payload ? blockedResponse(payload) : blockedReplyReaso
         const clean = value.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, part => part === ',' ? '' : part);
         try { return JSON.parse(clean); } catch { return null; }
     };
+    // Accept only structured illustration results. Keep anchors and character validation downstream.
+    const asImages = (v,depth=0) => {
+        if (!v || depth>4) return null;
+        if (typeof v==='string') return asImages(decode(v),depth+1);
+        if (typeof v!=='object' || blockedResponse(v)) return null;
+        const isItem=x=>typeof (x?.source || x?.after)==='string' && (typeof x.tags==='string' || Array.isArray(x.characters));
+        if (Array.isArray(v)) return v.some(isItem) ? {images:v} : null;
+        if (Array.isArray(v.images)) return v;
+        if (isItem(v)) return {images:[v]};
+        for (const key of ['images','image','data','result','output','response','arguments']) {
+            if (!Object.hasOwn(v,key)) continue;
+            const inner=asImages(v[key],depth+1);
+            if (inner) return inner;
+        }
+        return null;
+    };
+    if(expected==='images' && typeof payload==='string') payload=asImages(payload) || payload;
     if (!payload || typeof payload !== 'object') {
         const candidates = [];
         let start = -1, depth = 0, quoted = false, escaped = false;
@@ -5826,13 +5843,13 @@ patch("    const reason = payload ? blockedResponse(payload) : blockedReplyReaso
                 start = -1;
             }
         }
-        payload = candidates.reverse().find(v => expected === 'images'
-            ? Array.isArray(v.images) || Array.isArray(v) && v.some(x=>x?.source)
-            : !Array.isArray(v) && Object.keys(v).length);
+        payload = expected==='images' ? candidates.reverse().map(x=>asImages(x)).find(Boolean)
+            : candidates.reverse().find(v=>!Array.isArray(v) && Object.keys(v).length);
     }
     const reason = payload ? blockedResponse(payload) : blockedReplyReason(t);`);
 patch("        if (Array.isArray(payload?.images)) return payload;", `        if (Array.isArray(payload?.images)) return payload;
-        if (Array.isArray(payload) && payload.some(x=>x?.source)) return {images:payload};`);
+        const plan = asImages(payload);
+        if (plan) return plan;`);
 patch("    if (a < 0) throw new Error('AI 没按格式回答", "    if (payload && typeof payload === 'object' && !Array.isArray(payload)) return payload;\n    if (a < 0) throw new Error('AI 没按格式回答");
 patch("return __mod_translate.askLLM(s, u, { ...o, fn: 'comic',", "return __mod_translate.askLLM(s + '\\n输出前检查每页各有一对 <image> 和 </image>，每页一个 @page，分格、人物标题与内容分行。只返回完整分镜，勿附解释。', u, { ...o, fn: 'comic',");
 const prefix=`// Generated from the full script; edit build-extension.mjs and shared-upload.js.

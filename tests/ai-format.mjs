@@ -122,3 +122,11 @@ assert.throws(()=>C.parseAdapt(firstPage+'<image>@page\ncut'),/第 2 页/);
 assert.throws(()=>C.parseAdapt(firstPage+'<image>@page\nstreet\n@panel P2</image>'),/第 2 页/);
 assert.throws(()=>C.parseAdapt(firstPage+'<image>@panel P2\nwrong</image>'),/第 2 页/);
 assert.throws(()=>C.parseRewrite(firstPage+firstPage),/多页/);
+
+const singleFrame={source:'灯塔亮起来了',tags:'lighthouse, night'};
+for (const v of [singleFrame,{images:singleFrame},{data:{result:{images:[singleFrame]}}},{output:JSON.stringify([singleFrame])},JSON.stringify({images:[singleFrame]}),{images:JSON.stringify([singleFrame])}])
+ assert.equal(illustrations(JSON.stringify(v))[0].source,singleFrame.source);
+assert.equal(illustrations('回答：'+JSON.stringify({image:singleFrame}))[0].tags,singleFrame.tags);
+assert.equal(illustrations('[{"after":"林间小道","tags":"forest"}]')[0].after,'林间小道');
+assert.throws(()=>illustrations('{"source":"原文但没有标签"}'),/images/);
+assert.throws(()=>illustrations('{"data":"这是一段普通回复"}'),/images/);

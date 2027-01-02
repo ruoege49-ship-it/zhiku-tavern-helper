@@ -38,6 +38,48 @@ with sync_playwright() as pw:
  const start=new TextDecoder().decode(raw).indexOf('piaoce');raw[start]^=1;
  try{await back.pcImportBackup(new Blob([raw]));return false}catch(e){return e.message.includes('损坏')}
  }''',blobs[0])
+ # Force a real ZIP64 central directory and ZIP64 per-entry offsets.
+ import io, zipfile, json
+ from unittest.mock import patch
+ def manifest(key):
+  return json.dumps(dict(app='piaoce',kind='local-volume',part=1,local=[dict(id=key,file='local/a.png',type='image/png')])).encode()
+ z64=io.BytesIO()
+ with patch.object(zipfile,'ZIP64_LIMIT',1),zipfile.ZipFile(z64,'w',compression=zipfile.ZIP_DEFLATED) as z:
+  z.writestr('data.json',manifest('idb:wide'))
+  z.writestr('local/a.png',b'zip64')
+ assert t.evaluate("data=>back.pcImportBackup(new Blob([Uint8Array.from(data)]))",list(z64.getvalue()))
+ assert t.evaluate("back.pcIdbAll('readonly',s=>s.get('idb:wide')).then(b=>b.text())")=='zip64'
+ # Sparse legacy ZIP32: wrap twice. Only data.json and the final image are referenced.
+ import struct,zlib
+ chunks=[];entries=[];pos=0
+ for name,data in [('data.json',manifest('idb:wrapped')),('pad1',2**32-50),('pad2',2**32-50),('local/a.png',b'past8GiB')]:
+  name=name.encode()
+  length=data if isinstance(data,int) else len(data)
+  content=b'' if isinstance(data,int) else data
+  crc=zlib.crc32(content)
+  common=struct.pack('<5H3I2H',20,2048,0,0,0,crc,length,length,len(name),0)
+  header=b'PK\x03\x04'+common+name
+  chunks.append([pos,list(header+content)])
+  entries.append(b'PK\x01\x02'+struct.pack('<H',20)+common+struct.pack('<3H2I',0,0,0,0,pos%2**32)+name)
+  pos+=len(header)+length
+ directory=b''.join(entries)
+ tail=directory+struct.pack('<I4H2IH',0x06054b50,0,0,4,4,len(directory),pos%2**32,0)
+ chunks.append([pos,list(tail)])
+ assert pos>2**33
+ assert t.evaluate("""async ([size,chunks])=>{
+    const file={size,slice(a,b){
+      if(b-a>65557)throw Error('unexpected large read');
+      const bytes=new Uint8Array(b-a);
+      for(const [pos,block] of chunks){
+        const start=Math.max(pos,a),end=Math.min(b,pos+block.length);
+        if(end>start)bytes.set(block.slice(start-pos,end-pos),start-a);
+      }
+      return new Blob([bytes]);
+    }};
+    return back.pcImportBackup(file)
+ }""",[pos+len(tail),chunks])
+ assert t.evaluate("back.pcIdbAll('readonly',s=>s.get('idb:wrapped')).then(b=>b.text())")=='past8GiB'
+ print('PASS: ZIP64 and simulated legacy offsets past 8 GiB -> IndexedDB')
  # Use the production threshold with the isolated browser's temporary filesystem.
  import sys
  if '--large' in sys.argv:

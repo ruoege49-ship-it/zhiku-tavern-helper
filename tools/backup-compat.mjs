@@ -135,23 +135,57 @@ async function pcUnzip(u8) {
         if (end.getUint32(i,true)===0x06054b50 && i+22+end.getUint16(i+20,true)===tail) { eocd=i; break; }
     }
     if (eocd<0) throw Error('找不到 ZIP 目录，请确认已下载完整');
-    const count=end.getUint16(eocd+10,true), out=new Map();
-    const offset=end.getUint32(eocd+16,true), length=end.getUint32(eocd+12,true);
-    if (offset===0xffffffff || length===0xffffffff || file.size>0xffffffff) throw Error('旧版超大 ZIP 无法直接读取，请从原浏览器用新版全部打包，分包迁移');
-    if (length>64*1024*1024 || offset+length>file.size-tail+eocd) throw Error('ZIP 目录异常，请重新分包导出');
-    const directory=await read(offset,length), dv=new DataView(directory.buffer);
-    let p=0;
-    for(let n=0;n<count;n++){
+    const wide=(dv,at)=>{
+        const n=Number(dv.getBigUint64(at,true));
+        if (!Number.isSafeInteger(n)) throw Error('ZIP 文件位置超出可读范围');
+        return n;
+    };
+    const eocdAt=file.size-tail+eocd, stride=4294967296;
+    let count=end.getUint16(eocd+10,true), offset=end.getUint32(eocd+16,true), length=end.getUint32(eocd+12,true);
+    let dirEnd=eocdAt, wrapped=false;
+    if(end.getUint16(eocd+4,true)||end.getUint16(eocd+6,true)) throw Error('请先合并跨盘压缩包');
+    const locator=eocdAt>=20 ? new DataView((await read(eocdAt-20,20)).buffer) : null;
+    if (locator?.getUint32(0,true)===0x07064b50) {
+        dirEnd=wide(locator,8);
+        const z=new DataView((await read(dirEnd,56)).buffer);
+        if (z.getUint32(0,true)!==0x06064b50 || dirEnd+12+wide(z,4)!==eocdAt-20 || z.getUint32(16,true) || z.getUint32(20,true) || wide(z,24)!==wide(z,32)) throw Error('ZIP64 目录异常');
+        count=wide(z,32);length=wide(z,40);offset=wide(z,48);
+    } else if (file.size>=stride || count===65535) {
+        // Old makeZip wrote low 32 bits only. Its stored entries were contiguous and in directory order.
+        const actual=eocdAt-length;
+        if (actual%stride!==offset) throw Error('旧备份的目录位置不匹配');
+        wrapped=true;offset=actual;
+    }
+    if(length>64*1024*1024 || offset+length!==dirEnd) throw Error('ZIP 目录异常或过大');
+    const out=new Map(),directory=await read(offset,length), dv=new DataView(directory.buffer);
+    let p=0, next=0, seen=0;
+    while(p<length){
         if (p+46>length || dv.getUint32(p,true)!==0x02014b50) throw Error('备份目录不完整');
-        const crc = dv.getUint32(p+16,true), size = dv.getUint32(p+24,true);
-        const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
-        const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), commentLen = dv.getUint16(p + 32, true), local = dv.getUint32(p + 42, true);
-        const name = new TextDecoder().decode(directory.subarray(p + 46, p + 46 + nameLen));
-        p += 46 + nameLen + extraLen + commentLen;
+        const crc=dv.getUint32(p+16,true), method=dv.getUint16(p+10,true);
+        let size=dv.getUint32(p+24,true), csize=dv.getUint32(p+20,true), local=dv.getUint32(p+42,true);
+        const nameLen=dv.getUint16(p+28,true), extraLen=dv.getUint16(p+30,true), commentLen=dv.getUint16(p+32,true);
+        const ext=p+46+nameLen, name=new TextDecoder().decode(directory.subarray(p+46,ext));
+        if (dv.getUint16(p+8,true)&1) throw Error('请先解除 ZIP 密码');
+        if (!wrapped && [size,csize,local].includes(0xffffffff)) {
+            let q=ext;
+            while(q+4<=ext+extraLen && dv.getUint16(q,true)!==1) q+=4+dv.getUint16(q+2,true);
+            if(q+4>ext+extraLen) throw Error('缺少 ZIP64 文件位置');
+            const stop=q+4+dv.getUint16(q+2,true);q+=4;
+            const take=()=>{if(q+8>stop || stop>ext+extraLen)throw Error('ZIP64 扩展不完整');q+=8;return wide(dv,q-8);};
+            if(size===0xffffffff)size=take();
+            if(csize===0xffffffff)csize=take();
+            if(local===0xffffffff)local=take();
+        }
+        if(wrapped){
+            if(method!==0 || size!==csize || local!==next%stride) throw Error('旧版大包文件位置异常：'+name);
+            local=next;next+=30+nameLen+csize;
+        }
+        p=ext+extraLen+commentLen;seen++;
+        if(p>length || out.has(name))throw Error('目录重复或损坏：'+name);
         out.set(name, async () => {
             const header=new DataView((await read(local,30)).buffer);
-            if (header.getUint32(0,true)!==0x04034b50) throw Error('文件头损坏：'+name);
-            const st=local+30+header.getUint16(26,true)+header.getUint16(28,true);
+            if (header.getUint32(0,true)!==0x04034b50 || header.getUint16(8,true)!==method || header.getUint16(26,true)!==nameLen || new TextDecoder().decode(await read(local+30,nameLen))!==name) throw Error('文件头损坏：'+name);
+            const st=local+30+nameLen+header.getUint16(28,true);
             if(st+csize>offset) throw Error('文件不完整：'+name);
             const data=await read(st,csize);
             if (method !== 0 && method !== 8) throw Error('不认识的压缩方式 ' + method);
@@ -162,6 +196,7 @@ async function pcUnzip(u8) {
             return bytes;
         });
     }
+    if(wrapped ? next!==offset || seen%65536!==count : seen!==count)throw Error("ZIP 目录数量不一致");
     return out;
 }
 /** 0.9.31：导入备份 zip：图放回去（原图还在就不重复上传），地址换成新的，再替换画师库 */

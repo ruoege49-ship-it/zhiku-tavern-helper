@@ -4793,7 +4793,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.68（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.69（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4959,7 +4959,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.68';
+globalThis.__PC_VERSION = '0.9.69';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -8717,6 +8717,23 @@ function pickJson(raw, expected = '') {
         const clean = value.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, part => part === ',' ? '' : part);
         try { return JSON.parse(clean); } catch { return null; }
     };
+    // Accept only structured illustration results. Keep anchors and character validation downstream.
+    const asImages = (v,depth=0) => {
+        if (!v || depth>4) return null;
+        if (typeof v==='string') return asImages(decode(v),depth+1);
+        if (typeof v!=='object' || blockedResponse(v)) return null;
+        const isItem=x=>typeof (x?.source || x?.after)==='string' && (typeof x.tags==='string' || Array.isArray(x.characters));
+        if (Array.isArray(v)) return v.some(isItem) ? {images:v} : null;
+        if (Array.isArray(v.images)) return v;
+        if (isItem(v)) return {images:[v]};
+        for (const key of ['images','image','data','result','output','response','arguments']) {
+            if (!Object.hasOwn(v,key)) continue;
+            const inner=asImages(v[key],depth+1);
+            if (inner) return inner;
+        }
+        return null;
+    };
+    if(expected==='images' && typeof payload==='string') payload=asImages(payload) || payload;
     if (!payload || typeof payload !== 'object') {
         const candidates = [];
         let start = -1, depth = 0, quoted = false, escaped = false;
@@ -8736,16 +8753,16 @@ function pickJson(raw, expected = '') {
                 start = -1;
             }
         }
-        payload = candidates.reverse().find(v => expected === 'images'
-            ? Array.isArray(v.images) || Array.isArray(v) && v.some(x=>x?.source)
-            : !Array.isArray(v) && Object.keys(v).length);
+        payload = expected==='images' ? candidates.reverse().map(x=>asImages(x)).find(Boolean)
+            : candidates.reverse().find(v=>!Array.isArray(v) && Object.keys(v).length);
     }
     const reason = payload ? blockedResponse(payload) : blockedReplyReason(t);
     if (reason) throw blockedError(reason);
     if (!t.trim()) throw new Error('AI 回复是空的。带思考的模型可能把长度都用在思考上了：换不带思考的模型，或者在模型设置里关掉思考（推理）再试');
     if (expected === 'images') {
         if (Array.isArray(payload?.images)) return payload;
-        if (Array.isArray(payload) && payload.some(x=>x?.source)) return {images:payload};
+        const plan = asImages(payload);
+        if (plan) return plan;
         // Ignore unrelated template braces. Parse complete arrays first, even with surrounding prose.
         const starts = [...t.matchAll(/"images"\s*:\s*\[/g)].slice(-32).reverse();
         let partial = null, incomplete = false;
@@ -8774,7 +8791,7 @@ function pickJson(raw, expected = '') {
             }
         }
         if (partial) return partial;
-        throw new Error(incomplete ? '画面方案没有写完，可能达到输出上限。请减少插图数量或调高回复长度。' : '未找到有效的 images 数组，请检查插图指令或预设的输出格式。');
+        throw new Error(incomplete ? '画面方案没有写完，可能达到输出上限。请减少插图数量或调高回复长度。' : '未找到有效的 images 数组。请检查插图预设是否返回含 source 和 tags 的画面方案。');
     }
     if (payload && typeof payload === 'object' && !Array.isArray(payload)) return payload;
     if (a < 0) throw new Error('AI 没按格式回答，可能拒绝了或没看懂，换个模型再试：' + t.slice(0, 100));
@@ -19462,23 +19479,57 @@ async function pcUnzip(u8) {
         if (end.getUint32(i,true)===0x06054b50 && i+22+end.getUint16(i+20,true)===tail) { eocd=i; break; }
     }
     if (eocd<0) throw Error('找不到 ZIP 目录，请确认已下载完整');
-    const count=end.getUint16(eocd+10,true), out=new Map();
-    const offset=end.getUint32(eocd+16,true), length=end.getUint32(eocd+12,true);
-    if (offset===0xffffffff || length===0xffffffff || file.size>0xffffffff) throw Error('旧版超大 ZIP 无法直接读取，请从原浏览器用新版全部打包，分包迁移');
-    if (length>64*1024*1024 || offset+length>file.size-tail+eocd) throw Error('ZIP 目录异常，请重新分包导出');
-    const directory=await read(offset,length), dv=new DataView(directory.buffer);
-    let p=0;
-    for(let n=0;n<count;n++){
+    const wide=(dv,at)=>{
+        const n=Number(dv.getBigUint64(at,true));
+        if (!Number.isSafeInteger(n)) throw Error('ZIP 文件位置超出可读范围');
+        return n;
+    };
+    const eocdAt=file.size-tail+eocd, stride=4294967296;
+    let count=end.getUint16(eocd+10,true), offset=end.getUint32(eocd+16,true), length=end.getUint32(eocd+12,true);
+    let dirEnd=eocdAt, wrapped=false;
+    if(end.getUint16(eocd+4,true)||end.getUint16(eocd+6,true)) throw Error('请先合并跨盘压缩包');
+    const locator=eocdAt>=20 ? new DataView((await read(eocdAt-20,20)).buffer) : null;
+    if (locator?.getUint32(0,true)===0x07064b50) {
+        dirEnd=wide(locator,8);
+        const z=new DataView((await read(dirEnd,56)).buffer);
+        if (z.getUint32(0,true)!==0x06064b50 || dirEnd+12+wide(z,4)!==eocdAt-20 || z.getUint32(16,true) || z.getUint32(20,true) || wide(z,24)!==wide(z,32)) throw Error('ZIP64 目录异常');
+        count=wide(z,32);length=wide(z,40);offset=wide(z,48);
+    } else if (file.size>=stride || count===65535) {
+        // Old makeZip wrote low 32 bits only. Its stored entries were contiguous and in directory order.
+        const actual=eocdAt-length;
+        if (actual%stride!==offset) throw Error('旧备份的目录位置不匹配');
+        wrapped=true;offset=actual;
+    }
+    if(length>64*1024*1024 || offset+length!==dirEnd) throw Error('ZIP 目录异常或过大');
+    const out=new Map(),directory=await read(offset,length), dv=new DataView(directory.buffer);
+    let p=0, next=0, seen=0;
+    while(p<length){
         if (p+46>length || dv.getUint32(p,true)!==0x02014b50) throw Error('备份目录不完整');
-        const crc = dv.getUint32(p+16,true), size = dv.getUint32(p+24,true);
-        const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
-        const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), commentLen = dv.getUint16(p + 32, true), local = dv.getUint32(p + 42, true);
-        const name = new TextDecoder().decode(directory.subarray(p + 46, p + 46 + nameLen));
-        p += 46 + nameLen + extraLen + commentLen;
+        const crc=dv.getUint32(p+16,true), method=dv.getUint16(p+10,true);
+        let size=dv.getUint32(p+24,true), csize=dv.getUint32(p+20,true), local=dv.getUint32(p+42,true);
+        const nameLen=dv.getUint16(p+28,true), extraLen=dv.getUint16(p+30,true), commentLen=dv.getUint16(p+32,true);
+        const ext=p+46+nameLen, name=new TextDecoder().decode(directory.subarray(p+46,ext));
+        if (dv.getUint16(p+8,true)&1) throw Error('请先解除 ZIP 密码');
+        if (!wrapped && [size,csize,local].includes(0xffffffff)) {
+            let q=ext;
+            while(q+4<=ext+extraLen && dv.getUint16(q,true)!==1) q+=4+dv.getUint16(q+2,true);
+            if(q+4>ext+extraLen) throw Error('缺少 ZIP64 文件位置');
+            const stop=q+4+dv.getUint16(q+2,true);q+=4;
+            const take=()=>{if(q+8>stop || stop>ext+extraLen)throw Error('ZIP64 扩展不完整');q+=8;return wide(dv,q-8);};
+            if(size===0xffffffff)size=take();
+            if(csize===0xffffffff)csize=take();
+            if(local===0xffffffff)local=take();
+        }
+        if(wrapped){
+            if(method!==0 || size!==csize || local!==next%stride) throw Error('旧版大包文件位置异常：'+name);
+            local=next;next+=30+nameLen+csize;
+        }
+        p=ext+extraLen+commentLen;seen++;
+        if(p>length || out.has(name))throw Error('目录重复或损坏：'+name);
         out.set(name, async () => {
             const header=new DataView((await read(local,30)).buffer);
-            if (header.getUint32(0,true)!==0x04034b50) throw Error('文件头损坏：'+name);
-            const st=local+30+header.getUint16(26,true)+header.getUint16(28,true);
+            if (header.getUint32(0,true)!==0x04034b50 || header.getUint16(8,true)!==method || header.getUint16(26,true)!==nameLen || new TextDecoder().decode(await read(local+30,nameLen))!==name) throw Error('文件头损坏：'+name);
+            const st=local+30+nameLen+header.getUint16(28,true);
             if(st+csize>offset) throw Error('文件不完整：'+name);
             const data=await read(st,csize);
             if (method !== 0 && method !== 8) throw Error('不认识的压缩方式 ' + method);
@@ -19489,6 +19540,7 @@ async function pcUnzip(u8) {
             return bytes;
         });
     }
+    if(wrapped ? next!==offset || seen%65536!==count : seen!==count)throw Error("ZIP 目录数量不一致");
     return out;
 }
 /** 0.9.31：导入备份 zip：图放回去（原图还在就不重复上传），地址换成新的，再替换画师库 */
