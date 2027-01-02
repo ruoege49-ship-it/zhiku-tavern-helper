@@ -5667,7 +5667,7 @@ patch("const content = String(ch.message?.content ?? ch.text ?? '');",
     "const content = compat ? zkToolText(json, fn) : String(ch.message?.content ?? ch.text ?? '');");
 patch("    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';",
     "    if (compat) return zkToolText(json);\n    const c = json.choices?.[0]?.message?.content ?? json.content?.[0]?.text ?? '';");
-patch('      ${apiChips()}', "      ${apiChips()}\n      ${T.zkTwinTailMode() === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。') : ''}");
+patch('      ${apiChips()}', "      ${apiChips()}\n      ${((mode) => mode === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。')  : '<div class=pc-hint>兼容工具调用插件 · 跟随双马尾（' + (mode ? '已开启' : '已关闭') + '）</div>')(T.zkTwinTailMode())}");
 // Keep store subscribers active without replacing the control that emitted the change.
 patch('async function onChangeEv(ev) {', `let localSettingsCommit = false;
 function commitControl(el) {

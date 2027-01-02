@@ -4793,7 +4793,7 @@ function imageInsertionPoint(text, sentence) {
     return safeImageInsertionPoint(text,end);
 }
 
-// 智库 · 原生扩展版 v0.9.67（二改自从前佬的智绘姬）
+// 智库 · 原生扩展版 v0.9.68（二改自从前佬的智绘姬）
 // 不需要智绘姬，填 NovelAI key 就能用。
 // NovelAI 请求格式参考了智绘姬（作者：从前跟你一样，https://github.com/damoshen123/st-chatu8，AFPL v9）。
 const P = (() => { try { if (window.parent && window.parent !== window && window.parent.document) return window.parent; } catch (e) { /* 跨域 */ } return window; })();
@@ -4959,7 +4959,7 @@ const __shim = {
     get extension_settings() { return __ctx().extensionSettings; },
 };
 
-globalThis.__PC_VERSION = '0.9.67';
+globalThis.__PC_VERSION = '0.9.68';
 
 // ───── model.js ─────
 const __mod_model = (() => {
@@ -15924,7 +15924,7 @@ function viewSettings(d) {
     const ai0 = setFold('ai', '翻译和 AI', esc(T.currentApi().from) + (T.currentApi().model ? ' · ' + esc(T.currentApi().model) : ''), `
       <div class="pc-dim small">翻译、补全细节、读角色外貌、聊天生图都用这个。点一下就切换，可以存好几个。</div>
       ${apiChips()}
-      ${T.zkTwinTailMode() === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。') : ''}
+      ${((mode) => mode === null ? sw('toolPluginCompat', '兼容工具调用插件', '允许页面插件读取和改写 AI 请求，可能包含密钥和图片。仅供可信插件使用。')  : '<div class=pc-hint>兼容工具调用插件 · 跟随双马尾（' + (mode ? '已开启' : '已关闭') + '）</div>')(T.zkTwinTailMode())}
       <label class="pc-field"><span>回复长度上限（token，所有 AI 功能共用）</span><input type="number" min="256" step="1000" inputmode="numeric" data-optstr="aiMaxTokens" value="${esc(String(d.options.aiMaxTokens || ''))}" placeholder="不填 = 16000"></label>
       <div class="pc-hint">只是上限，用多少算多少，填大不会多花。带思考的模型（deepseek 思考、gemini 思考这类）思考也算在里面，回复空了、读卡读不全（人多时名字和外貌缺一截）就调大。模型不收这么大时会报错，再改小。</div>
       ${prof ? `
@@ -17736,12 +17736,12 @@ async function onChangeEv(ev) {
         const f = el.files[0];
         if (!f) return;
         try {
-            if (/\.zip$/i.test(f.name) || f.type.includes('zip')) { for (const part of Array.from(el.files)) { if (!await pcImportBackup(part)) break; } el.value = ''; return; }
+            if (/\.zip$/i.test(f.name) || f.type.includes('zip') || await f.slice(0,2).text() === 'PK') { for (const part of Array.from(el.files)) { if (!await pcImportBackup(part)) break; } el.value = ''; return; }
             const json = JSON.parse(await f.text());
             if (!(await confirmBox('这是旧版导出的 .json，只有画师串文字，例图要原来的酒馆里还有才看得到。用它替换现在的画师库？'))) return;
             await replaceData(json.data || json);
             toastr.success('已导入', '智库');
-        } catch (e) { toastr.error('文件不对：' + e.message, '智库'); }
+        } catch (e) { toastr.error('导入失败：' + (e.message || String(e)), '智库', {timeOut:12000}); }
         el.value = '';
         return;
     }
@@ -19450,21 +19450,37 @@ async function exportData(mode = 'full') {
 async function pcUnzip(u8) {
     const table = new Uint32Array(256);
     for (let i=0;i<256;i++) { let c=i; for (let j=0;j<8;j++) c=c&1?0xedb88320^(c>>>1):c>>>1; table[i]=c; }
-    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const file = u8 instanceof Uint8Array ? new Blob([u8]) : u8;
+    const read = async (offset,length) => {
+        if (offset < 0 || offset+length > file.size) throw Error('备份不完整，请重新传输原 ZIP');
+        return new Uint8Array(await file.slice(offset,offset+length).arrayBuffer());
+    };
+    const tail = Math.min(file.size,65557);
+    const end = new DataView((await read(file.size-tail,tail)).buffer);
     let eocd = -1;
-    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-    if (eocd < 0) throw new Error('压缩包坏了');
-    const count = dv.getUint16(eocd + 10, true), out = new Map();
-    let p = dv.getUint32(eocd + 16, true);
-    for (let n = 0; n < count; n++) {
-        if (dv.getUint32(p, true) !== 0x02014b50) throw Error('备份目录不完整');
+    for (let i=tail-22;i>=0;i--) {
+        if (end.getUint32(i,true)===0x06054b50 && i+22+end.getUint16(i+20,true)===tail) { eocd=i; break; }
+    }
+    if (eocd<0) throw Error('找不到 ZIP 目录，请确认已下载完整');
+    const count=end.getUint16(eocd+10,true), out=new Map();
+    const offset=end.getUint32(eocd+16,true), length=end.getUint32(eocd+12,true);
+    if (offset===0xffffffff || length===0xffffffff || file.size>0xffffffff) throw Error('旧版超大 ZIP 无法直接读取，请从原浏览器用新版全部打包，分包迁移');
+    if (length>64*1024*1024 || offset+length>file.size-tail+eocd) throw Error('ZIP 目录异常，请重新分包导出');
+    const directory=await read(offset,length), dv=new DataView(directory.buffer);
+    let p=0;
+    for(let n=0;n<count;n++){
+        if (p+46>length || dv.getUint32(p,true)!==0x02014b50) throw Error('备份目录不完整');
         const crc = dv.getUint32(p+16,true), size = dv.getUint32(p+24,true);
         const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
         const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), commentLen = dv.getUint16(p + 32, true), local = dv.getUint32(p + 42, true);
-        const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen));
+        const name = new TextDecoder().decode(directory.subarray(p + 46, p + 46 + nameLen));
         p += 46 + nameLen + extraLen + commentLen;
         out.set(name, async () => {
-            const st = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true), data = u8.subarray(st, st + csize);
+            const header=new DataView((await read(local,30)).buffer);
+            if (header.getUint32(0,true)!==0x04034b50) throw Error('文件头损坏：'+name);
+            const st=local+30+header.getUint16(26,true)+header.getUint16(28,true);
+            if(st+csize>offset) throw Error('文件不完整：'+name);
+            const data=await read(st,csize);
             if (method !== 0 && method !== 8) throw Error('不认识的压缩方式 ' + method);
             const bytes = method === 0 ? data : new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
             let check=0xffffffff;
@@ -19477,7 +19493,8 @@ async function pcUnzip(u8) {
 }
 /** 0.9.31：导入备份 zip：图放回去（原图还在就不重复上传），地址换成新的，再替换画师库 */
 async function pcImportBackup(file) {
-    const zip = await pcUnzip(new Uint8Array(await file.arrayBuffer()));
+    const zip = await pcUnzip(file);
+    if (!zip.has('data.json') && zip.has('智库画师串包.json')) throw Error('这是批量生图包，请解压后用「导入画师串包」选择智库画师串包.json');
     if (!zip.has('data.json')) throw new Error('这不是智库的备份包（里面没有 data.json）');
     const json = JSON.parse(new TextDecoder().decode(await zip.get('data.json')()));
     if (json.app === 'piaoce' && json.kind === 'local-volume') {
@@ -19489,21 +19506,27 @@ async function pcImportBackup(file) {
     }
     if (!json.data || typeof json.data !== 'object') throw Error('备份缺少智库数据');
     if (json.volume && !await confirmBox('主备份另有 ' + json.volume + ' 个图片包，共 ' + json.localCount + ' 张。请在「导入备份」逐个导入图片包。',{ok:'继续导入主备份'})) return false;
-    const imgs = (json.images || []).filter(im => !im.ref.startsWith('idb:')), locals = json.local || [];
+    const imgs = [], localById = new Map((json.local || []).map(im=>[im.id,im]));
+    for(const im of json.images || []){
+        if (!im.ref.startsWith('idb:')) { imgs.push(im); continue; }
+        if (!localById.has(im.ref)) {
+            const type = /[.]jpe?g$/i.test(im.file) ? 'image/jpeg' : /[.]webp$/i.test(im.file) ? 'image/webp' : 'image/png';
+            localById.set(im.ref,{id:im.ref,file:im.file,type});
+        }
+    }
+    const locals = [...localById.values()];
     if (!(await confirmBox(`用这个备份替换现在的数据？里面有画师库${json.history ? '、' + json.history.length + ' 条生图历史' : ''}${json.nai ? '、生图设置' : ''}，共 ${imgs.length + locals.length} 张图。（现在已经存好的图片文件不会被删）`))) return false;
     const map = new Map(); let failed = 0, kept = 0;
     toastr.info(`正在放回 ${imgs.length} 张图…`, '导入', { timeOut: 2000 });
     for (const [i, im] of imgs.entries()) {
         try {
-            if (!im.ref.startsWith('idb:')) { const r = await fetch('/' + im.ref.replace(/^\/+/, ''), { method: 'HEAD' }).catch(() => null); if (r?.ok) { kept++; continue; } }
-            else if (await pcLocal.url(im.ref)) { kept++; continue; }
+            { const r = await fetch('/' + im.ref.replace(/^\/+/, ''), { method: 'HEAD' }).catch(() => null); if (r?.ok) { kept++; continue; } }
             const bytes = await zip.get(im.file)?.();
             if (!bytes) throw new Error('包里少了 ' + im.file);
             const ext = /\.(\w+)$/.exec(im.file)[1].replace('jpg', 'jpeg');
             let bin = ''; for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
             const dataUrl = `data:image/${ext};base64,${btoa(bin)}`;
-            if (im.ref.startsWith('idb:')) map.set(im.ref, { url: await pcLocal.put(dataUrl) });
-            else { const r = await __mod_store.uploadImage(dataUrl, 'restore_' + Date.now().toString(36) + '_' + i); map.set(im.ref, r); }
+            { const r = await __mod_store.uploadImage(dataUrl, 'restore_' + Date.now().toString(36) + '_' + i); map.set(im.ref, r); }
         } catch (e) { failed++; console.warn('[智库] 放回例图失败', im, e); }
         if (i && i % 50 === 0) toastr.info(`已放回 ${i}/${imgs.length} 张`, '导入', { timeOut: 1500 });
     }
